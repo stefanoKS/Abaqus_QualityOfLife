@@ -605,6 +605,14 @@ export default function Workspace({ initial, locked, notify }: Props) {
   // motion value must reuse the mesh, editing geometry or mesh controls must not.
   const completedMeshes = meshJobs.filter((j) => j.mode === 'MESH' && j.status === 'Completed')
   const meshJob = completedMeshes[0] ?? null
+  const latestMeshAttempt = meshJobs.find(
+    (job) => job.project === rev.project && job.mode === 'MESH' &&
+      (job.revision === rev.id || (!!rev.mesh_compat && job.mesh_compat === rev.mesh_compat)),
+  )
+  const failedMesh = !locked && latestMeshAttempt?.status === 'Failed' ? latestMeshAttempt : null
+  // Older workers stored only the element diagnostic, without the error code.
+  const invalidElementShape =
+    /^(?:mesh\.invalid_element_shape:|Degenerate or inverted element \d+\.)/.test(failedMesh?.diagnostic ?? '')
   // The active mesh is the newest completed mesh with the saved revision's mesh
   // inputs. An explicit remesh (same bytes or not) therefore becomes active and
   // starts without a reviewed fixture.
@@ -3158,6 +3166,13 @@ export default function Workspace({ initial, locked, notify }: Props) {
               {stage === 'mesh' && !dimension && (
                 <>
                   <h3>{t('mesh.meshSection')}</h3>
+                  {failedMesh && (
+                    <div className="notice" role="alert" data-testid="mesh-failure">
+                      <strong>{t('mesh.generationFailed')}</strong>
+                      {invalidElementShape && <p>{t('mesh.invalidElementRecovery')}</p>}
+                      {failedMesh.diagnostic && <small>{failedMesh.diagnostic}</small>}
+                    </div>
+                  )}
                   {confirmRegenerate && compatibleMesh ? (
                     <div className="notice" role="alertdialog" data-testid="regenerate-confirm">
                       <p>

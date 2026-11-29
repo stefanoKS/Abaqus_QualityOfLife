@@ -835,6 +835,8 @@ export const ja = {
   'mesh.generate': 'メッシュを生成',
   'mesh.meshSection': 'メッシュ生成',
   'mesh.meshReady': 'メッシュ準備完了',
+  'mesh.generationFailed': '直前のメッシュ生成に失敗しました。',
+  'mesh.invalidElementRecovery': '生成した要素に反転またはつぶれがあります。「全体サイズ (mm)」を変更して、もう一度「メッシュを生成」を押してください。たとえば、0.5 mm で失敗した場合は 0.4 mm を試してください。',
   'mesh.meshStale': 'メッシュは形状または分割条件が変更されています。再生成してください。',
   'mesh.meshDigest': 'メッシュ SHA-256',
   'mesh.fixedNodes': '固定節点（WSFIX）',

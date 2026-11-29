@@ -28,6 +28,10 @@ CURVATURE_ELEMENTS = 24  # elements per full turn of curvature, first attempt
 MAX_REFINEMENTS = 4
 
 
+class InvalidElementShape(ValueError):
+    code = "mesh.invalid_element_shape"
+
+
 def generate_mesh(project):
     if project.dimension != "2D" or project.formulation != "plane_stress":
         raise ValueError(
@@ -484,6 +488,6 @@ def _check_element(eid, conn, coords):
         a, b = pts[(i + 1) % len(pts)], pts[i - 1]
         jac = (a[0] - p[0]) * (b[1] - p[1]) - (a[1] - p[1]) * (b[0] - p[0])
         if jac <= 1e-12:
-            raise ValueError(
+            raise InvalidElementShape(
                 f"Degenerate or inverted element {eid}. Adjust element size or repair the boundary."
             )

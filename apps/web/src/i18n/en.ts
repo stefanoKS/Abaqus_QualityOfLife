@@ -844,6 +844,8 @@ export const en: Dictionary = {
   'mesh.generate': 'Generate mesh',
   'mesh.meshSection': 'Mesh generation',
   'mesh.meshReady': 'Mesh ready',
+  'mesh.generationFailed': 'The latest mesh generation failed.',
+  'mesh.invalidElementRecovery': 'A generated element is inverted or has collapsed. Change “Global size (mm)” and select “Generate mesh” again. For example, if 0.5 mm failed, try 0.4 mm.',
   'mesh.meshStale': 'These mesh inputs changed. Generate the mesh again.',
   'mesh.meshDigest': 'Mesh SHA-256',
   'mesh.fixedNodes': 'Fixed nodes (WSFIX)',
