@@ -4,7 +4,7 @@ The client installs and updates from a private Git repository. See the [Windows 
 
 ## Verification
 
-The last full application regression pass recorded 541 Python passes and 215 Edge passes. The subsequent startup check passed 34 tests. Build identity, suite skips and engineering evidence are in the [implementation report](docs/implementation-report.md).
+On a clean client clone, `git pull --ff-only` succeeded, the PDF, DOCX and all 19 figures matched the release files byte for byte, and the guide links resolved. The Windows launcher installed dependencies, built release `228ecc91d752` and served the dashboard, JavaScript and project list with a healthy API. The 52 focused startup and file-document tests, translation parity and encoding checks passed. The prior full regression pass recorded 541 Python passes and 215 Edge passes. [Implementation report](docs/implementation-report.md)
 
 ## Open items
 

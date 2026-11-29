@@ -1,6 +1,6 @@
 ## Internal client checkout
 
-The repository delivers the OTR 手順書, Word master and 19 replacement figures in `docs/manual/internal/`. The PDF has 12 A4 pages. Release and update instructions are in the [README](../README.md). The prior production verification covered TypeScript, Vite, release-manifest checks, Windows startup, translation parity, encoding and 34 startup tests. A26 below records the full Python and Edge suite runs.
+The repository delivers the OTR 手順書, Word master and 19 replacement figures in `docs/manual/internal/`. The PDF has 12 A4 pages. A clean client clone passed the pull, file integrity and guide-link checks. The Windows launcher built release `228ecc91d752` from that checkout and served its dashboard, entry JavaScript and projects API on an isolated data root. The focused startup and file-document suites passed 52 tests. Translation parity and source encoding passed. A26 below records the earlier full Python and Edge suite runs. [Client update instructions](../README.md#internal-client-checkout)
 
 ## A26. OTR v2 illustrated manual and production preflight · 2026-11-29
 
