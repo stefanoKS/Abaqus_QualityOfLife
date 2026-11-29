@@ -4,13 +4,27 @@ A display tessellation is not evidence: it is produced by the same tolerance it
 is supposed to prove. These helpers evaluate the source curve independently
 (analytic line/arc, or the canonical spline) and measure the distance from those
 samples to the mesh boundary polyline, between nodes as well as at nodes.
+
+Both directions are measured. A straight source chord's distance to a convex FE
+boundary segment peaks at one of its endpoints, so a line is sampled exactly by
+its two ends; arcs and splines are sampled densely enough that the sagitta is far
+below the criterion. The FE -> source direction samples the actual FE boundary
+segments, including the interior of a simplified span.
+
+When the mesher used a simplified span, the span segment is the FE boundary for
+its whole run. The per-edge measurement still reports each source edge against
+that span, so no removed source vertex is claimed to own an FE node.
 """
 
 import math
 
+from shapely.geometry import LineString, Point
+from shapely.strtree import STRtree
+
 from .spline import curve as spline_curve
 
 DEFAULT_SAMPLES = 400
+REVERSE_SAMPLES = 7  # samples across each FE boundary segment
 
 
 def _lerp(a, b, t):
@@ -22,7 +36,9 @@ def source_samples(project, edge, count=DEFAULT_SAMPLES):
     vertices = {vertex.id: vertex.xyz for vertex in project.vertices}
     a, b = vertices[edge.start], vertices[edge.end]
     if edge.kind == "line":
-        return [_lerp(a, b, index / (count - 1)) for index in range(count)]
+        # A straight chord is its own exact sample set: the farthest point of a
+        # segment from a convex boundary is one of its endpoints.
+        return [a, b]
     if edge.kind == "arc":
         centre = edge.center
         radius = math.dist(a, centre)
@@ -82,28 +98,113 @@ def edge_polyline(mesh, edge_id, closed=False):
     return points
 
 
-def measure(project, mesh, samples=DEFAULT_SAMPLES):
-    """Per-edge and per-group boundary error in millimetres.
+def _span_lookup(mesh):
+    spans = (mesh.get("meshing") or {}).get("spans") or []
+    by_edge = {}
+    for span in spans:
+        for edge_id, t0, t1 in span["edges"]:
+            by_edge[edge_id] = (span, t0, t1)
+    return by_edge
 
-    Groups: the outer weatherstrip boundary, the cavity, and the rigid door/body
-    profiles. ``worst`` is the largest error over every measured boundary.
+
+def _ring_polyline(project, mesh, loop, spans):
+    """FE boundary polyline of one face loop, spans included, in loop order."""
+    coordinates = {node["id"]: node["xyz"] for node in mesh["nodes"]}
+    points = []
+    for token in loop:
+        edge_id = token.lstrip("-")
+        span = spans.get(edge_id)
+        if span is not None:
+            entry = span[0]
+            a = (entry["a"][0], entry["a"][1], 0.0)
+            b = (entry["b"][0], entry["b"][1], 0.0)
+            if not points or math.dist(points[-1][:2], a[:2]) > 1e-9:
+                points.append(a)
+            points.append(b)
+            continue
+        labels = mesh["edge_nodes"].get(edge_id, [])
+        ordered = [coordinates[label] for label in labels if label in coordinates]
+        if token.startswith("-"):
+            ordered = list(reversed(ordered))
+        for point in ordered:
+            if not points or math.dist(points[-1][:2], point[:2]) > 1e-9:
+                points.append(point)
+    if len(points) > 1 and math.dist(points[0][:2], points[-1][:2]) <= 1e-9:
+        points.pop()
+    return points
+
+
+def _reverse_deviation(source_lines, fe_points):
+    """Worst FE-boundary distance to the source linework, between FE nodes."""
+    if not source_lines or not fe_points:
+        return math.inf
+    tree = STRtree(source_lines)
+    worst = 0.0
+    for a, b in zip(fe_points, fe_points[1:] + fe_points[:1]):
+        for step in range(REVERSE_SAMPLES):
+            t = step / (REVERSE_SAMPLES - 1)
+            probe = Point(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
+            candidates = tree.query(probe)
+            if not len(candidates):
+                candidates = [tree.nearest(probe)]
+            worst = max(
+                worst,
+                min(probe.distance(source_lines[int(index)]) for index in candidates),
+            )
+    return worst
+
+
+def measure(project, mesh, samples=DEFAULT_SAMPLES):
+    """Per-edge and per-group boundary error in millimetres, both directions.
+
+    Groups: the outer weatherstrip boundary, the cavities, and the rigid
+    door/body profiles. ``worst`` is the largest error over every measured
+    boundary in either direction. ``forward`` is CAD -> FE; ``reverse`` is
+    FE -> CAD. ``simplification`` reports the mesh-only span budget separately.
     """
     roles = {component.id: component.role for component in project.components}
-    faces = {face.id: face for face in project.faces}
+    edges = {edge.id: edge for edge in project.edges}
+    spans = _span_lookup(mesh)
     outer, cavity, rigid = {}, {}, {}
+    outer_reverse = 0.0
+    cavity_reverse = 0.0
     for face in project.material_regions:
         for position, loop in enumerate(face.loops):
+            target = outer if position == 0 else cavity
             for token in loop:
                 edge_id = token.lstrip("-")
-                edge = next((item for item in project.edges if item.id == edge_id), None)
+                edge = edges.get(edge_id)
                 if edge is None:
                     continue
-                polyline = edge_polyline(mesh, edge_id, closed=edge.start == edge.end)
+                span = spans.get(edge_id)
+                if span is not None:
+                    entry = span[0]
+                    polyline = [
+                        (entry["a"][0], entry["a"][1], 0.0),
+                        (entry["b"][0], entry["b"][1], 0.0),
+                    ]
+                else:
+                    polyline = edge_polyline(mesh, edge_id, closed=edge.start == edge.end)
                 if len(polyline) < 2:
                     continue
-                error = polyline_deviation(source_samples(project, edge, samples), polyline)
-                target = outer if position == 0 else cavity
-                target[edge_id] = error
+                target[edge_id] = polyline_deviation(
+                    source_samples(project, edge, samples), polyline
+                )
+            ring = _ring_polyline(project, mesh, loop, spans)
+            source_lines = []
+            for token in loop:
+                curve = source_samples(project, edges[token.lstrip("-")], samples)
+                if token.startswith("-"):
+                    curve = curve[::-1]
+                for first, second in zip(curve, curve[1:]):
+                    source_lines.append(
+                        LineString([(first[0], first[1]), (second[0], second[1])])
+                    )
+            value = _reverse_deviation(source_lines, ring)
+            if position == 0:
+                outer_reverse = max(outer_reverse, value)
+            else:
+                cavity_reverse = max(cavity_reverse, value)
     for edge in project.edges:
         if roles.get(edge.component) != "moving_panel":
             continue
@@ -113,16 +214,27 @@ def measure(project, mesh, samples=DEFAULT_SAMPLES):
         rigid[edge.id] = polyline_deviation(
             source_samples(project, edge, samples), polyline
         )
-    groups = {
+    forward = {
         "outerWs": max(outer.values(), default=0.0),
         "cavity": max(cavity.values(), default=0.0),
         "door": max(rigid.values(), default=0.0),
     }
+    reverse = {"outerWs": outer_reverse, "cavity": cavity_reverse, "door": 0.0}
+    meshing = mesh.get("meshing") or {}
     return {
-        "groups": groups,
-        "worst": max(groups.values(), default=0.0),
+        "groups": forward,
+        "reverse": reverse,
+        "worst": max([*forward.values(), *reverse.values()], default=0.0),
         "edges": {"outerWs": outer, "cavity": cavity, "door": rigid},
-        "faces": len(faces),
+        "faces": len(project.faces),
+        "simplification": {
+            "algorithm": meshing.get("algorithm"),
+            "tolerance_mm": meshing.get("tolerance_mm"),
+            "measured_mm": meshing.get("max_deviation_mm"),
+            "spans": meshing.get("span_count"),
+            "source_edges": meshing.get("source_edges"),
+            "simplified_edges": meshing.get("simplified_edges"),
+        },
     }
 
 

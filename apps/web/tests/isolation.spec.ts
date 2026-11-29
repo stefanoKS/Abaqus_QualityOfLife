@@ -1,3 +1,4 @@
+import { registerTestMaterials } from './libraryFixture'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -56,6 +57,8 @@ async function clickModel(page: Page, revision: Revision, x: number, y: number) 
   )
 }
 
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
+
 test('two models keep same-named drawings apart across navigation and restart', async ({
   page,
   request,
@@ -101,7 +104,7 @@ test('two models keep same-named drawings apart across navigation and restart', 
   await workflow.getByRole('button', { name: 'Materials' }).click()
   await clickModel(page, importedB, 10, 5)
   await expect(properties.getByRole('heading', { name: 'Select a region' })).toHaveCount(0)
-  await expect(page.getByLabel('Material card')).toBeVisible()
+  await expect(page.getByLabel('Assign from the material library')).toBeVisible()
 
   // A → B → dashboard → A, reload B by URL, Back and Forward.
   await page.goto('/#workspace/' + importedA.id)
@@ -109,10 +112,10 @@ test('two models keep same-named drawings apart across navigation and restart', 
   await expect(page.locator('.crumb-model')).toContainText('Door B')
   await page.getByRole('button', { name: 'Dashboard' }).click()
   await page
-    .locator('.model-entry')
+    .getByTestId('document-list')
+    .locator('tr')
     .filter({ hasText: 'Door A' })
-    .getByRole('button')
-    .first()
+    .getByTestId('open-document')
     .click()
   await expect(page.locator('.crumb-model')).toContainText('Door A')
   await page.goto('/#workspace/' + importedB.id)

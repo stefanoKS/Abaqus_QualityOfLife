@@ -1,20 +1,21 @@
 import { expect, test, type Page } from './fixtures'
+import { submitRun } from './submit'
 import { saveRevision } from './save'
 import { randomUUID } from 'node:crypto'
-import type { Display, ViewMesh } from '../src/viewportModel'
+import type { ViewMesh } from '../src/viewportModel'
 import type { Job, Revision } from '../src/api'
 
 /** Screen mapping of the fitted 2D viewport, as the picking tests use it. */
-function projector(bounds: number[]) {
-  return async (page: Page, x: number, y: number, dx = 0, dy = 0) => {
-    const viewport = page.getByRole('application', { name: '2D engineering viewport' })
-    const box = (await viewport.boundingBox())!
-    const [xmin, xmax, ymin, ymax] = bounds
-    const scale = Math.min(box.width / (xmax - xmin), box.height / (ymax - ymin)) / 1.2
-    return {
-      x: box.x + box.width / 2 + (x - (xmin + xmax) / 2) * scale + dx,
-      y: box.y + box.height / 2 - (y - (ymin + ymax) / 2) * scale + dy,
-    }
+function projector() {
+  return async (page: Page, x: number, y: number) => {
+    const host = page.locator('.seal-vtk-host')
+    await expect(host).toHaveAttribute('data-projection', /origin/)
+    return host.evaluate((element, xy) => {
+      const rect = element.getBoundingClientRect()
+      const { origin, ax, ay } = JSON.parse(element.dataset.projection!)
+      return { x: rect.left + origin[0] + ax[0] * xy[0] + ay[0] * xy[1],
+               y: rect.top + origin[1] + ax[1] * xy[0] + ay[1] * xy[1] }
+    }, [x, y])
   }
 }
 
@@ -71,9 +72,6 @@ test('box-select fixed nodes, save, reopen and write exactly that WSFIX', async 
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Box selection', example: true } })
   ).json()
-  const bounds: Display = await (
-    await request.post('/api/display', { data: revision.setup })
-  ).json()
   await openMeshStage(page, revision)
   await generateMesh(page)
   await openMountingStage(page)
@@ -84,7 +82,7 @@ test('box-select fixed nodes, save, reopen and write exactly that WSFIX', async 
   await page.getByLabel('Fixed-node box mode').check()
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
 
-  const at = projector(bounds.bounds)
+  const at = projector()
   const job = await meshJob(request, revision)
   const model = await meshModel(request, job)
   const deformable = new Set(
@@ -106,12 +104,12 @@ test('box-select fixed nodes, save, reopen and write exactly that WSFIX', async 
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
 
   // Select the mounting-foot band.
-  const PAN = { dx: 0, dy: 0 }
   await dragBox(
     page,
-    await at(page, -10, -0.6, PAN.dx, PAN.dy),
-    await at(page, 10, 1.4, PAN.dx, PAN.dy),
+    await at(page, -10, -0.6),
+    await at(page, 10, 1.4),
   )
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   const partial = await count(page)
   expect(partial).toBeGreaterThan(0)
 
@@ -119,16 +117,17 @@ test('box-select fixed nodes, save, reopen and write exactly that WSFIX', async 
   await page.getByLabel('Rectangle operation').selectOption('add')
   await dragBox(
     page,
-    await at(page, -10, 1.4, PAN.dx, PAN.dy),
-    await at(page, 10, 3.3, PAN.dx, PAN.dy),
+    await at(page, -10, 1.4),
+    await at(page, 10, 3.3),
   )
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   const added = await count(page)
   expect(added).toBeGreaterThan(partial)
   await page.getByLabel('Rectangle operation').selectOption('subtract')
   await dragBox(
     page,
-    await at(page, -10, -0.6, PAN.dx, PAN.dy),
-    await at(page, 10, 1.4, PAN.dx, PAN.dy),
+    await at(page, -10, -0.6),
+    await at(page, 10, 1.4),
   )
   await openMountingStage(page)
   expect(await count(page)).toBe(added - partial)
@@ -147,7 +146,7 @@ test('box-select fixed nodes, save, reopen and write exactly that WSFIX', async 
   await page.getByRole('button', { name: 'Clear selection' }).click()
   await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
   const selected = await count(page)
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await expect(page.getByText('Saved ' + selected + ' fixed nodes.').first()).toBeVisible()
 
   const stored: Job = await (await request.get('/api/jobs/' + job.id)).json()
@@ -200,15 +199,14 @@ test('a motion edit reuses the mesh and a remesh forces fixture review', async (
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Reuse and remesh', example: true } })
   ).json()
-  const bounds: Display = await (await request.post('/api/display', { data: revision.setup })).json()
   await openMeshStage(page, revision)
   await generateMesh(page)
   await openMountingStage(page)
   await page.getByLabel('Fixed-node box mode').check()
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
-  const at = projector(bounds.bounds)
+  const at = projector()
   await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await openReviewStage(page)
   await page.getByRole('button', { name: 'Prepare input deck' }).click()
   await expect(page.getByTestId('deck-status')).toContainText('Input ready', { timeout: 60000 })
@@ -229,7 +227,7 @@ test('a motion edit reuses the mesh and a remesh forces fixture review', async (
   await expect(page.getByTestId('mesh-status')).toContainText('Mesh ready', { timeout: 30000 })
   // The prepared deck was for the previous revision, so it is not submittable.
   await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Submit Abaqus analysis' })).toBeDisabled()
+  await expect(page.getByTestId('submit')).toBeDisabled()
   const before = await (await request.get('/api/meshes')).json()
   expect(before.filter((j: Job) => j.revision === revision.id)).toHaveLength(1)
 
@@ -263,82 +261,49 @@ test('a motion edit reuses the mesh and a remesh forces fixture review', async (
   await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
 })
 
-test('a pending selection blocks preparation until it is saved or discarded', async ({
+test('selection persists automatically and Clear immediately invalidates deck preparation', async ({
   page,
   request,
 }) => {
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Pending selection', example: true } })
   ).json()
-  const bounds: Display = await (await request.post('/api/display', { data: revision.setup })).json()
   await openMeshStage(page, revision)
   await generateMesh(page)
   await openMountingStage(page)
   await page.getByLabel('Fixed-node box mode').check()
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
-  const at = projector(bounds.bounds)
+  const at = projector()
   await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
   const selected = await count(page)
   expect(selected).toBeGreaterThan(0)
 
-  // Deck actions live on Review; return there before each assertion.
-  // Nothing is saved yet, so the deck cannot be prepared or submitted.
   await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
+  await expect(page.getByTestId('prepare')).toBeEnabled()
   await openMountingStage(page)
-  // The pending count survives polling and a camera change.
-  await page.getByRole('button', { name: 'Zoom in' }).click()
-  await page.waitForTimeout(1600)
-  await openMountingStage(page)
-  expect(await count(page)).toBe(selected)
+  await expect(page.getByRole('button', { name: 'Save fixed nodes' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Discard selection' })).toHaveCount(0)
+  await page.getByRole('button', { name: 'Clear selection' }).click()
+  await expect.poll(async () => (await meshJob(request, revision)).fixture?.count ?? 0).toBe(0)
   await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
+  await expect(page.getByTestId('prepare')).toBeDisabled()
+  await page.reload()
   await openMountingStage(page)
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
-  await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeEnabled()
-
-  // A changed selection blocks again until it is discarded. Box selection is
-  // armed in Mounting; Review only reports readiness.
-  await openMountingStage(page)
-  await page.getByLabel('Fixed-node box mode').check()
-  await page.getByRole('button', { name: 'Fit and reset view' }).click()
-  await dragBox(page, await at(page, -10, 1.4), await at(page, 10, 3.3))
-  await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
-  await openMountingStage(page)
-  await page.getByRole('button', { name: 'Discard selection' }).click()
-  await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeEnabled()
-  await openMountingStage(page)
-  expect(await count(page)).toBe(selected)
-
-  // The pending state also survives a language switch.
-  await dragBox(page, await at(page, -10, 1.4), await at(page, 10, 3.3))
-  await openReviewStage(page)
-  await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
-  await openMountingStage(page)
-  await page.locator('.lang-button').click()
-  await expect(
-    page.getByText(/\d+ 節点を選択中です。保存するまで解析には使われません。/),
-  ).toBeVisible()
-  await openReviewStage(page)
-  await expect(page.getByRole('button', { name: '入力デッキを作成' })).toBeDisabled()
+  expect(await count(page)).toBe(0)
 })
 
 test('an explicit remesh in the same revision starts a fresh review', async ({ page, request }) => {
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Remesh review', example: true } })
   ).json()
-  const bounds: Display = await (await request.post('/api/display', { data: revision.setup })).json()
   await openMeshStage(page, revision)
   await generateMesh(page)
   await openMountingStage(page)
   await page.getByLabel('Fixed-node box mode').check()
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
-  const at = projector(bounds.bounds)
+  const at = projector()
   await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await openReviewStage(page)
   await page.getByRole('button', { name: 'Prepare input deck' }).click()
   await expect(page.getByTestId('deck-status')).toContainText('Input ready', { timeout: 60000 })
@@ -370,28 +335,27 @@ test('an explicit remesh in the same revision starts a fresh review', async ({ p
   await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
   await expect(page.getByTestId('deck-status')).toContainText('Prepare the input deck again')
 
-  await expect(page.getByRole('button', { name: 'Submit Abaqus analysis' })).toBeDisabled()
+  await expect(page.getByTestId('submit')).toBeDisabled()
 })
 
 test('a submitted setup replays the fixed nodes archived in its deck', async ({ page, request }) => {
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Archived fixture', example: true } })
   ).json()
-  const bounds: Display = await (await request.post('/api/display', { data: revision.setup })).json()
   await openMeshStage(page, revision)
   await generateMesh(page)
   await openMountingStage(page)
   await page.getByLabel('Fixed-node box mode').check()
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
-  const at = projector(bounds.bounds)
+  const at = projector()
   await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
   const archived = await count(page)
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await openReviewStage(page)
   await page.getByRole('button', { name: 'Prepare input deck' }).click()
   await expect(page.getByTestId('deck-status')).toContainText('Input ready', { timeout: 60000 })
   await page.getByLabel('Run name').fill('Archived fixture run')
-  await page.getByRole('button', { name: 'Submit Abaqus analysis' }).click()
+  await submitRun(page)
   await page.waitForURL('**/#diagnostics/*')
   const runId = page.url().split('/').pop()!
   await expect
@@ -432,19 +396,16 @@ test.describe('high-DPI selection', () => {
     const revision: Revision = await (
       await request.post('/api/projects', { data: { name: 'High DPI', example: true } })
     ).json()
-    const bounds: Display = await (
-      await request.post('/api/display', { data: revision.setup })
-    ).json()
     await openMeshStage(page, revision)
     await generateMesh(page)
   await openMountingStage(page)
     await page.getByLabel('Fixed-node box mode').check()
     await page.getByRole('button', { name: 'Fit and reset view' }).click()
-    const at = projector(bounds.bounds)
+    const at = projector()
     await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
   await openMountingStage(page)
     expect(await count(page)).toBeGreaterThan(0)
-    await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+    await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
     const job = await meshJob(request, revision)
     // The save is asynchronous; wait for persistence before reading the job.
     await expect
@@ -466,33 +427,53 @@ test('an in-progress fixed-node selection survives a language switch', async ({
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Fixture locale', example: true } })
   ).json()
-  const bounds: Display = await (await request.post('/api/display', { data: revision.setup })).json()
   await openMeshStage(page, revision)
   await generateMesh(page)
   await openMountingStage(page)
   await page.getByLabel('Fixed-node box mode').check()
   await page.getByRole('button', { name: 'Fit and reset view' }).click()
-  const at = projector(bounds.bounds)
+  const at = projector()
   await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
   const selected = await count(page)
   expect(selected).toBeGreaterThan(0)
-  expect(await page.getByText(/nodes selected\. They are not used until you save\./).count()).toBe(1)
   await page.locator('.lang-button').click()
-
   await expect(page.getByRole('heading', { name: '固定節点（WSFIX）' })).toBeVisible()
   await expect(page.getByLabel('矩形選択モード')).toBeChecked()
-  await expect(
-    page.getByText(selected + ' 節点を選択中です。保存するまで解析には使われません。'),
-  ).toBeVisible()
-  await expect(page.getByRole('button', { name: '固定節点を保存' })).toBeEnabled()
-  // The pending count is unchanged by the language switch.
-  expect(
-    Number(
-      await page
-        .locator('.property-body dl div')
-        .filter({ hasText: '選択節点数' })
-        .locator('dd')
-        .textContent(),
-    ),
-  ).toBe(selected)
+  await expect(page.getByTestId('fixture-status')).toHaveText(selected + ' 節点を保存済み')
+  expect(await count(page)).toBe(selected)
+})
+
+test('a later Clear queued during a slow selection uses the acknowledged hash', async ({ page, request }) => {
+  const revision: Revision = await (
+    await request.post('/api/projects', { data: { name: 'Concurrent picks', example: true } })
+  ).json()
+  await openMeshStage(page, revision)
+  await generateMesh(page)
+  await openMountingStage(page)
+  let release!: () => void
+  const hold = new Promise<void>((resolve) => { release = resolve })
+  const writes: { labels: string[]; expected_hash: string }[] = []
+  await page.route('**/fixture', async (route) => {
+    if (route.request().method() !== 'PUT') return route.continue()
+    writes.push(route.request().postDataJSON())
+    if (writes.length === 1) await hold
+    await route.continue()
+  })
+  const at = projector()
+  await page.getByLabel('Fixed-node box mode').check()
+  await dragBox(page, await at(page, -10, -0.6), await at(page, 10, 1.4))
+  await expect.poll(() => writes.length).toBe(1)
+  try {
+    await page.getByRole('button', { name: 'Clear selection' }).click()
+    await expect(page.getByTestId('fixture-count')).toHaveText('0')
+    await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'true')
+  } finally {
+    release()
+  }
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
+  expect(writes).toHaveLength(2)
+  expect(writes[0].labels.length).toBeGreaterThan(0)
+  expect(writes[1].labels).toEqual([])
+  expect(writes[1].expected_hash).not.toBe(writes[0].expected_hash)
+  expect((await meshJob(request, revision)).fixture?.count).toBe(0)
 })

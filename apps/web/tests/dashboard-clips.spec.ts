@@ -1,21 +1,16 @@
 /**
- * Gate A: the dashboard run list at every width the operator uses.
+ * Gate A/C: the dashboard file-document and run lists at every width and in both
+ * locales, with long names, filters, pagination and reachable actions.
  *
- * The measured defects were (1) filter selects whose intrinsic width was set by
- * long project/model names and which protruded past the card's clipping edge,
- * and (2) a table whose own scroll area revealed the last action while the
- * filter header could not scroll with it. Both are measured here with real
- * bounding boxes, not stylesheet expectations.
- *
- * Statuses that need a durable job state (Running/Queued/Failed) are supplied
- * through a read-only response fixture so the layout can be measured without
- * waiting for a solver. A separate test exercises a real active run through the
- * manufactured launcher and proves Diagnostics/Cancel are reachable without
- * cancelling anything by accident.
+ * Statuses that need a durable job state are supplied through a read-only
+ * response fixture so the layout can be measured without waiting for a solver.
+ * A separate test exercises a real manufactured run and proves Diagnostics is
+ * reachable without cancelling anything.
  */
 import { randomUUID } from 'node:crypto'
 import { mkdirSync, writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
 import type { Job, Revision } from '../src/api'
 import { meshAndDeck } from './pipeline'
@@ -33,16 +28,17 @@ const WIDTHS = [
 
 type Box = { x: number; y: number; width: number; height: number; right: number; bottom: number }
 
-/** Fabricated list: four states, long names, several groups and many rows. */
-function rows(group: string) {
+/** Fabricated list: four states, long names and enough rows for two pages. */
+function rows() {
   const states = ['Running', 'Queued', 'Completed', 'Failed']
   return states.flatMap((status, index) =>
     Array.from({ length: 3 }, (_, copy) => ({
       id: randomUUID(),
+      revision: 'revision-1',
       project: 'model-' + index + copy,
       project_name: LONG_MODEL,
-      group,
-      group_name: index % 2 ? '第二グループ・長い名前の検証' : LONG_GROUP,
+      group: LONG_GROUP,
+      group_name: LONG_GROUP,
       name: LONG_RUN + ' #' + (index + 1) + '.' + (copy + 1),
       mode: 'ABAQUS',
       status,
@@ -57,15 +53,113 @@ function rows(group: string) {
       created: 1763900000 - (index * 3 + copy) * 60,
       started: 1763900001,
       ended: status === 'Completed' ? 1763900100 : null,
-      step: status === 'Running' ? 'Closing' : null,
+      step: status === 'Running' ? '2' : null,
       increment: status === 'Running' ? 4 : null,
+      step_time: status === 'Running' ? 0.25 : null,
       dimension: '2D',
       number: 1,
       manifest: [],
       cpus: 1,
+      model_path: 'C:\\models\\' + LONG_MODEL + '.aqmodel',
+      result_file: status === 'Completed' ? 'C:\\models\\' + LONG_RUN + '.aqresult' : null,
       activity: status === 'Running' || status === 'Queued' ? 'active' : 'terminal',
+      progress: {
+        plan: [{ id: 'closing', role: 'door', name: 'Closing', duration: 1 }],
+        total_s: 1,
+        active: status === 'Running' ? 0 : null,
+        completed: 0,
+        percent: status === 'Completed' ? 100 : status === 'Running' ? 24 : 0,
+        determinate: status !== 'Failed',
+        stage:
+          status === 'Completed'
+            ? 'complete'
+            : status === 'Running'
+              ? 'solver'
+              : status === 'Queued'
+                ? 'queued'
+                : 'failed',
+        waiting: false,
+        complete: status === 'Completed',
+        awaiting_extraction: false,
+        publication_pending: false,
+        failed: status === 'Failed',
+        cancelled: false,
+        stale: false,
+      },
     })),
   )
+}
+
+function documentRow(index: number) {
+  return {
+    id: 'doc-' + index,
+    kind: index % 2 ? 'result' : 'model',
+    name: index % 2 ? LONG_RUN + '.aqresult' : LONG_MODEL + '.aqmodel',
+    path: 'C:\\models with a very long folder\\' + (index % 2 ? LONG_RUN : LONG_MODEL),
+    folder: 'C:\\models with a very long folder',
+    sha256: 'a'.repeat(64),
+    current_sha256: null,
+    source: index % 2 ? 'file' : 'draft',
+    archived: false,
+    missing: false,
+    changed: false,
+    read_only: false,
+    last_used: 1763900000 - index,
+    created: 1763900000 - index,
+    revision: 'revision-1',
+    project: 'model-' + index,
+    job: null,
+    generation: null,
+    input_fingerprint: null,
+  }
+}
+
+async function mockLists(page: Page, fabricated: ReturnType<typeof rows>) {
+  await page.route('**/api/runs/page*', async (route) => {
+    const url = new URL(route.request().url())
+    const state = url.searchParams.get('state') || ''
+    const pageNo = Number(url.searchParams.get('page') || 1)
+    const size = Number(url.searchParams.get('page_size') || 10)
+    const filtered = state
+      ? fabricated.filter((row) => row.status === state)
+      : fabricated
+    const start = (pageNo - 1) * size
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: filtered.slice(start, start + size),
+        total: filtered.length,
+        page: pageNo,
+        page_size: size,
+        pages: Math.max(1, Math.ceil(filtered.length / size)),
+        active: fabricated.filter((row) => row.activity === 'active').length,
+        state,
+      }),
+    })
+  })
+  await page.route('**/api/documents*', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [documentRow(0), documentRow(1)],
+        total: 2,
+        page: 1,
+        page_size: 10,
+        pages: 1,
+        kind: 'all',
+        anchor: null,
+      }),
+    })
+  })
+  await page.route('**/api/runs', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(fabricated),
+    })
+  })
 }
 
 async function measure(page: Page) {
@@ -86,12 +180,10 @@ async function measure(page: Page) {
     const header = card.querySelector('.card-heading')
     const filters = card.querySelector('.filters') as HTMLElement
     const scroller = card.querySelector('.table-scroll') as HTMLElement
-    const rows = [...card.querySelectorAll('tbody tr')] as HTMLElement[]
-    const activeRow = rows.find((row) => row.getAttribute('data-run-status') === 'Running')
-    const lastRow = rows[rows.length - 1]
-    const lastButton = card.querySelector(
-      'tbody tr:last-child .run-actions button:last-child',
-    )
+    const listed = [...card.querySelectorAll('tbody tr')] as HTMLElement[]
+    const activeRow = listed.find((row) => row.getAttribute('data-run-status') === 'Running')
+    const lastRow = listed[listed.length - 1]
+    const lastButton = card.querySelector('tbody tr:last-child .run-actions button:last-child')
     return {
       card: box(card),
       header: box(header),
@@ -129,79 +221,64 @@ function within(box: Box | null, outer: Box | null) {
   return box.x >= outer.x - 1 && box.right <= outer.right + 1
 }
 
+test('wheel scrolling works over both lists and polling leaves the reader in place', async ({ page }) => {
+  const fabricated = rows()
+  await mockLists(page, fabricated)
+  await page.goto('/#dashboard')
+  const dashboard = page.locator('main.dashboard')
+  const offset = () => dashboard.evaluate((el) => Math.round(el.scrollTop + window.scrollY))
+  for (const width of [1440, 900, 390]) {
+    await page.setViewportSize({ width, height: 820 })
+    for (const selector of [
+      '.file-bar .panel-title',
+      '.document-card tbody tr:first-child td:first-child',
+      '.run-card tbody tr:nth-child(2) td:first-child',
+    ]) {
+      const target = dashboard.locator(selector)
+      await target.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+      await target.hover()
+      const before = await offset()
+      await page.mouse.wheel(0, 160)
+      await expect.poll(offset, { message: `Wheel over ${selector} at ${width}px` })
+        .toBeGreaterThan(before + 100)
+    }
+  }
+
+  await page.setViewportSize({ width: 1440, height: 820 })
+  const row = dashboard.locator('tr[data-run-id]').nth(4)
+  await row.locator('td').first().click()
+  await page.reload()
+  await expect(dashboard.locator('tr.focused-row')).toHaveAttribute('data-run-id', fabricated[4].id)
+  await expect(row).toBeInViewport()
+  const restored = await offset()
+  await page.mouse.move(5, 600)
+  await page.mouse.wheel(0, -320)
+  await expect.poll(offset).toBeLessThan(restored - 200)
+  const manual = await offset()
+  fabricated[0].progress.percent = 37
+  await expect(dashboard.getByTestId('run-percent').first()).toHaveText('37%')
+  expect(await offset()).toBe(manual)
+})
+
 test('long names and filters never clip at 1440, 1280, 720 or 390 px in either locale', async ({
   page,
-  request,
 }) => {
-  // Real long-named groups and models. Fictional names, isolated data.
-  for (const suffix of ['A', 'B']) {
-    await request.post('/api/project-groups', {
-      data: {
-        name: LONG_GROUP + ' ' + suffix,
-        model_name: LONG_MODEL + ' ' + suffix,
-        token: randomUUID(),
-      },
-    })
-  }
-  const groups = (await (await request.get('/api/groups')).json()) as {
-    id: string
-    name: string
-  }[]
-  const group = groups.find((entry) => entry.name.startsWith(LONG_GROUP))!
+  const fabricated = rows()
+  await mockLists(page, fabricated)
 
   await mkdirSync(resolve('../../.local/evidence'), { recursive: true })
-  const fabricated = rows(group.id)
-  await page.route('**/api/runs', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(fabricated),
-    })
-  })
-  await page.route('**/api/groups*', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify([
-        {
-          id: group.id,
-          name: LONG_GROUP,
-          created: 1763900000,
-          archived: false,
-          models: [
-            {
-              id: 'model-1',
-              revision: 'revision-1',
-              number: 3,
-              name: LONG_MODEL,
-              dimension: '2D',
-              created: 1763900000,
-              group: group.id,
-              group_name: LONG_GROUP,
-              archived: false,
-              group_archived: false,
-              revisions: 3,
-            },
-          ],
-        },
-      ]),
-    })
-  })
-
   const measurements: Record<string, unknown>[] = []
   for (const size of WIDTHS) {
     await page.setViewportSize(size)
     await page.goto('/#dashboard')
-    await expect(page.locator('.run-card tbody tr')).toHaveCount(12)
+    await expect(page.locator('.run-card tbody tr')).toHaveCount(10)
     for (const locale of ['en', 'ja'] as const) {
       const htmlLang = await page.locator('html').getAttribute('lang')
       if (htmlLang !== locale) await page.locator('.lang-button').click()
-      await expect(page.locator('.run-card tbody tr')).toHaveCount(12)
+      await expect(page.locator('.run-card tbody tr')).toHaveCount(10)
       const metrics = await measure(page)
       measurements.push({ ...size, locale, ...metrics })
       const label = `${size.width}x${size.height} ${locale}`
-      // The filter header and every filter stay inside the card that clips its
-      // overflow: this is the exact reported protrusion.
       expect(within(metrics.header, metrics.card), `header ${label}`).toBe(true)
       expect(within(metrics.filters, metrics.card), `filters ${label}`).toBe(true)
       for (const select of metrics.selectBoxes) {
@@ -209,19 +286,15 @@ test('long names and filters never clip at 1440, 1280, 720 or 390 px in either l
         expect(select.right, `select right ${label}`).toBeLessThanOrEqual(metrics.card!.right + 1)
         expect(select.width, `select width ${label}`).toBeGreaterThan(80)
       }
-      // The active row, the progress/step line and the actions are inside the card.
       expect(within(metrics.activeRow, metrics.card), `active row ${label}`).toBe(true)
       expect(within(metrics.lastRow, metrics.card), `last row ${label}`).toBe(true)
-      // No horizontal page overflow at any width.
       expect(metrics.documentOverflow, `page overflow ${label}`).toBeLessThanOrEqual(1)
-      // Above the compact breakpoint the table fits its own scroller.
       if (size.width > 760) {
         expect(
           metrics.scrollerScrollWidth,
           `table scroll ${label}`,
         ).toBeLessThanOrEqual(metrics.scrollerClientWidth + 1)
       }
-      // The bottom of a long list and its last action are reachable.
       expect(metrics.lastButtonReachable, `last action ${label}`).toBe(true)
       await page.screenshot({
         path: resolve(`../../.local/evidence/dashboard-${size.width}-${locale}.png`),
@@ -245,35 +318,25 @@ test('filtering to an active run reaches Diagnostics and Cancel without cancelli
   page.on('request', (request) => {
     if (request.method() === 'POST' && request.url().includes('/cancel')) cancels += 1
   })
-  const fabricated = rows('group-1')
-  await page.route('**/api/runs', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify(fabricated),
-    })
-  })
+  const fabricated = rows()
+  await mockLists(page, fabricated)
   await page.route('**/cancel', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: '{}' })
   })
   await page.goto('/#dashboard')
-  await expect(page.locator('.run-card tbody tr')).toHaveCount(12)
+  await expect(page.locator('.run-card tbody tr')).toHaveCount(10)
 
-  // Filter by status: only the active rows remain.
   await page.getByLabel('Filter by status').selectOption('Running')
   await expect(page.locator('.run-card tbody tr')).toHaveCount(3)
   const first = page.locator('.run-card tbody tr').first()
   await expect(first).toHaveAttribute('data-run-status', 'Running')
 
-  // Diagnostics navigation must not cancel the run.
   const diagnostics = first.getByRole('button', { name: 'Open diagnostics' })
   await diagnostics.focus()
   await page.keyboard.press('Enter')
   await expect(page).toHaveURL(/#diagnostics\//)
   expect(cancels).toBe(0)
 
-  // Back on the dashboard the Cancel control is focusable, but focusing and
-  // tabbing away never activates it.
   await page.goto('/#dashboard')
   await page.getByLabel('Filter by status').selectOption('Running')
   const cancel = page
@@ -295,6 +358,13 @@ test('a real manufactured run appears as active and is not cancelled by inspecti
     await request.post('/api/projects', { data: { name: 'Dashboard active run', example: true } })
   ).json()
   const { deck } = await meshAndDeck(request, revision)
+  const folder = join(tmpdir(), 'aqol-dashboard-active-' + randomUUID())
+  mkdirSync(folder, { recursive: true })
+  const binding = await (
+    await request.post('/api/files/model/save', {
+      data: { revision: revision.id, path: join(folder, 'active.aqmodel') },
+    })
+  ).json()
   const submit = async (name: string): Promise<Job> => {
     const response = await request.post('/api/runs', {
       data: {
@@ -304,13 +374,13 @@ test('a real manufactured run appears as active and is not cancelled by inspecti
         name,
         mode: 'ABAQUS',
         cpus: 1,
+        model_path: binding.path,
+        model_sha: binding.sha256,
       },
     })
     expect(response.ok()).toBeTruthy()
     return response.json()
   }
-  // The test double sleeps for a few seconds, so the first job reads Running
-  // while the second is still Queued.
   const first = await submit('Dashboard running row')
   await submit('Dashboard queued row')
   await page.setViewportSize({ width: 1440, height: 900 })

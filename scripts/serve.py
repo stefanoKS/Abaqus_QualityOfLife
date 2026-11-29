@@ -419,6 +419,9 @@ def serve(port, test_data=None, browser=True):
         )
     if test_data:
         os.environ["SEAL_DATA"] = test_data
+        # The browser suite seeds file documents and run rows through the
+        # explicitly gated test endpoint; normal sessions never set this.
+        os.environ["ABAQUS_QOL_BROWSER_SEED"] = "1"
         for name in (
             "ABAQUS_QOL_DATA",
             "SIMPLIFY_ABAQUS_LAUNCHER",

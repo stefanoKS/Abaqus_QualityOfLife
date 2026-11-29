@@ -1,3 +1,4 @@
+import { registerTestMaterials, pinTestFoam } from './libraryFixture'
 /**
  * Gate D: projected partition workflow through the real viewport, worker and
  * deck. Guides are drawn with arbitrary model points (away from any former
@@ -96,13 +97,15 @@ async function importedManufactured(page: Page, request: import('@playwright/tes
   const target = imported.setup.faces.find((face) => !face.cavity)!
   for (const component of imported.setup.components)
     component.role = component.id === target.component ? 'seal' : 'moving_panel'
-  target.material = 'bulb_foam'
+  target.material = await pinTestFoam(request, imported.setup)
   const response = await request.put('/api/projects/' + imported.project, {
     data: { base: imported.id, setup: imported.setup },
   })
   expect(response.ok(), await response.text()).toBeTruthy()
   return (await response.json()) as Revision
 }
+
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
 
 test('draw arbitrary guides in Components, apply once, then assign two materials and inspect the deck', async ({
   page,
@@ -161,13 +164,13 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
   // stays in Components; assigning material is an explicit link.
   await expect(page.getByTestId('assign-material')).toBeVisible()
   await page.getByTestId('assign-material').click()
-  await expect(page.getByLabel('Material card')).toBeVisible()
-  await page.getByLabel('Material card').selectOption({ label: 'Cellular EPDM' })
+  await expect(page.getByLabel('Assign from the material library')).toBeVisible()
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Cellular EPDM' })
   await selectRegion(page, 'Mounting foot B')
   await page.getByTestId('assign-material').click()
-  await page.getByLabel('Material card').selectOption({ label: 'Dense EPDM' })
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Dense EPDM' })
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 03')
+  const assignedHead = page.url().split('/').pop()!
 
   // A topology change invalidates the prepared deck and requires remeshing.
   const workflow = page.getByRole('navigation', { name: 'Workflow' })
@@ -178,7 +181,7 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
   await expect(page.getByTestId('mesh-status')).toContainText('Mesh ready', { timeout: 60000 })
   await workflow.getByRole('button', { name: 'Mounting' }).click()
   await page.getByRole('button', { name: /Resolve .* mounting edges to nodes/ }).click()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await workflow.locator('[data-stage="results"]').click()
   await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeEnabled()
   await page.getByRole('button', { name: 'Prepare input deck' }).click()
@@ -187,14 +190,14 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
   const current = await (
     await request.get('/api/projects/' + revision.project + '/revisions')
   ).json()
-  const newest = current.find((row: { number: number }) => row.number === 3)
+  const newest = current.find((row: { id: string }) => row.id === assignedHead)
   expect(newest).toBeTruthy()
   const currentRevision = await (await request.get('/api/revisions/' + newest.id)).json()
   expect(currentRevision.mesh_compat).not.toEqual(beforeRevision.mesh_compat)
   // Each child inherited its assigned material; they are independent.
   const regions = currentRevision.setup.faces.filter((face: { component: string }) => face.component === 'seal')
   expect(regions.length).toBe(3)
-  expect(new Set(regions.map((face: { material: string }) => face.material)).size).toBe(2)
+  expect(new Set(regions.filter((face: { name: string }) => face.name.startsWith('Mounting foot ')).map((face: { material: string }) => face.material)).size).toBe(2)
 
   const decks: Job[] = await (await request.get('/api/decks')).json()
   const deck = decks.find((job) => job.revision === newest.id && job.status === 'Completed')!
@@ -212,7 +215,7 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
   // writes its own index-based material names (MAT_n), so compare the references
   // rather than the card display names.
   const materialNames = currentRevision.setup.faces
-    .slice(0, 2)
+    .filter((face: { name: string }) => face.name.startsWith('Mounting foot '))
     .map(
       (face: { material: string }) =>
         currentRevision.setup.materials.find(
@@ -225,7 +228,7 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
     .map((line) => line.match(/material=([^,\s]+)/)?.[1])
   expect(sectionMaterials.length).toBe(3)
   expect(sectionMaterials[0]).not.toBe(sectionMaterials[1])
-  expect(new Set(sectionMaterials).size).toBe(2)
+  expect(new Set(sectionMaterials).size).toBe(new Set(regions.map((face: { material: string }) => face.material)).size)
 
   // The internal interface has one shared node set on both children.
   const meshes: Job[] = await (await request.get('/api/meshes')).json()
@@ -404,7 +407,7 @@ test('reviewed native lip is selectable after viewport partition and reopen', as
   for (const component of imported.setup.components) {
     component.role = component.id === seal.component ? 'seal' : component.id === door.id ? 'moving_panel' : 'vehicle_body'
   }
-  seal.material = 'bulb_foam'
+  seal.material = await pinTestFoam(request, imported.setup)
   const mountEdge = imported.setup.edges.find((edge) => edge.component === seal.component && edge.kind === 'line')!
   imported.setup.selections.find((selection) => selection.id === 'mount')!.entities = [mountEdge.id]
   const savedResponse = await request.put('/api/projects/' + imported.project, {
@@ -456,7 +459,7 @@ test('reviewed native lip is selectable after viewport partition and reopen', as
   await page.mouse.click(lipPoint.x, lipPoint.y)
   await expect(page.getByTestId('partition-target')).toContainText('Region 1 B')
   await page.getByTestId('assign-material').click()
-  await page.getByLabel('Material card').selectOption({ label: 'Dense EPDM' })
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Dense EPDM' })
   await saveRevision(page)
   await expect(page.locator('.crumb')).toContainText('Revision 05')
   const finalRevision: Revision = await (
@@ -471,7 +474,7 @@ test('reviewed native lip is selectable after viewport partition and reopen', as
   await expect(page.getByTestId('mesh-status')).toContainText('Mesh ready', { timeout: 60000 })
   await workflow.getByRole('button', { name: 'Mounting' }).click()
   await page.getByRole('button', { name: /Resolve .* mounting edges to nodes/ }).click()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await workflow.locator('[data-stage="results"]').click()
   await expect(page.getByRole('button', { name: 'Prepare input deck' })).toBeEnabled()
   await page.getByRole('button', { name: 'Prepare input deck' }).click()

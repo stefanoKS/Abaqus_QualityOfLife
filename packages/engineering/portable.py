@@ -102,7 +102,21 @@ def read_container(path: Path, expect: str | None = None) -> dict:
     if not path.is_file():
         raise PortableError("missing", "The file is no longer available.")
     try:
-        archive = zipfile.ZipFile(path, "r")
+        with path.open("rb") as handle:
+            return read_container_bytes(handle.read(), expect)
+    except OSError as exc:
+        raise PortableError("missing", "The file is no longer available.") from exc
+
+
+def read_container_bytes(data: bytes, expect: str | None = None) -> dict:
+    """Validate one container from bytes already read by the caller.
+
+    Submission and relocation hash the same bytes they validate, so a file that
+    changes between the digest and the check can never be accepted as a paired
+    snapshot.
+    """
+    try:
+        archive = zipfile.ZipFile(io.BytesIO(data), "r")
     except (OSError, zipfile.BadZipFile) as exc:
         raise PortableError("not-container", "The file is not a readable portable container.") from exc
     with archive:

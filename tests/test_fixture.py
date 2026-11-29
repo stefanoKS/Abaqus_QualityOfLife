@@ -15,6 +15,7 @@ from support import (
     legacy_fixture,
     post,
     prepare_mesh,
+    run_response,
     run_worker,
     save_fixture,
     start_run,
@@ -159,10 +160,7 @@ def test_motion_only_edits_preserve_contact_fixture_and_mesh(client):
         loaded = client.get("/api/revisions/" + edited["id"]).raise_for_status().json()
         assert loaded["setup"]["contact"] == expected
         assert edited["mesh_compat"] == mesh["mesh_compat"]
-        stale = client.post("/api/runs", json={
-            "revision": edited["id"], "deck": old_deck["id"], "token": store.new_id(),
-            "name": "stale", "mode": "ABAQUS",
-        })
+        stale = run_response(client, edited["id"], old_deck["id"], name="stale", mode="ABAQUS")
         assert stale.status_code == 409
         fresh, text = deck_and_text(client, edited, mesh)
         assert fresh["mesh_digest"] == mesh["mesh_digest"]
@@ -189,16 +187,7 @@ def test_motion_and_friction_edits_reuse_the_mesh_but_stale_decks_cannot_submit(
     assert edited["mesh_compat"] == mesh["mesh_compat"] == revision["mesh_compat"]
 
     # The deck prepared for the previous revision is stale for the new head.
-    stale = client.post(
-        "/api/runs",
-        json={
-            "revision": edited["id"],
-            "deck": deck["id"],
-            "token": store.new_id(),
-            "name": "stale",
-            "mode": "ABAQUS",
-        },
-    )
+    stale = run_response(client, edited["id"], deck["id"], name="stale", mode="ABAQUS")
     assert stale.status_code == 409
     assert "input deck for this saved revision" in stale.json()["detail"]
 
@@ -207,17 +196,7 @@ def test_motion_and_friction_edits_reuse_the_mesh_but_stale_decks_cannot_submit(
     assert fresh["mesh_digest"] == mesh["mesh_digest"]
     assert "Prescribed motion: 5 mm at -90 deg" in text
 
-    run = post(
-        client,
-        "/api/runs",
-        {
-            "revision": edited["id"],
-            "deck": fresh["id"],
-            "token": store.new_id(),
-            "name": "current",
-            "mode": "ABAQUS",
-        },
-    )
+    run = start_run(client, edited["id"], fresh["id"], name="current")
     assert once("test")
     assert once("test")  # solver, then extraction
     assert store.job(run["id"])["status"] == "Completed"
@@ -243,16 +222,7 @@ def test_remesh_invalidates_fixture_and_old_deck(client):
     assert "different mesh inputs" in incompatible.json()["detail"]
     # The old deck references the previous revision, so it cannot be submitted.
     assert (
-        client.post(
-            "/api/runs",
-            json={
-                "revision": edited["id"],
-                "deck": deck["id"],
-                "token": store.new_id(),
-                "name": "old",
-                "mode": "ABAQUS",
-            },
-        ).status_code
+        run_response(client, edited["id"], deck["id"], name="old", mode="ABAQUS").status_code
         == 409
     )
 
@@ -326,16 +296,7 @@ def test_queued_deck_uses_the_fixture_snapshot_at_queue_time(client):
     assert job["fixture_labels"] == [f"{SEAL}:{n}" for n in first]
     assert job["fixture_hash"] != store.job(mesh["id"])["fixture"]["hash"]
     # The live fixture is now different, so this deck cannot be submitted.
-    blocked = client.post(
-        "/api/runs",
-        json={
-            "revision": revision["id"],
-            "deck": deck["id"],
-            "token": store.new_id(),
-            "name": "after fixture edit",
-            "mode": "ABAQUS",
-        },
-    )
+    blocked = run_response(client, revision["id"], deck["id"], name="after fixture edit", mode="ABAQUS")
     assert blocked.status_code == 409
     assert "fixture changed" in blocked.json()["detail"]
 
@@ -365,16 +326,7 @@ def test_explicit_remesh_in_the_same_revision_supersedes_mesh_and_deck(client):
     )
     assert unreviewed.status_code == 409
     assert "fixed weatherstrip nodes" in unreviewed.json()["detail"]
-    stale = client.post(
-        "/api/runs",
-        json={
-            "revision": revision["id"],
-            "deck": deck["id"],
-            "token": store.new_id(),
-            "name": "superseded deck",
-            "mode": "ABAQUS",
-        },
-    )
+    stale = run_response(client, revision["id"], deck["id"], name="superseded deck", mode="ABAQUS")
     assert stale.status_code == 409
     assert "superseded mesh" in stale.json()["detail"]
 
@@ -383,16 +335,7 @@ def test_explicit_remesh_in_the_same_revision_supersedes_mesh_and_deck(client):
     fresh, _ = deck_and_text(client, revision, second)
     assert fresh["mesh"] == second["id"]
     assert (
-        client.post(
-            "/api/runs",
-            json={
-                "revision": revision["id"],
-                "deck": deck["id"],
-                "token": store.new_id(),
-                "name": "older deck",
-                "mode": "ABAQUS",
-            },
-        ).status_code
+        run_response(client, revision["id"], deck["id"], name="older deck", mode="ABAQUS").status_code
         == 409
     )
 
@@ -406,17 +349,7 @@ def test_submitted_run_replays_its_archived_fixture(client):
     revised = [f"{SEAL}:{n}" for n in sorted(chain[1::2])]
     save_fixture(client, mesh["id"], archived)
     deck, text = deck_and_text(client, revision, mesh)
-    run = post(
-        client,
-        "/api/runs",
-        {
-            "revision": revision["id"],
-            "deck": deck["id"],
-            "token": store.new_id(),
-            "name": "Archived",
-            "mode": "ABAQUS",
-        },
-    )
+    run = start_run(client, revision["id"], deck["id"], name="Archived")
     assert once("test") and once("test")
     assert set(wsfix(text)) == {int(label.split(":")[1]) for label in archived}
 
@@ -508,17 +441,7 @@ def test_historical_run_and_old_artifacts_survive_the_new_pipeline(client):
     mesh = prepare_mesh(client, revision)
     save_fixture(client, mesh["id"], legacy_fixture(client, mesh["id"])["labels"])
     deck, _ = deck_and_text(client, revision, mesh)
-    run = post(
-        client,
-        "/api/runs",
-        {
-            "revision": revision["id"],
-            "deck": deck["id"],
-            "token": store.new_id(),
-            "name": "Historical",
-            "mode": "ABAQUS",
-        },
-    )
+    run = start_run(client, revision["id"], deck["id"], name="Historical")
     assert once("test")
     assert once("test")  # solver, then extraction
     stored = store.job(run["id"])

@@ -6,7 +6,15 @@ import vtkActor from '@kitware/vtk.js/Rendering/Core/Actor'
 import vtkMapper from '@kitware/vtk.js/Rendering/Core/Mapper'
 import vtkPolyData from '@kitware/vtk.js/Common/DataModel/PolyData'
 import vtkDataArray from '@kitware/vtk.js/Common/Core/DataArray'
-import { colorAt, type Picked, type PressureArrows, type Scene, type Surface, type ViewportCut } from './viewportModel'
+import {
+  colorAt,
+  type Picked,
+  type PressureArrows,
+  type Scene,
+  type Surface,
+  type ViewportCut,
+  type ViewportDiagnostics,
+} from './viewportModel'
 import {
   outline,
   pickAt,
@@ -190,6 +198,7 @@ export class ViewportRenderer {
   private guide: number[][] = []
   private cut: ViewportCut | null = null
   private pressure: PressureArrows | null = null
+  private diagnostics: ViewportDiagnostics | null = null
   private originPoint: ScreenPoint = [0, 0, 0]
   private dimension: '2D' | '3D' = '2D'
   private ctx: CanvasRenderingContext2D
@@ -503,8 +512,21 @@ export class ViewportRenderer {
         : ''
     this.drawOverlay()
   }
-  /** Model XY under a CSS-pixel point using the affine orthographic projection. */
-  modelAt(xCss: number, yCss: number): [number, number] {
+  /**
+   * Assembly diagnostic overlay: prescribed motion vectors, clearance witnesses
+   * and predicted contact points. Display-only; never pick targets.
+   */
+  setDiagnostics(diagnostics: ViewportDiagnostics | null) {
+    this.diagnostics = diagnostics
+    this.host.dataset.diagnosticVectors = diagnostics
+      ? JSON.stringify(diagnostics.vectors ?? [])
+      : ''
+    this.host.dataset.diagnosticPoints = diagnostics
+      ? JSON.stringify(diagnostics.points ?? [])
+      : ''
+    this.drawOverlay()
+  }
+  /** Model XY under a CSS-pixel point using the affine orthographic projection. */  modelAt(xCss: number, yCss: number): [number, number] {
     if (this.axes.length < 2) return [0, 0]
     const [ax, ay] = [this.axes[0][0], this.axes[0][1]]
     const [bx, by] = [this.axes[1][0], this.axes[1][1]]
@@ -563,6 +585,7 @@ export class ViewportRenderer {
     this.drawGuide(ctx)
     this.drawCut(ctx)
     this.drawPressure(ctx)
+    this.drawDiagnostics(ctx)
     if (!this.axes.length || !this.scene.surfaces.length) return
     const scale =
       this.height / (2 * this.renderer.getActiveCamera().getParallelScale())
@@ -766,8 +789,88 @@ export class ViewportRenderer {
     }
     ctx.restore()
   }
-  private drawPressure(ctx: CanvasRenderingContext2D) {
-    const state = this.pressure
+  private drawDiagnostics(ctx: CanvasRenderingContext2D) {
+    const state = this.diagnostics
+    if (!state || !this.axes.length) {
+      this.host.dataset.diagnosticScreen = ''
+      this.host.dataset.diagnosticVectorScreen = ''
+      return
+    }
+    this.host.dataset.diagnosticScreen = JSON.stringify(
+      (state.points ?? []).map((point) => this.modelToScreen(point.at[0], point.at[1]))
+    )
+    this.host.dataset.diagnosticVectorScreen = JSON.stringify(
+      (state.vectors ?? []).map((vector) => [
+        this.modelToScreen(vector.from[0], vector.from[1]),
+        this.modelToScreen(vector.to[0], vector.to[1]),
+      ])
+    )
+    const colours: Record<string, string> = {
+      motion: '#2f6f8f',
+      contact: '#0f6b57',
+      clearance: '#546974',
+      warning: '#b7791f',
+      blocker: '#b42318',
+    }
+    const tone = (value: string) => colours[value] ?? colours.clearance
+    ctx.save()
+    for (const vector of state.vectors ?? []) {
+      const p = this.modelToScreen(vector.from[0], vector.from[1])
+      const q = this.modelToScreen(vector.to[0], vector.to[1])
+      const colour = tone(vector.tone)
+      ctx.strokeStyle = '#ffffff'
+      ctx.lineWidth = 4.5
+      ctx.beginPath()
+      ctx.moveTo(p[0], p[1])
+      ctx.lineTo(q[0], q[1])
+      ctx.stroke()
+      ctx.strokeStyle = colour
+      ctx.lineWidth = 2.2
+      ctx.setLineDash([6, 3])
+      ctx.beginPath()
+      ctx.moveTo(p[0], p[1])
+      ctx.lineTo(q[0], q[1])
+      ctx.stroke()
+      ctx.setLineDash([])
+      const angle = Math.atan2(q[1] - p[1], q[0] - p[0])
+      const length = Math.hypot(q[0] - p[0], q[1] - p[1])
+      if (length > 8) {
+        const head = 8
+        ctx.fillStyle = colour
+        ctx.beginPath()
+        ctx.moveTo(q[0], q[1])
+        ctx.lineTo(
+          q[0] - head * Math.cos(angle - Math.PI / 7),
+          q[1] - head * Math.sin(angle - Math.PI / 7)
+        )
+        ctx.lineTo(
+          q[0] - head * Math.cos(angle + Math.PI / 7),
+          q[1] - head * Math.sin(angle + Math.PI / 7)
+        )
+        ctx.closePath()
+        ctx.fill()
+      }
+    }
+    for (const point of state.points ?? []) {
+      const p = this.modelToScreen(point.at[0], point.at[1])
+      const colour = tone(point.tone)
+      ctx.beginPath()
+      ctx.arc(p[0], p[1], 4.5, 0, 2 * Math.PI)
+      ctx.fillStyle = '#ffffff'
+      ctx.fill()
+      ctx.lineWidth = 2
+      ctx.strokeStyle = colour
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.moveTo(p[0] - 7, p[1])
+      ctx.lineTo(p[0] + 7, p[1])
+      ctx.moveTo(p[0], p[1] - 7)
+      ctx.lineTo(p[0], p[1] + 7)
+      ctx.stroke()
+    }
+    ctx.restore()
+  }
+  private drawPressure(ctx: CanvasRenderingContext2D) {    const state = this.pressure
     if (!state || !this.axes.length) {
       this.host.dataset.pressureAnchor = ''
       this.host.dataset.pressureDirection = ''

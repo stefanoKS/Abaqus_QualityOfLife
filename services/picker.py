@@ -19,27 +19,33 @@ SCRIPT = textwrap.dedent(
     """
     import json, sys, tkinter as tk
     from tkinter import filedialog
-    mode, title, initial = sys.argv[1], sys.argv[2], sys.argv[3]
+    mode, title, initial, suffix = sys.argv[1], sys.argv[2], sys.argv[3], sys.argv[4]
     root = tk.Tk()
     root.withdraw()
     root.attributes("-topmost", True)
     if mode == "folder":
         value = filedialog.askdirectory(title=title, initialdir=initial or None, mustexist=False)
     else:
-        value = filedialog.askopenfilename(title=title, initialdir=initial or None)
+        patterns = suffix or ""
+        types = [("Supported files", "*" + patterns)] if patterns else [("All files", "*.*")]
+        value = filedialog.askopenfilename(
+            title=title, initialdir=initial or None, filetypes=types
+        )
     root.destroy()
     print(json.dumps({"path": value or ""}))
     """
 )
 
 
-def choose(mode: str = "folder", title: str = "Choose a folder", initial: str = "") -> dict:
+def choose(
+    mode: str = "folder", title: str = "Choose a folder", initial: str = "", suffix: str = ""
+) -> dict:
     """Return ``{"path": ...}``; an empty path means the user cancelled."""
     if mode not in {"file", "folder"}:
         raise ValueError("Pick mode must be file or folder.")
     try:
         completed = subprocess.run(
-            [sys.executable, "-c", SCRIPT, mode, title, initial or ""],
+            [sys.executable, "-c", SCRIPT, mode, title, initial or "", suffix or ""],
             capture_output=True,
             text=True,
             timeout=TIMEOUT,

@@ -49,7 +49,7 @@ manifest and is served from `dist` with `releaseLegacy: true`.
 `/api/health` carries `api` (the interface generation), `frontend` (the pinned entry asset) and `data`
 (a digest of the resolved data directory). `apps/web/src/compatibility.ts` compares the tab's own
 `import.meta.url` entry with `frontend` and its compiled `EXPECTED_API` with `api`. A mismatch disables
-project creation, import, deck preparation and submission and renders one recovery message. Every
+model creation, import, deck preparation and submission and renders one recovery message. Every
 browser request sends `X-Abaqus-QOL-Api` and `X-Abaqus-QOL-Client`; the API rejects an identified
 write from a mismatched pair with 409 while an unidentified script keeps the original contract.
 
@@ -79,7 +79,7 @@ mechanism.
 | `src/i18n/` | Typed ja/en dictionaries, provider, `t`, locale date and number formatting |
 | `src/theme/tokens.css` | Design tokens (colour, type, spacing), contrast-verified pairs, `.sr-only` |
 | `src/style.css` | Application styles consuming the tokens |
-| `src/Dashboard.tsx` | Project groups, named models, revision browsing, run table, filters, job actions |
+| `src/Dashboard.tsx` | Paged file index (saved models, results and drafts), paged runs, filters and job actions |
 | `src/MaterialsPage.tsx` | Global material library: list/search, versioned card editor, history, archive, usage, import and comparison charts |
 | `src/Workspace.tsx` | Owns draft setup state and orchestrates the workflow stages |
 | `src/RunView.tsx` | Diagnostics and results: frame playback, component selector, projected door response, sign controls, displayed-curve export, logs |
@@ -89,7 +89,7 @@ mechanism.
 | `src/viewportRenderer.ts` | VTK.js actor lifecycle, camera, box selection projection and fixture overlay |
 | `src/Plot.tsx` | Plotly wrapper; created once per dataset, updated on active-sample change |
 | `src/features/workspace/` | `WorkflowNavigation`, `AssemblyTree`, derived `workflowStates`, `readiness` types |
-| `src/Compatibility.tsx` | Provider and banner that gate writes on a matched browser/API pair |
+| `src/Compat.tsx` | Provider and banner that gate writes on a matched browser/API pair |
 | `src/compatibility.ts` | Pure compatibility assessment from `/api/health` and the loaded entry |
 | `src/plotAxis.ts` | Refit-or-mirror axis interval when a displayed series is sign-reversed |
 | `src/features/materials/` | `MaterialEditor`, card validation, version semantics |
@@ -120,11 +120,13 @@ single-sourced and testable.
 |---|---|
 | `services/api/main.py` | HTTP contract, loopback/origin/compatibility guards, artifact allowlist, pinned static release |
 | `services/api/contracts.py` | Request/response models |
+| `services/documents.py` / `services/portable_files.py` | File bindings, saved-model checks, portable files and publication |
+| `services/progress.py` | Submitted step plans and server-side progress |
 | `services/release.py` | Resolve the pinned, content-addressed browser release at startup |
 | `services/readiness.py` | One revision readiness calculation with stable reason codes and owning stages |
 | `services/store.py` | SQLite schema, project groups, atomic group+first-model creation, data-root ownership, mesh identity and fixtures, append-only revisions, durable queue, configuration precedence |
 | `services/worker/__main__.py` | Claim, heartbeat, child supervision, extraction, publication |
-| `packages/engineering/model.py` | Validated project schema (schema version 1) |
+| `packages/engineering/model.py` | Validated project schema and compatibility defaults (new setups use version 4) |
 | `packages/engineering/identity.py` | Mesh-determining inputs and their compatibility digest |
 | `packages/engineering/fixture.py` | Eligible nodes, label validation, legacy edge resolution |
 | `packages/engineering/mesh.py` | Gmsh/OCC conforming mesh; rejects inverted elements |
@@ -143,13 +145,13 @@ single-sourced and testable.
 4. `POST /api/decks` validates the mesh compatibility digest, the fixture and the motion, then queues a
    `DECK` job. The worker reloads the stored mesh, re-verifies its digest, and writes `analysis.inp`
    and `result-metadata.json`; it records the INP SHA-256 and the fixture hash it consumed.
-5. `POST /api/runs` validates that the deck belongs to the same revision, is completed, and that the
+5. Save the current model as an `.aqmodel`. The server checks the binding, file SHA and saved setup and captures the sibling result directory at submission. The saved fixture review is bound to the specific mesh job, including when two models share mesh bytes. `POST /api/runs` validates that the deck belongs to the same revision, is completed, and that the
    fixture hash still matches; the run copies the deck's `input_hash` and mesh digest.
 6. The worker re-copies the deck artifacts and refuses to run if the INP digest or the mesh digest
    differs.
 7. On solve completion the worker verifies completion evidence (exit code, `THE ANALYSIS HAS
    COMPLETED SUCCESSFULLY`, non-empty ODB) before marking the solver as succeeded.
-8. Extraction is a separate claimable stage; retry requeues only extraction.
+8. Extraction has its own claim and status. The worker validates the result generation and publishes the portable file beside the submitted model. Extraction retry and file-publication retry reuse existing evidence. Failed or cancelled analyses may publish partial results.
 
 ## Mesh identity and the fixed-node fixture
 
@@ -165,7 +167,7 @@ single-sourced and testable.
   prepared before a fixture edit is stale.
 - `DECK` jobs record `mesh`, `mesh_digest` and `fixture_hash`; `DEMO`/`ABAQUS` jobs record `build`
   (the prepared deck), `mesh_digest` and `fixture_hash`. Submission and the worker both re-check them,
-  so a direct API call cannot submit a stale combination.
+  including the deck-to-fixture relationship. A separate check must establish that the saved model contains that same fixture.
 - Label validation rejects unknown labels, rigid-panel nodes, another instance and malformed strings;
   duplicates are collapsed and the output is deterministically ordered. An empty selection is valid at
   the mesh stage and rejected at the deck stage.
@@ -199,29 +201,13 @@ region, shows the assigned snapshot/pin, and offers adoption when a newer librar
 
 ## Live run diagnostics
 
-The worker persists `solver`, `extraction`, `phase`, `step`, `increment`, `step_time` and a heartbeat
-every two seconds. `RunView` shows these at the top of the run page. Progress is computed only from
-solver-reported simulated time and the configured durations of the job's own revision
-(`motion.body.duration` + `motion.duration` for two-step, `motion.duration` for legacy). It is a
-simulated-time fraction, never a wall-clock estimate, and no completion time is derived.
+The Dashboard, workspace Results stage, run viewer and Diagnostics use the server summary in `services/progress.py`. New runs capture the ordered step durations from the submitted deck's metadata. The worker reads accepted Standard status-file increments. A failed attempt such as `1U` does not advance progress. Queued work shows 0%. A measured fraction reserves the final percent for extraction, validation and file publication. Complete, published output reaches 100%. Partial results retain the terminal solver outcome. License waits and disconnected workers retain the last trustworthy measurement when available.
 
-The bar is determinate only when a known step and step time exist: queued is 0%, an active step is
-capped below 100%, and solver success with extraction still running/failed shows 99% with an explicit
-“not 100%” message. Solver and extraction succeed → 100%. Unknown step, license wait or missing step
-time → indeterminate. A heartbeat older than 30 s during active work shows a stale warning; the
-warning is re-evaluated on a five-second clock while the job poll keeps the existing active/idle
-cadence. License wait, awaiting extraction, extraction failure and the diagnostic's source log are
-separate, labelled states.
+## Two-step body seating and door closing
 
-## Two-step body seating and door closing (Gate 4A)
+The workspace derives the sequence from participating roles. A seal and door use Closing. Adding the body produces Body seating followed by Closing. Each panel has an in-plane direction, stroke and positive duration. A zero stroke holds that panel.
 
-`analysis.mode` selects the template. `door_only` is the default and preserves the legacy single-step
-deck exactly. `body_then_door` requires exactly one `moving_panel` and one `vehicle_body`, a non-zero
-`motion.body.travel`, a body duration and a seal region.
-
-The mesher includes the body profile as R2D2 elements in this mode; in door-only mode the reviewed
-body remains excluded. The mesh-compatibility digest adds `analysis_mode` only for the two-step mode,
-so historical door-only meshes keep their previous digest and stay reusable.
+The two-step mesh includes the participating body's R2D2 profile. Mesh reuse depends on the model's compatibility digest.
 
 `deck.write_two_step_inp` emits WS, PANEL and BODY parts/instances with separate reference points and
 rigid-body constraints. Step 1 (`Body seating`) moves `BODY_RP` and holds the door; step 2 (`Closing`)
@@ -232,7 +218,7 @@ reference points request U1/U2/RF1/RF2 history in both steps.
 Result metadata lists the ordered steps and the reference that owns each. `results.py` records body
 placement, clearance and travel; `extract_odb.py` reads the matching reference per step; projected
 history rows carry their role. The results page selects the curve step and labels body travel/reaction
-separately. This is code and syntax-level verification only; physical plausibility is Gate 4B.
+separately. The [validation record](engineering-validation.md) identifies the licensed synthetic two-panel cases, measurements and remaining sensitivity and correlation work.
 
 ## Archive and permanent deletion
 
@@ -241,7 +227,7 @@ archived rows; `include_archived=true` returns them, and revision/run/artifact r
 the flag, so historical evidence stays reachable. Archived targets are read-only: the API rejects
 setup saves, imports, mesh/deck/submission and new models in an archived group with HTTP 409.
 
-Permanent deletion is explicit and only for archived targets. The store checks `activity` for every
+Permanent deletion uses the management API and also accepts unarchived targets. The internal owner for file documents is protected. The store checks `activity` for every
 job of the target and refuses while any job is active or unresolved. It then writes a `deletions`
 journal row, removes the database rows in one transaction, marks the journal `committed`, and deletes
 job directories plus drawings that no remaining revision references. Library materials are never
@@ -257,7 +243,7 @@ directories (`jobs/<job-id>`) and drawing directories (`drawings/<source-id>`) a
 
 | Table | Role |
 |---|---|
-| `groups(id, name, created)` | User-visible project ("5q45") holding several models |
+| `groups(id, name, created)` | Legacy named group or internal owner for file documents |
 | `projects(id, head, group_id)` | One model history; `group_id` is nullable only during migration |
 
 - `initialize()` adds `group_id` with `ALTER TABLE` and backfills orphans inside one `BEGIN IMMEDIATE`
@@ -272,7 +258,7 @@ directories (`jobs/<job-id>`) and drawing directories (`drawings/<source-id>`) a
 
 ## Readiness contract
 
-`GET /api/revisions/{id}/readiness` is the single calculation behind the workspace header, Review and
+`GET /api/revisions/{id}/readiness` is the single calculation behind the workspace header, Results analysis actions and
 a direct API check. Each finding is `{code, stage, action, severity, artifact, params}`: the code is
 stable and translated in both dictionaries, `stage` names the step that resolves it, and `artifact`
 identifies the revision, mesh job or deck it refers to. The document also reports `state`

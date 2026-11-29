@@ -92,8 +92,28 @@ export interface PressureArrows {
   /** Station index under the pointer or selected on the graph. */
   selected?: number | null
 }
-export interface ViewportProps {
-  dimension: '2D' | '3D'
+/**
+ * Display-only assembly diagnostic overlay. Vectors and points are in assembled
+ * model millimetres; nothing here mutates geometry, motion or contact settings.
+ */
+export type DiagnosticTone = 'motion' | 'contact' | 'clearance' | 'warning' | 'blocker'
+export interface DiagnosticVector {
+  from: [number, number]
+  to: [number, number]
+  tone: DiagnosticTone
+  role?: string
+}
+export interface DiagnosticPoint {
+  at: [number, number]
+  tone: DiagnosticTone
+  role?: string
+}
+export interface ViewportDiagnostics {
+  vectors?: DiagnosticVector[]
+  points?: DiagnosticPoint[]
+}
+
+export interface ViewportProps {  dimension: '2D' | '3D'
   display: Display | null
   mode: SelectionMode
   selection: Picked | null
@@ -187,6 +207,11 @@ export interface ViewportProps {
    * saved geometry, results or a queued job.
    */
   previewTranslation?: Record<string, [number, number]>
+  /**
+   * Stage B/C assembly overlays: the prescribed movement arrow, clearance and
+   * contact witnesses. Display-only; never a pick target and never solver data.
+   */
+  diagnostics?: ViewportDiagnostics | null
 }
 
 export type ViewportCut = {

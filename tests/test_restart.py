@@ -73,12 +73,22 @@ def test_api_process_restart_with_external_worker(tmp_path):
                 json={"revision": project["id"], "token": str(uuid4()), "mesh": mesh["id"]},
             ).raise_for_status().json()
             wait(lambda: http.get("/api/jobs/" + deck["id"]).json()["status"] == "Completed")
+            (tmp_path / "restart").mkdir(exist_ok=True)
+            binding = http.post(
+                "/api/files/model/save",
+                json={
+                    "revision": project["id"],
+                    "path": str(tmp_path / "restart" / "Restart proof.aqmodel"),
+                },
+            ).raise_for_status().json()
             body = {
                 "revision": project["id"],
                 "token": str(uuid4()),
                 "name": "Restart proof",
                 "mode": "ABAQUS",
                 "deck": deck["id"],
+                "model_path": binding["path"],
+                "model_sha": binding["sha256"],
             }
             run = http.post("/api/runs", json=body).raise_for_status().json()
             server.terminate()

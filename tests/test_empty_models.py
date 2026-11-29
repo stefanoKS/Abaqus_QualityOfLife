@@ -200,11 +200,7 @@ def test_demo_submission_is_rejected_without_queueing_and_history_stays_readable
     assert store.jobs() == before
 
     # An omitted mode resolves to ABAQUS.
-    run = post(
-        client,
-        "/api/runs",
-        {"revision": r["id"], "deck": deck["id"], "token": store.new_id(), "name": "default"},
-    )
+    run = start_run(client, r, deck, name="default")
     assert run["mode"] == "ABAQUS"
     assert once("test") and once("test")
     assert store.job(run["id"])["status"] == "Completed"

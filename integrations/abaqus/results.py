@@ -147,6 +147,11 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None):
     )
     door_motion = motion_policy.resolve(project.motion, project.schema_version)
     body_motion = motion_policy.resolve(project.motion.body, project.schema_version, body=True)
+    if project.analysis.mode == "body_then_door":
+        # Step 1 can deform the seal before the door moves; the door prediction
+        # in the metadata is against the undeformed reference only.
+        door["assessment_basis"] = "undeformed_reference_conditional"
+        door["conditional_on_previous_deformation"] = True
     closing = {
         "panel": panel[0]["component"],
         "panel_name": label(panel[0]["component"]),
@@ -190,6 +195,14 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None):
         "initial_door_clearance_mm": door["clearance_mm"],
         "door_reaches_initial_gap": door["reaches_initial_gap"],
         "door_hold": door["hold"],
+        # Explicit assessment basis: a body-then-door door prediction is against
+        # the undeformed reference geometry, never a solved post-seating result.
+        "door_assessment_basis": door.get("assessment_basis"),
+        "door_contact_conditional": bool(
+            door.get("conditional_on_previous_deformation")
+            or project.analysis.mode == "body_then_door"
+        ),
+        "door_minimum_clearance_mm": door.get("minimum_clearance_mm"),
     }
     regions = {
         "WS-1": {str(e["id"]): e["entity"] for e in ws},
@@ -217,7 +230,17 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None):
         "requested": project.analysis.outputs,
         "door_pressure": _door_pressure_metadata(project, panel),
         "placement": placement,
-        "assembly": {"door": door, "body": seated},
+        "assembly": {
+            "door": door,
+            "body": seated,
+            # The door prediction in a body-then-door analysis is against the
+            # undeformed reference; Step 1 deformation is a solver result.
+            "basis": (
+                "two_step_undeformed_reference"
+                if project.analysis.mode == "body_then_door"
+                else "door_only_undeformed_reference"
+            ),
+        },
         "fixture": {
             "source": "cad-edge-selection" if fixture is None else "mesh-node-selection",
             "count": None if fixture is None else len(fixture),

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from './fixtures'
+import { submitRun } from './submit'
 import { saveRevision } from './save'
 import { meshAndDeck } from './pipeline'
 import type { Job, Revision } from '../src/api'
@@ -74,7 +75,7 @@ test('Review prepares decks without ever enqueueing a mesh', async ({ page, requ
 
   // Submission also performs no mesh work.
   await page.getByLabel('Run name').fill('Review ownership run')
-  await page.getByRole('button', { name: 'Submit Abaqus analysis' }).click()
+  await submitRun(page)
   await page.waitForURL('**/#diagnostics/*')
   expect(meshPosts).toBe(0)
 
@@ -136,7 +137,7 @@ test('a generated mesh token is never reused as a Review action', async ({ page,
   await openReview(page, revision)
   expect(wsfix(await prepare(page)).length).toBeGreaterThan(0)
   await page.getByLabel('Run name').fill('Token discipline run')
-  await page.getByRole('button', { name: 'Submit Abaqus analysis' }).click()
+  await submitRun(page)
   await page.waitForURL('**/#diagnostics/*')
   const after = ((await (await request.get('/api/meshes')).json()) as Job[]).filter(
     (job) => job.revision === revision.id,

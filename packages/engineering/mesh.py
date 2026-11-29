@@ -1,4 +1,12 @@
-"""Conforming first-order planar mesh using a shared OCC wire model."""
+"""Conforming first-order planar mesh using a shared OCC wire model.
+
+Dense runs of short straight CAD chords are meshed through a *temporary*
+simplified boundary (see :mod:`packages.engineering.simplify`). The canonical
+model, its edge identities and every selection keep their original CAD
+entities; only the OCC wire the mesher builds uses a span for an eligible run.
+Each span maps back to its ordered source edges and projection intervals, so the
+boundary node ownership of a fixture or a fidelity measurement is never invented.
+"""
 
 from collections import Counter, defaultdict
 import math
@@ -7,12 +15,15 @@ from threading import Lock
 import gmsh
 
 from . import fidelity
+from . import simplify
 from .geometry import face_polygon, sample_edges
 from .spline import occ_descriptor
 
 _GMSH = Lock()  # Gmsh holds a process-global kernel and options.
 
 BOUNDARY_TOLERANCE = 0.02  # mm, FE boundary versus the analytic drawing curve
+SIMPLIFY_TOLERANCE = simplify.TOLERANCE_MM  # mm, mesh-only span deviation budget
+SIMPLIFY_GUARD = BOUNDARY_TOLERANCE  # mm, near-opposing-wall protection
 CURVATURE_ELEMENTS = 24  # elements per full turn of curvature, first attempt
 MAX_REFINEMENTS = 4
 
@@ -108,35 +119,83 @@ def generate_mesh(project):
             gmsh.finalize()
 
 
+def _loop_items(loop, plan):
+    """Merge the loop's edge tokens into span/edge items in traversal order."""
+    items = []
+    for token in loop:
+        edge_id = token.lstrip("-")
+        span = plan.edge_span.get(edge_id)
+        if span is not None:
+            items.append(("span", span, False))
+        else:
+            items.append(("edge", edge_id, token.startswith("-")))
+    if len(items) > 1:
+        # Rotate so a span is not split across the array start.
+        for index in range(len(items)):
+            previous = items[index - 1]
+            current = items[index]
+            if not (
+                previous[0] == "span"
+                and current[0] == "span"
+                and previous[1] == current[1]
+            ):
+                items = items[index:] + items[:index]
+                break
+    merged = []
+    for item in items:
+        if merged and item[0] == "span" and merged[-1][0] == "span" and item[1] == merged[-1][1]:
+            continue
+        merged.append(item)
+    return merged
+
+
 def _build(p, faces_at_edge, excluded=()):
+    plan = simplify.plan(p, SIMPLIFY_TOLERANCE, SIMPLIFY_GUARD)
     gmsh.model.add("section")
     occ = gmsh.model.occ
-    nodes = {v.id: occ.addPoint(*v.xyz, meshSize=p.mesh.size) for v in p.vertices}
     xyz = {v.id: v.xyz for v in p.vertices}
     samples = sample_edges(p)
+    points = {}
+    # Bounded local grading beside short retained chords on a simplified
+    # boundary. Empty for an unsimplified model, so its historical mesh and
+    # digest are untouched.
+    point_sizes = simplify.grading_sizes(p, plan)
+
+    def point(vertex_id):
+        if vertex_id not in points:
+            points[vertex_id] = occ.addPoint(
+                *xyz[vertex_id], meshSize=point_sizes.get(vertex_id, p.mesh.size)
+            )
+        return points[vertex_id]
+
     curves = {}  # edge id -> OCC curve tags in start -> end order
     lengths = {}  # edge id -> per-tag lengths
-    for e in p.edges:
-        a, b = xyz[e.start], xyz[e.end]
-        if e.kind == "line":
-            tags = [occ.addLine(nodes[e.start], nodes[e.end])]
+    spans = {}  # span id -> OCC line tags
+    for edge in p.edges:
+        if edge.id in plan.edge_span:
+            continue
+        a, b = xyz[edge.start], xyz[edge.end]
+        if edge.kind == "line":
+            tags = [occ.addLine(point(edge.start), point(edge.end))]
             sizes = [math.dist(a, b)]
-        elif e.kind == "arc":
-            radius = math.dist(a, e.center)
-            angle = math.atan2(a[1] - e.center[1], a[0] - e.center[0]) + e.sweep / 2
+        elif edge.kind == "arc":
+            radius = math.dist(a, edge.center)
+            angle = math.atan2(a[1] - edge.center[1], a[0] - edge.center[0]) + edge.sweep / 2
             mid = occ.addPoint(
-                e.center[0] + radius * math.cos(angle), e.center[1] + radius * math.sin(angle), 0
+                edge.center[0] + radius * math.cos(angle),
+                edge.center[1] + radius * math.sin(angle),
+                0,
             )
-            tags = [occ.addCircleArc(nodes[e.start], mid, nodes[e.end], center=False)]
-            sizes = [radius * e.sweep]
-        elif occ_descriptor(e.spline):
-            spec = occ_descriptor(e.spline)
+            tags = [occ.addCircleArc(point(edge.start), mid, point(edge.end), center=False)]
+            sizes = [radius * edge.sweep]
+        elif occ_descriptor(edge.spline):
+            spec = occ_descriptor(edge.spline)
             # The end control points must be the shared CAD vertices, otherwise
             # OCC silently stitches the wire with duplicate points and the
             # surface no longer shares nodes with the boundary curve.
-            poles = [nodes[e.start]]
+            poles = [point(edge.start)]
             poles.extend(occ.addPoint(*pt) for pt in spec["poles"][1:-1])
-            poles.append(nodes[e.end])
+            poles.append(point(edge.end))
             tags = [
                 occ.addBSpline(
                     poles,
@@ -146,26 +205,30 @@ def _build(p, faces_at_edge, excluded=()):
                     multiplicities=spec["multiplicities"],
                 )
             ]
-            sizes = [sum(math.dist(u, v) for u, v in zip(samples[e.id], samples[e.id][1:]))]
+            sizes = [sum(math.dist(u, v) for u, v in zip(samples[edge.id], samples[edge.id][1:]))]
         else:
             # Approximation keeps the analytic spline canonical and the chord
             # within its declared deviation; the tag chain is meshed as one edge.
-            pts = [nodes[e.start]]
-            for point in samples[e.id][1:-1]:
-                pts.append(occ.addPoint(*point, meshSize=p.mesh.size))
-            pts.append(nodes[e.end])
-            tags = [occ.addLine(u, v) for u, v in zip(pts, pts[1:])]
-            sizes = [math.dist(u, v) for u, v in zip(samples[e.id], samples[e.id][1:])]
-        curves[e.id] = tags
-        lengths[e.id] = sizes
+            tags = [point(edge.start)]
+            for sample in samples[edge.id][1:-1]:
+                tags.append(occ.addPoint(*sample, meshSize=p.mesh.size))
+            tags.append(point(edge.end))
+            tags = [occ.addLine(u, v) for u, v in zip(tags, tags[1:])]
+            sizes = [math.dist(u, v) for u, v in zip(samples[edge.id], samples[edge.id][1:])]
+        curves[edge.id] = tags
+        lengths[edge.id] = sizes
+    for span in plan.spans:
+        spans[span.id] = [
+            occ.addLine(point(span.a_id), point(span.b_id))
+        ]
     surfaces = {}
     for face in p.material_regions:
         loops = []
         for loop in face.loops:
             tags = []
-            for token in loop:
-                chain = curves[token.lstrip("-")]
-                tags.extend([-tag for tag in reversed(chain)] if token.startswith("-") else chain)
+            for kind, key, reverse in _loop_items(loop, plan):
+                chain = spans[key] if kind == "span" else curves[key]
+                tags.extend([-tag for tag in reversed(chain)] if reverse else chain)
             loops.append(occ.addCurveLoop(tags))
         surfaces[face.id] = occ.addPlaneSurface(loops)
     occ.synchronize()
@@ -178,12 +241,24 @@ def _build(p, faces_at_edge, excluded=()):
             gmsh.model.mesh.setTransfiniteCurve(
                 tag, max(2, 1 + math.ceil(length / min(size, p.mesh.size)))
             )
+    # A simplified boundary carries long spans beside short retained chords, so
+    # the triangulation matters. The setting is a simplify policy input (it is
+    # part of the mesh digest), and the alternative is benchmarked on the edited
+    # fixture; unsimplified models keep the historical settings byte-for-byte.
+    gmsh.option.setNumber(
+        "Mesh.Algorithm", simplify.GMSH_ALGORITHM if plan.spans else 6
+    )
+    gmsh.option.setNumber(
+        "Mesh.RecombinationAlgorithm",
+        simplify.GMSH_RECOMBINATION if plan.spans else 1,
+    )
     for face in p.material_regions:
         surface = surfaces[face.id]
         if p.mesh.recombine:
             gmsh.model.mesh.setRecombine(2, surface)
         if gmsh.model.getNormal(surface, [0, 0])[2] < 0:
             gmsh.model.mesh.setReverse(2, surface)
+
     def produce():
         node_ids, coords, _ = gmsh.model.mesh.getNodes()
         coords = {int(n): [float(x) for x in pt] for n, pt in zip(node_ids, coords.reshape(-1, 3))}
@@ -218,7 +293,31 @@ def _build(p, faces_at_edge, excluded=()):
                 raise ValueError(f"No mesh generated for {face.name}.")
         roles = {c.id: c.role for c in p.components}
         mode = p.analysis.mode
+        for span in plan.spans:
+            collected = set()
+            for tag in spans[span.id]:
+                node_ids, _, _ = gmsh.model.mesh.getNodes(1, tag, includeBoundary=True)
+                collected.update(int(n) for n in node_ids)
+            ordered = _along(sorted(collected), coords, [span.a, span.b])
+            if len(ordered) < 2:
+                raise ValueError(f"No boundary discretization for the span over {span.edges[0][0]}.")
+            _assign_span_nodes(p, span, ordered, coords, edge_nodes)
+            owners = {
+                owner
+                for edge_id, _t0, _t1 in span.edges
+                for owner in faces_at_edge.get(edge_id, ())
+            }
+            for owner in owners:
+                missing = set(ordered) - face_nodes[owner]
+                if missing:
+                    raise ValueError(
+                        f"Disconnected mesh interface on span {span.id}: "
+                        f"{len(missing)} of {len(ordered)} boundary nodes are absent "
+                        f"from {owner}."
+                    )
         for edge in p.edges:
+            if edge.id in plan.edge_span:
+                continue
             if roles[edge.component] == "vehicle_body" and mode != "body_then_door":
                 continue  # reviewed but not part of the analysed door-only model
             tags = curves[edge.id]
@@ -258,6 +357,25 @@ def _build(p, faces_at_edge, excluded=()):
                         )
                     )
         used = {n for elem in elements for n in elem["nodes"]}
+        meshing = simplify.as_dict(plan)
+        if plan.spans:
+            # Recorded only for a simplified boundary so an unsimplified model's
+            # historical mesh.json digest is unchanged.
+            band_top, band_size, band_median = simplify.fixture_band(p)
+            meshing["grading"] = {
+                "short_mm": simplify.GRADE_SHORT_MM,
+                "growth": simplify.GRADE_GROWTH,
+                "min_mm": simplify.GRADE_MIN_MM,
+                "extent_mm": simplify.GRADE_EXTENT_MM,
+                "graded_vertices": len(point_sizes),
+                "fixture_band_mm": simplify.FIXTURE_BAND_MM,
+                "fixture_dense_mm": simplify.FIXTURE_DENSE_MM,
+                "fixture_size_mm": simplify.FIXTURE_SIZE_MM,
+                "fixture_growth": simplify.FIXTURE_GROWTH,
+                "fixture_band_top_y": band_top,
+                "fixture_band_size_mm": band_size,
+                "fixture_band_median_chord_mm": band_median,
+            }
         return dict(
             nodes=[dict(id=n, xyz=coords[n]) for n in sorted(used)],
             elements=elements,
@@ -265,8 +383,8 @@ def _build(p, faces_at_edge, excluded=()):
             face_elements=face_elements,
             excluded=excluded,
             counts=dict(Counter(e["type"] for e in elements)),
+            meshing=meshing,
         )
-
 
     # Curvature-driven refinement: an element chord is only acceptable while the
     # measured FE boundary stays inside the boundary tolerance, so the mesh is
@@ -279,9 +397,9 @@ def _build(p, faces_at_edge, excluded=()):
             gmsh.model.mesh.clear()
         gmsh.model.mesh.generate(2)
         produced = produce()
-        worst = fidelity.measure(p, produced)["worst"] if produced["nodes"] else 0.0
-        if worst <= BOUNDARY_TOLERANCE:
-            produced["boundary"] = fidelity.measure(p, produced)
+        measured = fidelity.measure(p, produced) if produced["nodes"] else {"worst": 0.0}
+        if measured["worst"] <= BOUNDARY_TOLERANCE:
+            produced["boundary"] = measured
             return produced
         attempt += 1
         if attempt > MAX_REFINEMENTS:
@@ -289,12 +407,46 @@ def _build(p, faces_at_edge, excluded=()):
                 "The mesh cannot satisfy the "
                 + str(BOUNDARY_TOLERANCE)
                 + " mm boundary tolerance: the measured deviation is "
-                + format(worst, ".5f")
+                + format(measured["worst"], ".5f")
                 + " mm after "
                 + str(MAX_REFINEMENTS)
                 + " refinement passes. Reduce the global size or repair the boundary curve."
             )
         per_turn = per_turn * 2
+
+
+def _assign_span_nodes(project, span, ordered, coords, edge_nodes):
+    """Distribute span nodes to their ordered source edges without inventing nodes.
+
+    ``edge_nodes`` keeps the FE nodes whose projection falls inside each source
+    edge's interval. A source edge shorter than the local mesh receives the
+    nearest real span node, because the span is the FE representation of that
+    part of the curve; no node is claimed at the removed source vertex itself.
+    """
+    dx = span.b[0] - span.a[0]
+    dy = span.b[1] - span.a[1]
+    length2 = dx * dx + dy * dy
+    positions = {}
+    for node in ordered:
+        x, y = coords[node][0], coords[node][1]
+        value = 0.0 if length2 <= 1e-18 else ((x - span.a[0]) * dx + (y - span.a[1]) * dy) / length2
+        positions[node] = max(0.0, min(1.0, value))
+    edges = {edge.id: edge for edge in project.edges}
+    vertices = {vertex.id: vertex.xyz for vertex in project.vertices}
+    for edge_id, t0, t1 in span.edges:
+        inside = [node for node in ordered if t0 - 1e-9 <= positions[node] <= t1 + 1e-9]
+        if not inside:
+            middle = (t0 + t1) / 2.0
+            inside = [min(ordered, key=lambda node: abs(positions[node] - middle))]
+        edge = edges[edge_id]
+        direction = [
+            vertices[edge.end][0] - vertices[edge.start][0],
+            vertices[edge.end][1] - vertices[edge.start][1],
+        ]
+        if direction[0] * dx + direction[1] * dy < 0:
+            inside = list(reversed(inside))
+        edge_nodes[edge_id] = inside
+
 
 def _along(node_ids, coords, polyline):
     """Sort nodes by their arc-length position along the analytic curve.

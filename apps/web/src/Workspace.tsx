@@ -28,7 +28,14 @@ import {
 } from 'lucide-react'
 import Viewport from './Viewport'
 import { useCompatibility } from './Compat'
-import type { Display, ViewMesh, Picked, SelectionMode } from './viewportModel'
+import type {
+  DiagnosticPoint,
+  DiagnosticVector,
+  Display,
+  ViewMesh,
+  Picked,
+  SelectionMode,
+} from './viewportModel'
 import {
   artifact,
   err,
@@ -47,6 +54,7 @@ import {
 } from './api'
 import { useI18n, labelFrom } from './i18n'
 import type { TranslationKey } from './i18n'
+import { progressOf } from './features/run/progress'
 import { ACTIVE_POLL_MS, IDLE_POLL_MS, anyActive } from './shared/hooks/polling'
 import { Facts } from './shared/components/Facts'
 import { NumberInput } from './shared/components/NumberInput'
@@ -56,7 +64,12 @@ import { AssemblyDiagnostics } from './features/workspace/AssemblyDiagnostics'
 import { componentLabel } from './features/workspace/componentLabel'
 import { STAGE_LABELS, WorkflowNavigation } from './features/workspace/WorkflowNavigation'
 import { workflowStates } from './features/workspace/workflowStates'
-import { findingKey, findingVars, type Readiness } from './features/workspace/readiness'
+import {
+  findingKey,
+  findingVars,
+  type Readiness,
+  type ReadinessFinding,
+} from './features/workspace/readiness'
 import { AnalysisActions } from './features/workspace/AnalysisActions'
 import { useAutoSave } from './features/workspace/autosave'
 import { motionDelta, stepPlan } from './features/workspace/stepSequence'
@@ -250,8 +263,10 @@ export default function Workspace({ initial, locked, notify }: Props) {
   // server would correctly reject an older deck as superseded.
   const [pendingDeck, setPendingDeck] = useState<string | null>(null)
   const [actionBusy, setActionBusy] = useState<'prepare' | 'submit' | null>(null)
-  // Fixed-node fixture review: a pending selection is shown but not stored until
-  // Save, so a rectangle can be corrected before it becomes WSFIX.
+  // Serialize edits for each displayed mesh using the hash returned by the last write.
+  const fixtureWrite = useRef<{ mesh: string; desired: string[] } | null>(null)
+  const fixtureSave = useRef(Promise.resolve(true))
+  const [fixtureError, setFixtureError] = useState('')
   const [fixtureMode, setFixtureMode] = useState(() => stage === 'mounting'),
     [pendingFixture, setPendingFixture] = useState<string[] | null>(null),
     [boxOperation, setBoxOperation] = useState<'replace' | 'add' | 'subtract'>('replace')
@@ -277,9 +292,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
   const [folderDraft, setFolderDraft] = useState('')
   const [nameDraft, setNameDraft] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
-  // Folder captured at submit, so the worker can publish the .aqresult even when
-  // the browser tab is closed.
-  const [outputDir, setOutputDir] = useState('')
+  // A Run chose Save model and run… for an unsaved model: resume exactly once
+  // after the save dialog succeeds. Cancelling the dialog queues no run.
+  const pendingSubmit = useRef(false)
   // Narrow and zoomed layouts can collapse the workflow/properties panes so the
   // canvas and the primary actions remain reachable without clipping.
   const [panesOpen, setPanesOpen] = useState(true)
@@ -564,9 +579,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
     async function poll() {
       try {
         const [ms, ds, rs] = await Promise.all([
-          request<Job[]>('/api/meshes'),
-          request<Job[]>('/api/decks'),
-          request<Job[]>('/api/runs'),
+          request<Job[]>('/api/meshes?project=' + rev.project),
+          request<Job[]>('/api/decks?project=' + rev.project),
+          request<Job[]>('/api/runs?project=' + rev.project),
         ])
         if (live) {
           setMeshJobs(ms.filter((j) => j.project === rev.project))
@@ -606,8 +621,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
       ? (archivedFixture ?? [])
       : []
     : (pendingFixture ?? fixture?.labels ?? [])
-  // A changed or cleared selection must block preparation and submission until
-  // it is saved or discarded.
+  // Deck preparation waits for the server to acknowledge the selected set.
   const fixturePending = pendingFixture !== null
   // Version 4 stores a nonnegative stroke and a direction angle, so a positive
   // delta-Y is valid when the measured geometry permits it. Only a historical
@@ -663,9 +677,11 @@ export default function Workspace({ initial, locked, notify }: Props) {
     setPendingDeck(null)
   }, [rev.id])
   useEffect(() => {
-    // Only a change of the displayed mesh resets the review, never a poll or a save.
+    fixtureWrite.current = null
+    fixtureSave.current = Promise.resolve(true)
+    setFixtureError('')
     setPendingFixture(null)
-    setFixtureMode(false)
+    setFixtureMode(stage === 'mounting' && !locked)
     if (!verifiedMesh) {
       setMeshFile(null)
       return
@@ -764,11 +780,11 @@ export default function Workspace({ initial, locked, notify }: Props) {
     const ac = new AbortController()
     request<LibrarySummary[]>('/api/materials', 'GET', undefined, ac.signal)
       .then(setLibrary)
-      .catch(() => {
-        if (!ac.signal.aborted) setLibrary([])
+      .catch((error) => {
+        if (!ac.signal.aborted) problem(error)
       })
     return () => ac.abort()
-  }, [generation])
+  }, [generation, problem])
   useEffect(() => {
     if (!dirty) return
     const guard = (e: BeforeUnloadEvent) => {
@@ -918,6 +934,79 @@ export default function Workspace({ initial, locked, notify }: Props) {
       ] as [number, number],
     }
   }, [preview, previewComponent, previewProgress, p.motion, p.motion.body])
+  /**
+   * Display-only assembly overlays for Motion/Review: the prescribed motion
+   * arrow from the measured clearance witness, the predicted first-contact
+   * witness and a confirmed penetration witness. They are omitted while the
+   * assessment is stale or before a measurement exists; an unavailable witness
+   * is omitted rather than drawn at the origin.
+   */
+  const assemblyDiagnostics = useMemo(() => {
+    if (stage !== 'motion') return null
+    const assembly = readiness?.assembly
+    const mismatch = !readiness || readiness.revision !== rev.id
+    if (!assembly || readinessLoading || readinessError || mismatch || dirty) return null
+    const vectors: DiagnosticVector[] = []
+    const points: DiagnosticPoint[] = []
+    for (const role of ['door', 'body'] as const) {
+      const motion = assembly[role]
+      if (!motion) continue
+      // A separated path's nearest approach is the closest pair over the whole
+      // motion; the initial nearest-point witness would put the marker in the
+      // wrong place. Fall back to the clearance witness only when no pair exists.
+      const pair = motion.closest_pair
+      const witness =
+        Array.isArray(pair?.on_seal_mm) && pair!.on_seal_mm!.length === 2
+          ? (pair!.on_seal_mm as [number, number])
+          : Array.isArray(motion.clearance_witness_mm) &&
+              motion.clearance_witness_mm.length === 2
+            ? ([motion.clearance_witness_mm[0], motion.clearance_witness_mm[1]] as [
+                number,
+                number,
+              ])
+            : null
+      if (witness) points.push({ at: witness, tone: 'clearance', role })
+      if (
+        witness &&
+        Array.isArray(pair?.on_profile_mm) &&
+        pair!.on_profile_mm!.length === 2
+      ) {
+        const from: [number, number] = [pair!.on_profile_mm![0], pair!.on_profile_mm![1]]
+        if (Math.hypot(witness[0] - from[0], witness[1] - from[1]) > 1e-9)
+          vectors.push({ from, to: witness, tone: 'clearance', role })
+      }
+      const delta = motion.delta_mm
+      if (
+        witness &&
+        Array.isArray(delta) &&
+        delta.length === 2 &&
+        motion.hold !== true &&
+        (delta[0] !== 0 || delta[1] !== 0)
+      )
+        vectors.push({
+          from: witness,
+          to: [witness[0] + delta[0], witness[1] + delta[1]],
+          tone: 'motion',
+          role,
+        })
+      const contact = motion.contact_target?.witness_mm
+      if (Array.isArray(contact) && contact.length === 2)
+        points.push({ at: [contact[0], contact[1]], tone: 'contact', role })
+    }
+    for (const issue of assembly.issues ?? []) {
+      const details = issue.details as Record<string, unknown>
+      if (
+        typeof details.witness_x_mm === 'number' &&
+        typeof details.witness_y_mm === 'number'
+      )
+        points.push({
+          at: [details.witness_x_mm, details.witness_y_mm],
+          tone: 'blocker',
+          role: issue.role,
+        })
+    }
+    return vectors.length || points.length ? { vectors, points } : null
+  }, [stage, readiness?.assembly, readiness?.revision, rev.id, readinessLoading, readinessError, dirty])
   function stopPreview() {
     setPreview(null)
     setPreviewProgress(0)
@@ -1229,7 +1318,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
     // the current head revision, never the previous settings. The server
     // rechecks the same action-specific decision and stays authoritative.
     const head = await save()
-    if (!compatibleMesh || !fixtureReviewed || pendingDeck) return
+    if (!compatibleMesh || !fixtureReviewed || fixtureWrite.current || pendingDeck) return
     const job = await request<Job>('/api/decks', 'POST', {
       revision: head.id,
       token: crypto.randomUUID(),
@@ -1242,18 +1331,51 @@ export default function Workspace({ initial, locked, notify }: Props) {
     refresh((g) => g + 1)
     message(t('mesh.preparingDeck'))
   }
-  async function saveFixture(labels: string[]) {
-    assertNumericDrafts()
-    if (!compatibleMesh) return
-    await request<Job>('/api/meshes/' + compatibleMesh.id + '/fixture', 'PUT', {
-      labels,
-      // Optimistic concurrency: reject a save from a tab that loaded an older
-      // fixture instead of overwriting the other tab's reviewed set.
-      expected_hash: fixture?.hash ?? '',
-    })
-    setPendingFixture(null)
-    refresh((g) => g + 1)
-    message(t('mesh.fixtureSaved', { count: labels.length }))
+  function selectFixture(labels: string[]) {
+    if (locked || !compatibleMesh) return Promise.resolve(false)
+    const mesh = compatibleMesh.id
+    setFixtureError('')
+    setPendingFixture(labels)
+    if (fixtureWrite.current?.mesh === mesh) {
+      fixtureWrite.current.desired = labels
+      return fixtureSave.current
+    }
+
+    const write = { mesh, desired: labels }
+    fixtureWrite.current = write
+    async function persist() {
+      let hash = fixture?.hash ?? ''
+      try {
+        while (true) {
+          const selected = write.desired
+          const updated = await request<Job>('/api/meshes/' + mesh + '/fixture', 'PUT', {
+            labels: selected,
+            expected_hash: hash,
+          })
+          hash = updated.fixture?.hash ?? ''
+          if (selected !== write.desired) continue
+          if (fixtureWrite.current === write) {
+            setMeshJobs((jobs) => jobs.map((item) => item.id === mesh ? updated : item))
+            setPendingFixture(null)
+            message(t('mesh.fixtureSaved', { count: selected.length }))
+          }
+          return true
+        }
+      } catch (error) {
+        if (fixtureWrite.current === write) {
+          setFixtureError(err(error))
+          problem(error)
+        }
+        return false
+      } finally {
+        if (fixtureWrite.current === write) {
+          fixtureWrite.current = null
+          refresh((g) => g + 1)
+        }
+      }
+    }
+    fixtureSave.current = persist()
+    return fixtureSave.current
   }
   async function resolveLegacyFixture() {
     if (!compatibleMesh) return
@@ -1262,40 +1384,57 @@ export default function Workspace({ initial, locked, notify }: Props) {
       'POST',
       {},
     )
-    setPendingFixture(resolved.labels)
+    await selectFixture(resolved.labels)
     setFixtureMode(true)
     setShowMesh(true)
     target('node')
-    message(t('mesh.fixtureResolved', { count: resolved.count }))
   }
   function boxSelect(labels: string[]) {
-    setPendingFixture((old) => {
-      const base = old ?? fixture?.labels ?? []
-      if (boxOperation === 'replace') return labels
-      const merged =
-        boxOperation === 'add' ? [...new Set([...base, ...labels])] : base.filter((l) => !labels.includes(l))
-      return merged.sort(
-        (a, b) => Number(a.split(':')[1]) - Number(b.split(':')[1]),
-      )
-    })
+    const base = fixtureWrite.current?.desired ?? shownFixture
+    const selected = boxOperation === 'replace' ? labels
+      : boxOperation === 'add' ? [...new Set([...base, ...labels])]
+      : base.filter((label) => !labels.includes(label))
+    void selectFixture(selected)
   }
-  async function submit() {
-    assertNumericDrafts()
-    // Submit-only settings are validated locally, then the current head is
-    // flushed so the run pins the setup the engineer can see.
-    const head = await save()
+  async function runWithFile(path: string, sha: string, headId: string) {
     if (!deckReady || !deck) return
     const r = await request<Job>('/api/runs', 'POST', {
       name: runName,
-      revision: head.id,
+      revision: headId,
       deck: deck.id,
       token: token.current,
       cpus,
       mode: 'ABAQUS',
-      output_dir: outputDir.trim() || undefined,
+      // The server re-verifies this binding and derives the sibling output
+      // folder from the exact saved model, never from a browser-chosen path.
+      model_path: path,
+      model_sha: sha,
     })
     token.current = crypto.randomUUID()
+    try {
+      // Dashboard reveals this run and its captured destination after a submit.
+      sessionStorage.setItem('abaqus-qol.dashboard-focus-run', r.id)
+      if (r.output_dir) {
+        sessionStorage.setItem('abaqus-qol.dashboard-focus-run-folder', r.output_dir)
+      }
+    } catch {
+      // Focus is a convenience only.
+    }
     go('diagnostics/' + r.id)
+  }
+  async function submit() {
+    assertNumericDrafts()
+    if (!deckReady || !deck) return
+    if (!filePath) {
+      // Unsaved model: the Submit action is "Save model and run…". The chosen
+      // .aqmodel file is the only place the result may be published.
+      pendingSubmit.current = true
+      beginSaveAs()
+      return
+    }
+    const written = await writeModel(filePath)
+    if (!written) return
+    await runWithFile(written.path, written.sha256, written.head)
   }
   function sanitizedFile(name: string) {
     return (
@@ -1313,11 +1452,15 @@ export default function Workspace({ initial, locked, notify }: Props) {
    * contains. Packaging the previously rendered head would silently leave the
    * newest edit on disk-out-of-date.
    */
-  async function writeModel(path: string, overwrite = false) {
+  async function writeModel(
+    path: string,
+    overwrite = false,
+  ): Promise<{ head: string; path: string; sha256: string } | null> {
     setFileBusy(true)
     try {
+      if (!(await fixtureSave.current)) throw new Error(t('status.saveFailed'))
       const head = await save()
-      const saved = await request<{ path: string; sha256: string }>(
+      const saved = await request<{ path: string; sha256: string; document?: string }>(
         '/api/files/model/save',
         'POST',
         {
@@ -1330,10 +1473,27 @@ export default function Workspace({ initial, locked, notify }: Props) {
       setFilePath(saved.path)
       setFileSha(saved.sha256)
       setFileRevision(head.id)
+      // Publish the tab's document synchronously: the engineer may navigate to
+      // the Dashboard before the next autosave/render effect runs, and File
+      // must already show the path that was just written.
+      rememberActiveDocument({
+        project: rev.project,
+        revision: head.id,
+        name: rev.setup.name,
+        path: saved.path,
+        sha: saved.sha256,
+        fileRevision: head.id,
+        dirty: false,
+      })
       try {
         localStorage.setItem(
           'model-file:' + rev.project,
-          JSON.stringify({ path: saved.path, sha: saved.sha256, revision: head.id }),
+          JSON.stringify({
+            path: saved.path,
+            sha: saved.sha256,
+            revision: head.id,
+            document: saved.document,
+          }),
         )
       } catch {
         // The pathname is still shown for this session.
@@ -1343,18 +1503,19 @@ export default function Workspace({ initial, locked, notify }: Props) {
       // The disk write is what "saved to file" means; the working-head write
       // alone never reports it.
       notify(t('file.savedTo', { path: saved.path }))
+      return { head: head.id, path: saved.path, sha256: saved.sha256 }
     } catch (error) {
       const message = err(error)
       if (!overwrite && /differs from the version/i.test(message)) {
         if (window.confirm(t('file.overwriteConfirm', { path }))) {
           setFileBusy(false)
-          await writeModel(path, true)
-          return
+          return await writeModel(path, true)
         }
       } else {
         // Keep the draft and the document open when the disk write fails.
         notify(message)
       }
+      return null
     } finally {
       setFileBusy(false)
     }
@@ -1382,13 +1543,19 @@ export default function Workspace({ initial, locked, notify }: Props) {
       notify(err(error))
     }
   }
-  function commitSaveAs() {
+  async function commitSaveAs() {
     const folder = folderDraft.trim().replace(/[\\/]+$/, '')
     const name = nameDraft.trim()
     if (!folder || !name) return
     const path = folder + '/' + (name.toLowerCase().endsWith('.aqmodel') ? name : name + '.aqmodel')
     setFileDialog(false)
-    void writeModel(path)
+    const resume = pendingSubmit.current
+    pendingSubmit.current = false
+    const written = await writeModel(path)
+    if (written && resume) {
+      // A successful save resumes the pending submit exactly once.
+      await runWithFile(written.path, written.sha256, written.head)
+    }
   }
   async function importFile(f: File) {
     const r = await save(),
@@ -1409,45 +1576,32 @@ export default function Workspace({ initial, locked, notify }: Props) {
     setShowMesh(false)
     select(null)
   }
-  async function assignLibrary(libraryId: string) {
+  function assignLibrary(libraryId: string) {
     if (!face) return
-    const detail = await request<LibraryDetail>('/api/materials/' + libraryId)
-    execute(async () => {
-      edit((n) => {
-        let card = n.materials.find(
-          (item) =>
-            item.library_id === detail.id &&
-            item.library_version === detail.current_version,
-        )
-        if (!card) {
-          card = {
-            id: freshCard(n.materials, detail.name).id,
-            name: detail.name,
-            version: 1,
-            model: detail.card.model,
-            color: detail.card.color,
-            density: detail.card.density ?? null,
-            young: detail.card.young ?? null,
-            poisson: detail.card.poisson ?? null,
-            c10: detail.card.c10 ?? null,
-            d1: detail.card.d1 ?? null,
-            test_data: (detail.card.test_data ?? []).map(
-              (row) => [row[0], row[1], row[2]] as [number, number, number],
-            ),
-            family: detail.card.family ?? 'polymer',
-            hyperfoam: detail.card.hyperfoam ?? null,
-            hyperelastic: detail.card.hyperelastic ?? null,
-            viscoelastic: detail.card.viscoelastic ?? null,
-            plastic: detail.card.plastic ?? null,
-            mullins: detail.card.mullins ?? null,
-            thermal: detail.card.thermal ?? null,
-            library_id: detail.id,
-            library_version: detail.current_version,
-          }
-          n.materials.push(card)
+    const entry = library.find((item) => item.id === libraryId && !item.archived)
+    if (libraryId && !entry) return
+    edit((next) => {
+      const region = next.faces.find((item) => item.id === face.id)
+      if (!region) return
+      if (!entry) {
+        region.material = null
+        return
+      }
+      let pinned = next.materials.find(
+        (item) => item.library_id === entry.id && item.library_version === entry.current_version,
+      )
+      if (!pinned) {
+        pinned = {
+          ...freshCard(next.materials, entry.name),
+          ...structuredClone(entry.card),
+          name: entry.name,
+          test_data: (entry.card.test_data ?? []).map(([a, b, c]) => [a, b, c]),
+          library_id: entry.id,
+          library_version: entry.current_version,
         }
-        n.faces.find((item) => item.id === face.id)!.material = card.id
-      })
+        next.materials.push(pinned)
+      }
+      region.material = pinned.id
     })
   }
 
@@ -1502,8 +1656,8 @@ export default function Workspace({ initial, locked, notify }: Props) {
     !readinessLoading && !readinessError && !!readiness && readiness.revision === rev.id
   const prepareIssue = readiness?.setup_issues?.[0] ?? null
   const submitIssue = readiness?.submit_issues?.[0] ?? null
-  function issueText(issue: { code: string; stage: string; params: Record<string, string | number> }) {
-    const text = t(findingKey(issue.code), findingVars(issue as never, t))
+  function issueText(issue: ReadinessFinding) {
+    const text = t(findingKey(issue.code), findingVars(issue, t))
     const label = STAGE_LABELS[issue.stage as StageId]
     return label ? text + ' · ' + t(label) : text
   }
@@ -1522,7 +1676,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               : dirty || savePhase === 'saving'
                 ? t('status.saving')
                 : fixturePending
-                  ? t('hint.fixturePending')
+                  ? (fixtureError || t('hint.fixturePending'))
                   : readinessLoading && !readiness
                     ? t('actions.checking')
                     : readinessError
@@ -1876,6 +2030,10 @@ export default function Workspace({ initial, locked, notify }: Props) {
               onSelect={(hit) => {
                 select(hit)
                 message('')
+                if (stage === 'mounting' && fixtureMode && hit?.kind === 'node' && hit.instance === 'WS-1' && hit.label != null) {
+                  boxSelect([hit.instance + ':' + hit.label])
+                  return
+                }
                 if (hit?.kind === 'face') {
                   // Selecting a region highlights it and narrows the partition
                   // target. It never routes away from Components or opens the
@@ -1921,6 +2079,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               onCutHover={setCutHover}
               onCutCancel={resetCut}
               guide={null}
+              diagnostics={assemblyDiagnostics}
             />
           </div>
           <div className="legend">
@@ -2328,23 +2487,18 @@ export default function Workspace({ initial, locked, notify }: Props) {
                         {t('materials.kind')}
                       </span>
                       <label>
-                        {t('materials.card')}
+                        {t('materials.assignFromLibrary')}
                         <select
-                          value={face.material ?? ''}
-                          onChange={(e) =>
-                            edit((n) => {
-                              n.faces.find((f) => f.id === face.id)!.material =
-                                e.target.value || null
-                            })
-                          }
+                          value={mat?.library_id ?? (mat ? 'retained:' + mat.id : '')}
+                          disabled={!!locked || busy}
+                          onChange={(event) => assignLibrary(event.target.value)}
                         >
-                          <option value="">
-                            {face.cavity ? t('materials.cavity') : t('materials.unassigned')}
-                          </option>
-                          {p.materials.map((m) => (
-                            <option key={m.id} value={m.id}>
-                              {m.name}
-                            </option>
+                          <option value="">{face.cavity ? t('materials.cavity') : t('materials.chooseLibraryMaterial')}</option>
+                          {mat && !library.some((entry) => entry.id === mat.library_id && !entry.archived) && (
+                            <option disabled value={mat.library_id ?? 'retained:' + mat.id}>{mat.name}</option>
+                          )}
+                          {library.filter((entry) => !entry.archived).map((entry) => (
+                            <option key={entry.id} value={entry.id}>{entry.name}</option>
                           ))}
                         </select>
                       </label>
@@ -2397,9 +2551,12 @@ export default function Workspace({ initial, locked, notify }: Props) {
                                 t('materials.model'),
                                 mat.model === 'hyperfoam_test'
                                   ? t('materials.modelHyperfoam')
-                                  : t('materials.modelLinear'),
+                                  : mat.model === 'cae_law'
+                                    ? t('materialsLibrary.caeLawTitle')
+                                    : mat.model === 'neo_hookean'
+                                      ? t('materials.modelNeoHookean')
+                                      : t('materials.modelLinear'),
                               ],
-                              [t('materials.cardVersion'), 'v' + mat.version],
                               [
                                 t('materials.density'),
                                 mat.density == null ? '—' : mat.density.toExponential(2),
@@ -2407,7 +2564,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                               ...(mat.model === 'hyperfoam_test'
                                 ? [
                                     [
-                                      t('materials.samples'),
+                                      t('materials.sampleCount'),
                                       String(mat.test_data.length),
                                     ] as [string, string],
                                   ]
@@ -2452,29 +2609,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           )}
                         </>
                       )}
-                      <label>
-                        {t('materials.assignFromLibrary')}
-                        <select
-                          value=""
-                          disabled={!!locked || busy || !mat || !library.length}
-                          onChange={(e) => {
-                            if (e.target.value) {
-                              void assignLibrary(e.target.value).catch((error) =>
-                                notify(err(error)),
-                              )
-                            }
-                          }}
-                        >
-                          <option value="">{t('materials.chooseLibraryMaterial')}</option>
-                          {library
-                            .filter((entry) => !entry.archived)
-                            .map((entry) => (
-                              <option key={entry.id} value={entry.id}>
-                                {entry.name} · v{entry.current_version}
-                              </option>
-                            ))}
-                        </select>
-                      </label>
                       <button
                         type="button"
                         className="wide"
@@ -2489,41 +2623,72 @@ export default function Workspace({ initial, locked, notify }: Props) {
               )}
               {stage === 'mounting' && !dimension && (
                 <>
-                  <h2>{t('mounting.title')}</h2>
-                  <p>{t('mounting.help')}</p>
-                  {!compatibleMesh && (
+                  <h2>{compatibleMesh ? t('mesh.fixedNodes') : t('mounting.title')}</h2>
+                  {!compatibleMesh && !locked && (
                     <button className="primary wide" onClick={() => changeStage('mesh')}>
-                      <Grid2X2 />
-                      {t('mounting.generateFirst')}
+                      <Grid2X2 />{t('mounting.generateFirst')}
                     </button>
                   )}
-                  {compatibleMesh && (
-                    <Facts
-                      rows={[
-                        [
-                          t('mounting.selection'),
-                          pendingFixture
-                            ? t('mounting.pending', { count: pendingFixture.length })
-                            : t('mounting.saved', { count: shownFixture.length }),
-                        ],
-                      ]}
-                    />
+                  {compatibleMesh && !locked && (
+                    <>
+                      <button className="wide" disabled={!shownFixture.length} onClick={() => void selectFixture([])}>
+                        {t('mesh.clear')}
+                      </button>
+                      <label className="check">
+                        <input
+                          type="checkbox"
+                          checked={fixtureMode}
+                          onChange={(e) => {
+                            setFixtureMode(e.target.checked)
+                            setShowMesh(true)
+                            if (e.target.checked) target('node')
+                          }}
+                        />
+                        {t('mesh.fixedNodesCheck')}
+                      </label>
+                      <label>
+                        {t('mesh.rectangleOperation')}
+                        <select
+                          value={boxOperation}
+                          onChange={(e) =>
+                            setBoxOperation(e.target.value as 'replace' | 'add' | 'subtract')
+                          }
+                        >
+                          <option value="replace">{t('mesh.op.replace')}</option>
+                          <option value="add">{t('mesh.op.add')}</option>
+                          <option value="subtract">{t('mesh.op.subtract')}</option>
+                        </select>
+                      </label>
+                      {!fixture && !archivedFixture && (mount?.entities.length ?? 0) > 0 && (
+                        <button
+                          className="wide"
+                          disabled={busy}
+                          onClick={() => execute(resolveLegacyFixture)}
+                        >
+                          <ScanLine />
+                          {t('mesh.resolveEdges', { count: mount?.entities.length ?? 0 })}
+                        </button>
+                      )}
+                    </>
                   )}
+                  {fixtureError && pendingFixture && (
+                    <div role="alert">
+                      {fixtureError}
+                      <button onClick={() => void selectFixture(pendingFixture)}>{t('actions.retry')}</button>
+                    </div>
+                  )}
+                  <p aria-live="polite" data-testid="fixture-status" data-saving={fixturePending && !fixtureError}>
+                    {fixtureError ? t('status.saveFailed') : fixturePending ? t('hint.fixturePending') : t('mounting.saved', { count: shownFixture.length })}
+                  </p>
                   <small data-testid="fixture-count">{shownFixture.length}</small>
-                  <small>{t('mounting.newFixtureOnly')}</small>
+                  {fixture && !locked && <small>{t('mesh.sourceNodes')}</small>}
+                  <p>{t('mounting.help')}</p>
+                  <small>{t('mesh.regenerateClears')}</small>
                 </>
               )}
       {stage === 'contact' && !dimension && (
                 <>
                   <h2>{t('contact.title')}</h2>
-                  <Facts
-                    rows={[
-                      [t('contact.normal'), t('contact.hard')],
-                      [t('contact.domain'), t('contact.pairsDomain')],
-                      [t('contact.participants'), participantNames.join(', ') || t('contact.none')],
-                      [t('contact.excluded'), bodyNames.join(', ') || t('contact.none')],
-                    ]}
-                  />
                   {p.contact.friction !== null ? (
                     <p className="notice" data-testid="contact-legacy">
                       {t('contact.legacyScalar', { value: String(p.contact.friction) })}
@@ -2579,6 +2744,14 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   {/* Contact values are ordinary model settings: a valid edit is
                       committed automatically. There is no separate save action
                       that could discard an unrelated pending setup edit. */}
+                  <Facts
+                    rows={[
+                      [t('contact.normal'), t('contact.hard')],
+                      [t('contact.domain'), t('contact.pairsDomain')],
+                      [t('contact.participants'), participantNames.join(', ') || t('contact.none')],
+                      [t('contact.excluded'), bodyNames.join(', ') || t('contact.none')],
+                    ]}
+                  />
                   <small>{t('contact.autoSaved')}</small>
                   <small>{t('contact.noFixtureAction')}</small>
                 </>
@@ -2586,59 +2759,20 @@ export default function Workspace({ initial, locked, notify }: Props) {
               {stage === 'motion' && !dimension && (
                 <>
                   <h2>{t('motion.title')}</h2>
-                  <div className="step-plan" data-testid="step-plan">
-                    <strong>
-                      {twoStep ? t('motion.planTwoStep') : t('motion.planOneStep')}
-                    </strong>
-                    <ol>
-                      {plan.steps.map((step) => (
-                        <li key={step.id}>
-                          {step.role === 'body'
-                            ? t('motion.step1Body')
-                            : twoStep
-                              ? t('motion.step2Door')
-                              : t('motion.stepDoorOnly')}
-                        </li>
-                      ))}
-                    </ol>
-                    {plan.findings.map((item) => (
-                      <p
-                        key={item.code}
-                        className="error-text"
-                        data-testid={'step-plan-' + item.code}
-                      >
-                        {t(('readiness.' + item.code) as TranslationKey)}
-                      </p>
-                    ))}
+                  <div className="motion-previews">
+                    {twoStep && (
+                      <button type="button" data-testid="preview-body"
+                        disabled={!(p.motion.body.stroke > 0)} onClick={() => previewMotion('body')}>
+                        <Play />
+                        {preview?.role === 'body' ? t('motion.stopPreview') : t('motion.previewBody')}
+                      </button>
+                    )}
+                    <button type="button" data-testid="preview-door"
+                      disabled={!(p.motion.stroke > 0)} onClick={() => previewMotion('door')}>
+                      <Play />
+                      {preview?.role === 'door' ? t('motion.stopPreview') : t('motion.previewDoor')}
+                    </button>
                   </div>
-                  <Facts
-                    rows={[
-                      [
-                        t('review.stepSequence'),
-                        plan.mode === 'door_only'
-                          ? p.motion.stroke === 0
-                            ? t('review.stepDoorHold')
-                            : t('review.stepDoorOnly')
-                          : p.motion.body.stroke === 0 && p.motion.stroke === 0
-                            ? t('review.stepHoldOnly')
-                            : p.motion.stroke === 0
-                              ? t('review.stepBodyThenHold')
-                              : t('review.stepBodyThenDoor'),
-                      ],
-                      ...(plan.mode === 'body_then_door'
-                        ? [
-                            [
-                              t('review.bodyTravel'),
-                              t('review.bodyMotionSummaryV2', {
-                                stroke: String(p.motion.body.stroke),
-                                angle: String(p.motion.body.angle),
-                                duration: String(p.motion.body.duration),
-                              }),
-                            ] as [string, string],
-                          ]
-                        : []),
-                    ]}
-                  />
                   {twoStep && (
                     <>
                       <h3>{t('motion.step1Body')}</h3>
@@ -2668,12 +2802,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           })
                         }
                       />
-                      <p className="motion-vector" data-testid="motion-body-vector">
-                        {t('motion.vectorSummary', {
-                          dx: motionDelta(p.motion.body.stroke, p.motion.body.angle)[0].toFixed(3),
-                          dy: motionDelta(p.motion.body.stroke, p.motion.body.angle)[1].toFixed(3),
-                        })}
-                      </p>
                       <NumberInput
                         label={t('motion.bodyDuration')}
                         unit="s"
@@ -2685,23 +2813,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           })
                         }
                       />
-                      <button
-                        type="button"
-                        data-testid="preview-body"
-                        disabled={!twoStep || !(p.motion.body.stroke > 0)}
-                        onClick={() => previewMotion('body')}
-                      >
-                        <Play />
-                        {preview?.role === 'body' ? t('motion.stopPreview') : t('motion.previewBody')}
-                      </button>
-                      {p.motion.body.offset !== 0 && (
-                        <p className="notice" data-testid="retained-body-offset">
-                          {t('motion.retainedOffset', {
-                            instance: 'BODY-1',
-                            offset: String(p.motion.body.offset),
-                          })}
-                        </p>
-                      )}
                       <h3>{t('motion.step2Door')}</h3>
                     </>
                   )}
@@ -2731,12 +2842,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       })
                     }
                   />
-                  <p className="motion-vector" data-testid="motion-vector">
-                    {t('motion.vectorSummary', {
-                      dx: motionDelta(p.motion.stroke, p.motion.angle)[0].toFixed(3),
-                      dy: motionDelta(p.motion.stroke, p.motion.angle)[1].toFixed(3),
-                    })}
-                  </p>
                   <NumberInput
                     label={t('motion.duration')}
                     unit="s"
@@ -2747,41 +2852,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
                         n.motion.duration = v
                       })
                     }
-                  />
-                  <button
-                    type="button"
-                    data-testid="preview-door"
-                    disabled={!(p.motion.stroke > 0)}
-                    onClick={() => previewMotion('door')}
-                  >
-                    <Play />
-                    {preview?.role === 'door' ? t('motion.stopPreview') : t('motion.previewDoor')}
-                  </button>
-                  {p.motion.offset !== 0 && (
-                    <p className="notice" data-testid="retained-door-offset">
-                      {t('motion.retainedOffset', {
-                        instance: 'PANEL-1',
-                        offset: String(p.motion.offset),
-                      })}
-                    </p>
-                  )}
-                  <p>{t('motion.help')}</p>
-                  <p className="quality-note subtle" data-testid="motion-zero-hold">
-                    {t('motion.zeroHolds')}
-                  </p>
-                  {motionFinding && readiness?.revision === rev.id && (
-                    <p className="error-text" role="alert" data-testid="motion-error">
-                      {t(
-                        findingKey(motionFinding.code),
-                        findingVars(motionFinding, t),
-                      )}
-                    </p>
-                  )}
-                  {/* The assessment describes the committed mesh. A pending
-                      automatic save is not a reason to hide it or the fields. */}
-                  <AssemblyDiagnostics
-                    assessment={readiness?.assembly ?? null}
-                    dirty={false}
                   />
                   {/* Analysis settings live with Motion; the viewport is not
                       touched. Solver thickness stays read-only so a navigation
@@ -2852,6 +2922,113 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       </p>
                     )}
                   </div>
+                  {twoStep && (<p className="motion-vector" data-testid="motion-body-vector">
+                        {t('motion.vectorSummary', {
+                          dx: motionDelta(p.motion.body.stroke, p.motion.body.angle)[0].toFixed(3),
+                          dy: motionDelta(p.motion.body.stroke, p.motion.body.angle)[1].toFixed(3),
+                        })}
+                      </p>)}
+                  <p className="motion-vector" data-testid="motion-vector">
+                    {t('motion.vectorSummary', {
+                      dx: motionDelta(p.motion.stroke, p.motion.angle)[0].toFixed(3),
+                      dy: motionDelta(p.motion.stroke, p.motion.angle)[1].toFixed(3),
+                    })}
+                  </p>
+                  {twoStep && p.motion.body.offset !== 0 && (
+                        <p className="notice" data-testid="retained-body-offset">
+                          {t('motion.retainedOffset', {
+                            instance: 'BODY-1',
+                            offset: String(p.motion.body.offset),
+                          })}
+                        </p>
+                      )}
+                  {p.motion.offset !== 0 && (
+                    <p className="notice" data-testid="retained-door-offset">
+                      {t('motion.retainedOffset', {
+                        instance: 'PANEL-1',
+                        offset: String(p.motion.offset),
+                      })}
+                    </p>
+                  )}
+                  <div className="step-plan" data-testid="step-plan">
+                    <strong>
+                      {twoStep ? t('motion.planTwoStep') : t('motion.planOneStep')}
+                    </strong>
+                    <ol>
+                      {plan.steps.map((step) => (
+                        <li key={step.id}>
+                          {step.role === 'body'
+                            ? t('motion.step1Body')
+                            : twoStep
+                              ? t('motion.step2Door')
+                              : t('motion.stepDoorOnly')}
+                        </li>
+                      ))}
+                    </ol>
+                    {plan.findings.map((item) => (
+                      <p
+                        key={item.code}
+                        className="error-text"
+                        data-testid={'step-plan-' + item.code}
+                      >
+                        {t(('readiness.' + item.code) as TranslationKey)}
+                      </p>
+                    ))}
+                  </div>
+                  <Facts
+                    rows={[
+                      [
+                        t('review.stepSequence'),
+                        plan.mode === 'door_only'
+                          ? p.motion.stroke === 0
+                            ? t('review.stepDoorHold')
+                            : t('review.stepDoorOnly')
+                          : p.motion.body.stroke === 0 && p.motion.stroke === 0
+                            ? t('review.stepHoldOnly')
+                            : p.motion.stroke === 0
+                              ? t('review.stepBodyThenHold')
+                              : t('review.stepBodyThenDoor'),
+                      ],
+                      ...(plan.mode === 'body_then_door'
+                        ? [
+                            [
+                              t('review.bodyTravel'),
+                              t('review.bodyMotionSummaryV2', {
+                                stroke: String(p.motion.body.stroke),
+                                angle: String(p.motion.body.angle),
+                                duration: String(p.motion.body.duration),
+                              }),
+                            ] as [string, string],
+                          ]
+                        : []),
+                    ]}
+                  />
+                  <p>{t('motion.help')}</p>
+                  <p className="quality-note subtle" data-testid="motion-zero-hold">
+                    {t('motion.zeroHolds')}
+                  </p>
+                  {motionFinding && readiness?.revision === rev.id && (
+                    <p className="error-text" role="alert" data-testid="motion-error">
+                      {t(
+                        findingKey(motionFinding.code),
+                        findingVars(motionFinding, t),
+                      )}
+                    </p>
+                  )}
+                  {/* The assessment describes the committed revision only. A
+                      pending autosave, a draft or an in-flight readiness read
+                      must mark it stale rather than present it as current. */}
+                  <AssemblyDiagnostics
+                    assessment={readiness?.assembly ?? null}
+                    dirty={
+                      readinessLoading ||
+                      readinessError ||
+                      readinessMismatch ||
+                      dirty ||
+                      savePhase === 'pending' ||
+                      savePhase === 'saving'
+                    }
+                  />
                 </>
               )}
       {dimension && stage !== 'results' && (
@@ -3077,87 +3254,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   />
                 </>
               )}
-              {/* The fixed-node picker belongs to a compatible mesh, not to the
-                  absence of a pending automatic save: an unrelated friction or
-                  motion edit must keep Mounting visible and usable. */}
-              {stage === 'mounting' && !dimension && !locked && compatibleMesh && (
-                <>
-                  <h3>{t('mesh.fixedNodes')}</h3>
-                  <p>{t('mesh.fixedNodesHelp')}</p>
-                  <label className="check">
-                    <input
-                      type="checkbox"
-                      checked={fixtureMode}
-                      onChange={(e) => {
-                        setFixtureMode(e.target.checked)
-                        setShowMesh(true)
-                        if (e.target.checked) target('node')
-                      }}
-                    />
-                    {t('mesh.fixedNodesCheck')}
-                  </label>
-                  <label>
-                    {t('mesh.rectangleOperation')}
-                    <select
-                      value={boxOperation}
-                      onChange={(e) =>
-                        setBoxOperation(e.target.value as 'replace' | 'add' | 'subtract')
-                      }
-                    >
-                      <option value="replace">{t('mesh.op.replace')}</option>
-                      <option value="add">{t('mesh.op.add')}</option>
-                      <option value="subtract">{t('mesh.op.subtract')}</option>
-                    </select>
-                  </label>
-                  <Facts
-                    rows={[
-                      [t('mesh.fixedNodeCount'), shownFixture.length],
-                      [
-                        t('mesh.fixtureSource'),
-                        archivedFixture
-                          ? t('mesh.sourceArchived')
-                          : fixture
-                            ? t('mesh.sourceNodes')
-                            : t('mesh.sourceNone'),
-                      ],
-                    ]}
-                  />
-                  <div className="fixture-actions">
-                    <button
-                      className="primary"
-                      disabled={!fixturePending}
-                      onClick={() => execute(() => saveFixture(pendingFixture ?? []))}
-                    >
-                      <CheckCheck />
-                      {t('mesh.saveFixture')}
-                    </button>
-                    <button disabled={!fixturePending} onClick={() => setPendingFixture(null)}>
-                      {t('mesh.discard')}
-                    </button>
-                  </div>
-                  <small>{t('mesh.regenerateClears')}</small>
-                  <button
-                    className="wide"
-                    disabled={!shownFixture.length && !pendingFixture}
-                    onClick={() => setPendingFixture([])}
-                  >
-                    {t('mesh.clear')}
-                  </button>
-                  {fixturePending && (
-                    <small>{t('mesh.fixtureUnsaved', { count: pendingFixture.length })}</small>
-                  )}
-                  {!fixture && !archivedFixture && (mount?.entities.length ?? 0) > 0 && (
-                    <button
-                      className="wide"
-                      disabled={busy}
-                      onClick={() => execute(resolveLegacyFixture)}
-                    >
-                      <ScanLine />
-                      {t('mesh.resolveEdges', { count: mount?.entities.length ?? 0 })}
-                    </button>
-                  )}
-                </>
-              )}
             </fieldset>
             {stage === 'results' && (
               <>
@@ -3179,8 +3275,8 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   setRunName={setRunName}
                   cpus={cpus}
                   setCpus={setCpus}
-                  outputDir={outputDir}
-                  setOutputDir={setOutputDir}
+                  modelPath={filePath}
+                  resultFolder={filePath ? filePath.replace(/[\\/][^\\/]*$/, '') : ''}
                   cap={cap}
                   activeRun={activeRun}
                   readinessError={readinessError}
@@ -3215,14 +3311,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                     <button
                       className="result-link"
                       key={r.id}
-                      onClick={() =>
-                        go(
-                          (r.status === 'Completed' ||
-                          (r.result as { available?: boolean } | undefined)?.available
-                            ? 'results/'
-                            : 'diagnostics/') + r.id,
-                        )
-                      }
+                      onClick={() => go('results/' + r.id)}
                     >
                       {r.name}
                       <small>
@@ -3230,6 +3319,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                         {(r.result as { state?: string } | undefined)?.state === 'partial'
                           ? t('dashboard.jobPartialResults')
                           : labelFrom(t, 'state', r.status)}
+                        {progressOf(r, p).percent !== null && <strong> · {progressOf(r, p).percent}%</strong>}
                       </small>
                     </button>
                   ))
@@ -3296,9 +3386,20 @@ export default function Workspace({ initial, locked, notify }: Props) {
           >
             <h2>{t('file.saveAs')}</h2>
             <p>{t('file.saveAsHelp')}</p>
+            {pendingSubmit.current && (
+              <p className="notice" data-testid="derived-result-path">
+                {t('file.derivedResult', {
+                  folder: folderDraft.trim() || t('file.noFolder'),
+                  name:
+                    nameDraft.trim().replace(/\.aqmodel$/i, '') ||
+                    t('review.defaultRunName'),
+                })}
+              </p>
+            )}
             <label>
               {t('file.folder')}
               <input
+                data-testid="save-as-folder"
                 value={folderDraft}
                 placeholder="C:\\models"
                 onChange={(event) => setFolderDraft(event.target.value)}
@@ -3310,13 +3411,22 @@ export default function Workspace({ initial, locked, notify }: Props) {
             <label>
               {t('file.fileName')}
               <input
+                data-testid="save-as-name"
                 value={nameDraft}
                 maxLength={120}
                 onChange={(event) => setNameDraft(event.target.value)}
               />
             </label>
             <div className="row-actions">
-              <button type="button" onClick={() => setFileDialog(false)}>
+              <button
+                type="button"
+                onClick={() => {
+                  // Cancelling Save model and run… leaves the model editable and
+                  // queues exactly zero analyses.
+                  pendingSubmit.current = false
+                  setFileDialog(false)
+                }}
+              >
                 {t('common.cancel')}
               </button>
               <button

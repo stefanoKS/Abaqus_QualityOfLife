@@ -1,3 +1,4 @@
+import { settleViewport } from './viewport-ready'
 /**
  * Request 13: prescribed-motion preview.
  *
@@ -24,23 +25,13 @@ test('the body and door previews animate and return without mutating the setup',
   const writes: string[] = []
   page.on('request', (req) => {
     // Saving or queueing is a mutation; the display preview request is not.
-    if (req.method() === 'PUT' || /\/api\/(meshes|decks|runs|projects)/.test(req.url()))
+    if (req.method() === 'PUT' || (req.method() === 'POST' && /\/api\/(meshes|decks|runs|projects)/.test(req.url())))
       writes.push(req.method() + ' ' + req.url())
   })
   const camera = () => page.locator('.seal-vtk-host').getAttribute('data-camera')
   const translation = () =>
     page.getByTestId('vtk-viewport').getAttribute('data-preview-translation')
-  // Let the first container resize settle before recording the baseline camera.
-  await expect
-    .poll(
-      async () => {
-        const first = await camera()
-        await page.waitForTimeout(150)
-        return first === (await camera())
-      },
-      { timeout: 5000 },
-    )
-    .toBe(true)
+  await settleViewport(page)
   const cameraBefore = await camera()
   const actors = await page.getByTestId('vtk-viewport').getAttribute('data-scene-actors')
 
@@ -50,8 +41,6 @@ test('the body and door previews animate and return without mutating the setup',
   await expect
     .poll(translation)
     .toMatch(/"body":\[\d/)
-  const during = await translation()
-  expect(during).toContain('"body"')
   // It returns to the exact assembled pose (empty translation) after the stroke.
   await expect.poll(translation, { timeout: 10000 }).toBe('')
   await expect(page.getByTestId('preview-body')).toContainText('Preview body panel motion')

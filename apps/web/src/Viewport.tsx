@@ -363,6 +363,11 @@ export function Viewport(props: ViewportProps) {
   useEffect(() => {
     controller.current?.setPressureArrows(props.pressureArrows ?? null)
   }, [props.pressureArrows, scene])
+  // Assembly diagnostic overlays are geometry-only: they draw the prescribed
+  // motion and the measured witnesses and never change the scene or picking.
+  useEffect(() => {
+    controller.current?.setDiagnostics(props.diagnostics ?? null)
+  }, [props.diagnostics, scene])
 
   useEffect(() => {
     hover.current = null

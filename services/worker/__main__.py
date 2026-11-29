@@ -134,12 +134,12 @@ def monitor(jid, owner, directory, start, filename, solving=False, scope="solver
                         owner,
                         solver="Waiting for license" if waiting else "Running",
                         manifest=manifest(directory),
-                        **{
-                            k: v
-                            for k, v in info.items()
-                            if k in {"phase", "step", "step_time", "increment"}
-                        },
+                        phase=info.get("phase", "Running"),
                     )
+                    if info.get("step") is not None:
+                        # One coherent snapshot: accepted step ordinal, increment
+                        # and simulated time folded monotonically by the store.
+                        store.record_progress(jid, owner, info)
                 time.sleep(0.4)
             return process.returncode
         finally:
@@ -303,6 +303,14 @@ def perform(row, owner):
                     True,
                 )
                 store.update(jid, owner, exit_code=code)
+                # Reconcile one final status read on solver exit: the last poll
+                # may precede the final accepted increment by up to one interval.
+                try:
+                    final = launcher.progress(directory)
+                    if final.get("step") is not None:
+                        store.record_progress(jid, owner, final)
+                except Exception:  # noqa: BLE001 - a missing status file keeps the prior snapshot
+                    pass
                 ok, reason = launcher.solver_evidence(directory, code)
                 log(directory, reason)
                 if not ok:
@@ -529,15 +537,17 @@ def perform(row, owner):
                     if row.get("output_dir"):
                         # Auto-package only after the terminal pointer/summary
                         # commit, so its provenance describes the committed
-                        # generation.
+                        # generation. The file is written beside the exact model
+                        # captured at submission even when every tab is closed.
                         try:
                             from services import portable_files
 
+                            store.set_publication(jid, None, "Saving")
                             packaged = portable_files.package_job(jid)
                             store.set_publication(jid, packaged["path"], "Saved")
                         except Exception as exc:  # noqa: BLE001 - publication is reported
                             log(directory, "Result file not saved: " + str(exc))
-                            store.set_publication(jid, None, "Failed")
+                            store.set_publication(jid, None, "Failed", error=str(exc))
                     return
 
     except ProcessUncertain as exc:

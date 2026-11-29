@@ -101,7 +101,7 @@ test('repeated display changes reuse or replace actors without leaking or mispic
   const crown = await at(page, 0, 11.75)
   await page.mouse.click(crown.x, crown.y)
   await expect(page.locator('.property-body').getByRole('heading', { name: 'Hollow bulb' })).toBeVisible()
-  await expect(page.getByLabel('Material card')).toHaveValue('bulb_foam')
+  await expect(page.getByLabel('Assign from the material library').locator('option:checked')).toHaveText('Cellular EPDM')
   // Repeat once more: the count is stable and the pick is unchanged.
   await page.getByRole('button', { name: 'Toggle visibility Closing panel' }).click()
   await expect.poll(() => actorCount(page)).toBe(withoutPanel)

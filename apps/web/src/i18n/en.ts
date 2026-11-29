@@ -54,8 +54,8 @@ export const en: Dictionary = {
   'readiness.motion.body_travel_missing':
     'Step 1 body panel travel is zero. Set the body panel seating travel in Motion.',
   'readiness.material.unassigned':
-    '{count} regions have no material. Assign a material card in Materials.',
-  'readiness.material.none': 'No material cards exist. Assign one in Materials.',
+    '{count} regions have no material. Assign a library material in Materials.',
+  'readiness.material.none': 'Assign a library material to a region in Materials.',
   'readiness.mesh.missing': 'This revision has no mesh. Generate it in Mesh.',
   'readiness.mesh.artifact_missing':
     'The active mesh file is missing. Generate the mesh again in Mesh; Review does not remesh on its own.',
@@ -66,22 +66,22 @@ export const en: Dictionary = {
   'readiness.mesh.previous_attempt_failed':
     'The latest attempt was {status}, but an earlier compatible mesh is still usable. Check the displayed mesh.',
   'readiness.mounting.missing':
-    'Fixed nodes are not reviewed. Select and save them in Mounting.',
+    'Select fixed nodes in Mounting. The selection saves automatically.',
   'readiness.mounting.awaiting_mesh':
     'Fixed nodes need a compatible mesh. Generate the mesh in Mesh first; the node picker stays available afterwards.',
   'readiness.mounting.reviewed': '{count} fixed nodes are saved.',
   'readiness.motion.travel_not_closing':
-    'The travel is not a closing motion. Set a negative travel in Motion.',
+    'Historical signed travel is not a closing motion. Set the travel direction in Motion.',
   'readiness.motion.initial_penetration':
-    '{label} starts {depth} mm inside the seal. Review its initial Y offset in Motion.',
+    '{label} intersects the rubber material at its initial assembled position. Review the imported geometry or retained placement offset.',
   'readiness.motion.direction_away':
-    '{label} travel moves away from the seal. It is {side} the seal, so reverse the travel direction.',
+    'The prescribed {label} movement increases its separation from the seal without predicted contact. Verify the motion direction if closing is intended.',
   'readiness.motion.no_x_overlap':
-    '{label} does not overlap the seal in X, so no vertical clearance can be measured.',
+    'Historical vertical template: {label} does not overlap the seal in X, so no vertical clearance can be measured.',
   'readiness.motion.side_ambiguous':
-    '{label} is neither clearly above nor below the seal. This template needs one vertical contact side.',
+    'Historical vertical template: {label} is neither clearly above nor below the seal. A new revision uses arbitrary-direction geometry.',
   'readiness.motion.unsupported_geometry':
-    '{label} or the seal boundary has no measurable surface for a vertical clearance.',
+    '{label} or the seal boundary has no measurable surface for the assessment.',
   'readiness.deck.missing': 'No input deck exists for this revision. Prepare one in the analysis actions.',
   'readiness.deck.superseded_mesh':
     'A newer mesh supersedes this input deck. Prepare a new deck in Review / Run.',
@@ -180,14 +180,60 @@ export const en: Dictionary = {
     '“{name}” was removed from the database. File cleanup is pending and will finish at the next startup.',
   'dashboard.colRun': 'Run / project',
   'dashboard.colState': 'State',
+  'dashboard.colProgress': 'Progress',
   'dashboard.colSubmitted': 'Submitted',
   'dashboard.colElapsed': 'Elapsed',
   'dashboard.colOutput': 'Setup & output',
+  'dashboard.colDocument': 'Document',
+  'dashboard.colType': 'Type',
+  'dashboard.colFolder': 'Folder',
+  'dashboard.colLastUsed': 'Last used',
+  'dashboard.pageCount': 'Page {page} of {pages} · {total} items',
+  'dashboard.previous': 'Previous',
+  'dashboard.next': 'Next',
+  'dashboard.previousPage': 'Previous page',
+  'dashboard.nextPage': 'Next page',
+  'dashboard.documentsPager': 'File document pages',
+  'dashboard.runsPager': 'Simulation run pages',
+  'dashboard.filterDocumentKind': 'Filter by document type',
+  'dashboard.allDocuments': 'All documents',
+  'dashboard.modelDocuments': 'Model files',
+  'dashboard.resultDocuments': 'Result files',
+  'dashboard.searchDocuments': 'Search documents',
+  'dashboard.documentsRegion': 'File document list, scrollable',
+  'dashboard.unsavedBadge': 'Unsaved',
+  'dashboard.legacyBadge': 'Historical model',
+  'dashboard.missingBadge': 'File missing',
+  'dashboard.changedBadge': 'Changed on disk',
+  'dashboard.open': 'Open',
+  'dashboard.openDraft': 'Open and Save As…',
+  'dashboard.locate': 'Locate…',
+  'dashboard.locateDocument': 'Locate the moved document',
+  'dashboard.documentLocated': 'Relocated “{name}”.',
+  'dashboard.relocate.different_file':
+    'The selected file contains different contents from this entry, which is unchanged. To open it as a separate document use Open model… or Open result….',
+  'dashboard.relocate.no_digest':
+    'This entry has no verified file digest. Use Open model… or Open result… to open the file as a separate document.',
+  'dashboard.relocate.wrong_kind':
+    'The selected file is not the same document kind as this entry. Check the .aqmodel and .aqresult extensions.',
+  'dashboard.relocate.occupied':
+    'That path is registered to a different document kind. Choose the matching file, or use Open… for a separate document.',
+  'dashboard.relocate.missing': 'The selected file does not exist. Check where it was moved.',
+  'dashboard.relocate.unreadable': 'The selected file cannot be read. Check its permissions.',
+  'dashboard.relocate.changed_binding':
+    'This entry changed while the location was being selected. Reload the dashboard and locate it again.',
+  'dashboard.documentUnavailable': 'This document has no readable file or revision.',
+  'dashboard.noDocuments': 'No file documents yet',
+  'dashboard.noDocumentsHint':
+    'Use New model or Open model… above. Saved .aqmodel and .aqresult files appear here.',
+  'dashboard.activeRuns': '{count} active',
+  'dashboard.openResultFile': 'Open result file',
+  'dashboard.openPartialResult': 'Open partial result file',
   'dashboard.noMatchingRuns': 'No matching runs',
   'dashboard.noRuns': 'No simulations submitted',
-  'dashboard.noMatchingHint': 'Change the project or status filter.',
+  'dashboard.noMatchingHint': 'Change the status filter.',
   'dashboard.noRunsHint':
-    'Open a project, generate its input deck, and submit a run from Review / Run.',
+    'Open a saved model, prepare its input deck, and choose Save model and run… in Review / Run.',
   'dashboard.jobResults': 'Results',
   'dashboard.jobPartialResults': 'Partial results',
   'dashboard.jobSetup': 'Setup',
@@ -314,7 +360,7 @@ export const en: Dictionary = {
   'import.help':
     'Import a clean planar section with closed regions and a panel profile. A replacement drawing starts a new revision with fresh selections.',
   'import.unitPolicy':
-    'Millimetres import directly. A unitless drawing is interpreted as project millimetres and recorded as such. A drawing that declares another unit is rejected with that unit named; it is never silently converted.',
+    'Drawings in millimetres import directly. Other recognised units are converted to mm once, and the scale factor is recorded. Unitless drawings and missing unit headers are both interpreted as mm. Check a known dimension after import.',
   'import.drawingUnitBasis': 'Drawing unit basis',
   'import.unitBasis.converted_to_mm':
     'Declared {declaration}; converted to project millimetres once (factor {factor}).',
@@ -335,7 +381,6 @@ export const en: Dictionary = {
 
   'materials.select': 'Select a region',
   'materials.kind': 'Material region',
-  'materials.card': 'Material card',
   'partition.title': 'Partition this seal region',
   'partition.help':
     'Click two arbitrary points across the target wall in the viewport. The guide is projected onto the material, and the material intervals it touches become seams. Preview shows how many regions result; Apply saves one revision.',
@@ -469,9 +514,16 @@ export const en: Dictionary = {
   'file.overwriteConfirm':
     '{path} changed on disk since this session saved it. Overwrite the newer file?',
   'file.chooseFolder': 'Choose a folder for the model file',
-  'file.resultFolder': 'Result folder (optional)',
+  'file.resultFolder': 'Results will be saved in',
   'file.resultFolderHint':
-    'The worker writes the .aqresult here after a successful extraction, even when the browser is closed.',
+    'The worker writes the .aqresult beside the saved model after a successful extraction, even when the browser is closed.',
+  'file.resultFolderDerived': 'Fixed by the saved model file; the result is written beside it.',
+  'file.resultFolderSaveFirst':
+    'Save the model first. The .aqresult is written beside that exact .aqmodel file.',
+  'file.resultFolderAfterSave': 'Choose a model file to determine the folder',
+  'file.derivedResult':
+    'The .aqresult will be written beside this model in {folder} (for example {name}-<run-id>.aqresult).',
+  'file.noFolder': 'the chosen folder',
   'materialsLibrary.title': 'Materials',
   'materialsLibrary.subtitle':
     'One versioned library shared by every project. A saved model keeps the exact version it was assigned.',
@@ -547,6 +599,7 @@ export const en: Dictionary = {
     'Select one or more hyperfoam versions with experimental data to compare.',
   'materials.row': 'Row {row}',
   'materials.samples': '{count} samples',
+  'materials.sampleCount': 'Samples',
   'materials.usedBy': 'Used by {count} regions',
   'materials.unused': 'Unused',
   'materials.versionBump': 'Saving changed values increments the card version.',
@@ -586,6 +639,7 @@ export const en: Dictionary = {
   'actions.readyPrepare': 'Ready to prepare.',
   'actions.readySubmit': 'Ready to submit.',
   'actions.submitting': 'Submitting analysis.',
+  'actions.saveModelAndRun': 'Save model and run…',
   'actions.activeRun': 'Analysis status: {state}.',
   'actions.runNameRequired': 'Enter a run name.',
   'actions.cpuRequired': 'Enter a whole CPU count from 1 to 32.',
@@ -601,7 +655,7 @@ export const en: Dictionary = {
   'hint.blocked': 'Resolve the blocking finding.',
   'hint.incomplete': 'Complete this step.',
   'components.selectRegionHint':
-    'Select a region to highlight it and choose the partition target. Use Assign material to open its material card.',
+    'Select a region to highlight it and choose the partition target. Use Assign material to choose its library material.',
   'components.assignMaterial': 'Assign material to this region',
   'motion.analysisSettings': 'Analysis settings',
   'motion.doorPressureOutput': 'Door-panel contact pressure output',
@@ -645,15 +699,41 @@ export const en: Dictionary = {
     'Travel 0 mm is a valid hold: the panel stays at its assembled position for the full step duration.',
 
   'assembly.title': 'Initial assembled position',
-  'assembly.saveToRefresh': 'Save the revision to refresh these measurements.',
+  'assembly.saveToRefresh':
+    'These measurements belong to the previous saved configuration. Save the revision to refresh them.',
   'assembly.needsMesh':
     'Generate a mesh to measure the initial clearances and motion directions.',
   'assembly.role.door': 'Door panel',
   'assembly.role.body': 'Body panel',
   'assembly.clearance': 'Initial clearance',
   'assembly.mountedSide': 'Mounted side',
-  'assembly.offset': 'Initial Y offset',
+  'assembly.offset': 'Retained initial Y offset',
+  'assembly.placement': 'Initial placement',
+  'assembly.placement.separated': 'Separated from the rubber',
+  'assembly.placement.touching': 'Touching the rubber (no material penetration)',
+  'assembly.placement.cavity': 'Inside a cavity (no rubber intersection)',
+  'assembly.placement.uncertain': 'Within the geometric classification tolerance',
+  'assembly.placement.penetrating': 'Intersecting rubber material',
   'assembly.travel': 'Travel and direction',
+  'assembly.stroke': 'Stroke and angle',
+  'assembly.displacement': 'Displacement',
+  'assembly.motionStatus': 'Motion status',
+  'assembly.moving': 'Moving',
+  'assembly.motionResult': 'Geometric motion result',
+  'assembly.path.prescribed': 'Prescribed motion (historical vertical assessment)',
+  'assembly.path.touching': 'Contact at the initial position',
+  'assembly.path.contact': 'Contact predicted along the prescribed path',
+  'assembly.path.approaching': 'Gets closer but does not reach the undeformed seal',
+  'assembly.path.away': 'Moves away from the seal',
+  'assembly.path.tangential': 'Tangential: separation does not close',
+  'assembly.firstContact': 'Predicted first contact',
+  'assembly.minimumClearance': 'Minimum clearance along the path',
+  'assembly.basis': 'Assessment basis',
+  'assembly.basis.undeformed': 'Initial undeformed seal geometry',
+  'assembly.basis.conditional':
+    'Undeformed reference; actual contact after body seating is determined by the Abaqus analysis',
+  'assembly.basis.legacy': 'Historical signed-Y vertical reference',
+  'assembly.unavailable': 'not available',
   'assembly.reachesGap': 'Travel reaches the initial gap',
   'assembly.yes': 'Yes',
   'assembly.no': 'No',
@@ -667,19 +747,32 @@ export const en: Dictionary = {
   'assembly.directionRight': 'rightward (+X)',
   'assembly.hold': 'Hold (assembled position)',
   'assembly.gapNotReached':
-    '{label}: travel {travel} mm is less than the {gap} mm initial gap, so contact is not expected in this step.',
+    'The {label} path stops {gap} mm short of the undeformed seal after the prescribed {travel} mm stroke. The stroke is preserved.',
+  'assembly.closestApproach': 'Closest approach along the full path',
+  'assembly.finalClearance': 'Undeformed clearance at the end of the stroke',
+  'assembly.referenceGap': 'Drawing-geometry gap (source curve reference)',
+  'assembly.referenceGapNote':
+    'The FE boundary may differ from the drawing by up to {uncertainty} mm, so this near miss is also measured on the source geometry: {reference} mm.',
   'assembly.contactNotGuaranteed':
     'Travel past the measured gap is necessary but does not guarantee contact. Contact onset is a solver result.',
   'assembly.issue.no_x_overlap':
-    '{label} does not overlap the seal in X, so no vertical clearance can be measured.',
+    'Historical vertical template: {label} does not overlap the seal in X, so no vertical clearance can be measured.',
   'assembly.issue.side_ambiguous':
-    '{label} is neither clearly above nor below the seal. This template needs one vertical contact side.',
+    'Historical vertical template: {label} is neither clearly above nor below the seal. A new revision uses arbitrary-direction geometry.',
   'assembly.issue.initial_penetration':
-    'Initial penetration: {label} starts {depth} mm inside the seal. Review its initial Y offset.',
+    'The {label} panel intersects the rubber material at its initial assembled position. Review the imported geometry or retained placement offset.',
   'assembly.issue.motion_away':
-    '{label} travel moves away from the seal. It is {side}, so reverse the travel direction.',
+    'The prescribed {label} movement increases its separation from the seal without predicted contact. Verify the motion direction if closing is intended.',
   'assembly.issue.unsupported_geometry':
-    '{label} or the seal boundary has no measurable surface for a vertical clearance.',
+    '{label} or the seal boundary has no measurable surface for the assessment.',
+  'assembly.issue.panel.contact_side_ambiguous':
+    'The seal-facing side of the highlighted {label} rigid panel elements could not be determined consistently. Review the contact surface orientation.',
+  'assembly.issue.panel.malformed_profile':
+    'The {label} profile has an element without two nodes. Repair the CAD profile and remesh.',
+  'assembly.issue.panel.missing_coordinates':
+    'The {label} profile refers to a node without coordinates. Regenerate the mesh.',
+  'assembly.issue.panel.invalid_profile':
+    'The {label} rigid profile is not a valid open chain. Repair the drawing or regenerate the mesh.',
 
   'extrusion.title': 'Extruded segment',
   'extrusion.length': 'Segment length (mm)',
@@ -769,10 +862,7 @@ export const en: Dictionary = {
   'mesh.sourceNone': 'Not set',
   'mesh.archivedFixtureHelp':
     'This setup was submitted. The labels shown are the fixed nodes recorded in the submitted input deck.',
-  'mesh.discard': 'Discard selection',
-  'mesh.saveFixture': 'Save fixed nodes',
   'mesh.clear': 'Clear selection',
-  'mesh.fixtureUnsaved': '{count} nodes selected. They are not used until you save.',
   'mesh.fixtureSaved': 'Saved {count} fixed nodes.',
   'mesh.fixtureResolved':
     'Resolved {count} nodes from the old edge fixture. Review them and save.',
@@ -782,7 +872,7 @@ export const en: Dictionary = {
   'mesh.deckStale': 'The prepared deck does not match the current revision.',
   'mesh.deckStaleHint': 'Prepare this revision’s deck again to make it current.',
   'mesh.deckStaleFixture': 'The fixed nodes changed. Prepare the input deck again.',
-  'mesh.deckStaleFixtureHint': 'Save the reviewed nodes, then prepare this revision’s deck again.',
+  'mesh.deckStaleFixtureHint': 'Prepare the input deck again with the current fixed nodes.',
   'mesh.deckSuperseded': 'A newer deck exists for this revision.',
   'mesh.deckSupersededMesh': 'The mesh changed. Prepare the input deck again.',
   'mesh.deckMissing': 'No input deck has been prepared for this revision.',
@@ -791,7 +881,7 @@ export const en: Dictionary = {
   'mesh.deckPreparingHint': 'The card updates when the worker finishes.',
   'mesh.deckFailed': 'Input deck preparation failed.',
   'mesh.deckCancelled': 'Input deck preparation was cancelled.',
-  'mesh.deckNoFixture': 'Save the reviewed fixed nodes before preparing.',
+  'mesh.deckNoFixture': 'Select fixed nodes in Mounting before preparing.',
   'mesh.deckFailureHint':
     'The reviewed fixture is unchanged. Read the diagnostic, correct the reported input and prepare again.',
   'mesh.deckFailedStage': 'Failed stage: {stage}',
@@ -864,16 +954,16 @@ export const en: Dictionary = {
     'The current edits are not saved. Retry the save before preparing or submitting.',
 
   'hint.roles': 'Assign the seal or door panel role to every component.',
-  'hint.materials': 'Assign a material card to every section region.',
+  'hint.materials': 'Assign a library material to each filled region.',
   'hint.fixedNodesRequired': 'Select the weatherstrip nodes to fix on the mesh.',
   'hint.motion':
     'Enter a nonnegative stroke, a direction angle and a positive step duration.',
   'hint.meshRequired': 'Generate the mesh first.',
   'hint.meshStale': 'The geometry or mesh controls changed. Generate the mesh again.',
   'hint.fixtureRequired':
-    'Generate the mesh, then select and save the fixed weatherstrip nodes.',
+    'Generate the mesh, then select the fixed weatherstrip nodes.',
   'hint.fixturePending':
-    'The fixed-node selection has unsaved changes. Save or discard them before preparing or submitting.',
+    'Saving the fixed-node selection…',
   'hint.deckBlockedByMesh': 'A reviewed mesh and fixture are needed before the deck.',
   'hint.deckRequired': 'Prepare the input deck for this revision.',
   'hint.results': 'Submit a run to inspect results.',
@@ -977,6 +1067,7 @@ export const en: Dictionary = {
   'run.playFrames': 'Play frames',
   'run.pausePlayback': 'Pause playback',
   'run.frame': 'Frame {current} / {total}',
+  'run.exportProfile': 'Export displayed profile (DWG)',
   'run.deformed': 'Deformed geometry',
   'run.probePrompt': 'Select a node or element to probe',
   'run.uUnavailable': 'U unavailable',
@@ -1060,6 +1151,29 @@ export const en: Dictionary = {
   'progress.noSteps': 'No solver step has been reported yet.',
   'progress.compactTitle': 'Run completed',
   'progress.openDiagnostics': 'Open diagnostics',
+  'progress.stage.queued': 'Queued',
+  'progress.stage.preparing': 'Preparing',
+  'progress.stage.solver': 'Solving',
+  'progress.stage.license': 'License wait',
+  'progress.stage.extraction': 'Extracting results',
+  'progress.stage.publication': 'Saving result file',
+  'progress.stage.complete': 'Complete',
+  'progress.stage.failed': 'Failed',
+  'progress.stage.cancelled': 'Cancelled',
+  'progress.stage.extraction_failed': 'Extraction failed',
+  'progress.stage.partial': 'Partial results',
+  'progress.stage.stale': 'Worker disconnected',
+  'progress.stage.waiting': 'Waiting for solver progress',
+  'progress.waitingForSolver': 'Waiting for solver progress. No percentage is estimated.',
+  'progress.endedAtLast': 'Ended at {percent}% of the submitted simulated time.',
+  'progress.noMeasuredTime': 'no measured simulated time',
+  'progress.publicationPending':
+    'Results are extracted but the .aqresult file has not been saved beside the model. Completion is 99%.',
+  'progress.publicationFailed':
+    'The result could not be saved beside the model. The validated result remains openable; completion is 99%.',
+  'progress.publicationRetried': 'Result file saved beside the model.',
+  'progress.retryPublication': 'Retry saving result',
+  'progress.unknownRole': 'step',
   'diag.jobId': 'Job ID',
   'diag.inputHash': 'Input SHA-256',
   'diag.inputHashPending': 'Preparing',
@@ -1127,7 +1241,15 @@ export const en: Dictionary = {
   'phase.Import conflict': 'Import conflict',
   'readiness.components.duplicate_moving_panel': 'More than one component is assigned the door panel role. Leave exactly one door panel.',
   'readiness.components.duplicate_moving_body': 'More than one component is assigned the body panel role. Leave at most one body panel.',
-  'readiness.motion.path_misses_seal': 'The prescribed path does not reach the seal ({role}). Closest approach {closest_mm} mm. This is geometry, not measured contact.',
+  'readiness.motion.path_misses_seal': 'The prescribed {role} movement does not reach the undeformed seal (closest approach {closest_mm} mm). This is geometry, not measured contact.',
+  'readiness.motion.door_contact_conditional': 'Door contact is evaluated against the undeformed reference geometry. Actual contact after body seating is determined by the Abaqus analysis.',
+  'readiness.motion.initial_touching': '{label} is touching the seal at its initial assembled position. No material penetration was detected; this is not a contact pressure.',
+  'readiness.motion.placement_in_cavity': '{label} is inside a cavity without intersecting rubber material. Contact onset and physical insertion remain to be confirmed.',
+  'readiness.motion.placement_uncertain': '{label} lies within the geometric classification tolerance ({uncertainty_mm} mm) of the seal. Treat the placement as uncertain, not as confirmed contact.',
+  'readiness.motion.tangential_motion': 'The prescribed {label} movement is tangential: it does not close the measured separation ({clearance_mm} mm).',
+  'readiness.motion.predicted_first_contact': 'Geometric prediction: {label} first contacts the undeformed seal at {fraction} of its stroke ({travel_mm} mm). Contact onset and pressure remain solver results.',
+  'readiness.motion.stationary_panel': '{label} is stationary (zero stroke). No initial material penetration was detected.',
+  'readiness.motion.legacy_placement_offset': 'This project retains an initial Y offset of {offset_mm} mm for the {label} panel. The assembled position differs from its imported drawing position.',
   'readiness.panel.malformed_profile': 'The {label} profile has an element without two nodes. Repair the CAD profile and remesh.',
   'readiness.panel.missing_coordinates': 'The {label} profile refers to a node without coordinates. Regenerate the mesh.',
   'readiness.panel.missing_profile': 'The {label} profile has no elements. Assign the panel role to a curved profile.',

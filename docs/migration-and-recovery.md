@@ -25,7 +25,7 @@ Moving to a differently named directory is therefore **explicit and optional**:
 2. Copy the whole directory, including `workbench.sqlite3`, `workbench.sqlite3-wal`,
    `workbench.sqlite3-shm`, `jobs/` and `drawings/`, to the new location.
 3. Set `SEAL_DATA` (or `ABAQUS_QOL_DATA`) to the new path and start the application.
-4. Confirm the project list and one historical run still open before deleting the old copy.
+4. Confirm the Dashboard file list and one historical run still open before deleting the old copy.
 
 Never copy a database while the API or worker is running. Never point two installations at the same
 directory: the launcher and API hold an OS lock on `<data>/owner.lock` and the worker on
@@ -39,10 +39,9 @@ process is running does not release its lock and is not a supported recovery ste
 
 ## Backup
 
-1. Stop the application as above.
-2. Copy the entire data directory, keeping the directory structure.
-3. Record the application version, the current git commit and the `/api/health` fingerprint — `build`,
-   `release`, `api`, `frontend` — with the backup.
+1. Record the current commit, application version and the running `/api/health` fields `build`, `release`, `api` and `frontend`.
+2. Stop the application as above. Copy the entire data directory, keeping its structure.
+3. Back up the separately saved `.aqmodel` and `.aqresult` files in the folders selected by the operator. Save the matching application source/build if the working tree contains local changes.
 
 The database is append-only for revisions, so a backup taken after a clean shutdown is self-consistent
 without further tooling. A retainable run needs the SQLite file together with its referenced drawing,
@@ -63,7 +62,7 @@ instance never depends on a newer build replacing them.
 
 ## Database schema
 
-Schema version 1 is unchanged by this release. Empty models are represented in the existing revision
+New Project JSON uses schema version 4. The following entries describe individual migrations and support for earlier records. Empty models are represented in the existing revision
 JSON: `source.kind` gained the value `empty`, and a drawing-backed model is validated exactly as
 before. Every previously saved revision still loads. No dummy vertex, component, material region,
 filename or digest is written for an empty model.
@@ -101,7 +100,7 @@ library entries — cards are never merged by name. Importing does not modify th
 pinning happens when the user saves the updated revision. A previous build ignores the new tables and
 fields, so restoring an older directory copy remains compatible.
 
-Schema version 1 is unchanged by this release; project grouping is additive. The release-safety pass
+Project grouping added columns and tables to SQLite. The release-safety pass
 adds one table, `creations(token, group_id, project_id, revision_id, created)`, which records an
 idempotent project-group-plus-first-model action. It is created with `CREATE TABLE IF NOT EXISTS`; no
 existing row is rewritten, and a previous build ignores it. If the table is present but a retry row is
@@ -109,7 +108,7 @@ missing, the retry behaves like a first request and the transaction still create
 neither.
 
 `services/store.py::initialize()` uses `CREATE TABLE IF NOT EXISTS`, so a fresh installation and an
-existing database take the same path and repeated initialization is a no-op.
+existing database both pass through initialization. Schema upgrades and journal recovery run as required.
 
 ### Project-grouping migration (additive, idempotent)
 
@@ -123,7 +122,7 @@ The mesh-first workflow adds more additive schema in the same transaction style:
 4. `jobs.mesh`, `jobs.mesh_digest`, `jobs.mesh_compat` and `jobs.fixture_hash` are added when absent.
 5. `fixtures(job, mesh_digest, labels_hash, labels, updated)` is created if missing.
 
-No existing row is rewritten. Legacy `BUILD` jobs remain readable through `GET /api/jobs/{id}` and their
+Existing revision and job IDs remain stable. Legacy `BUILD` jobs remain readable through `GET /api/jobs/{id}` and their
 artifacts stay downloadable; only new work uses `MESH` and `DECK`. Runs created before this change keep
 pointing at their old build job in `jobs.build` and reopen normally, without remeshing.
 
@@ -136,9 +135,7 @@ row, artifact directory, drawing directory or file name changes, so:
 - the original drawing of an imported revision still resolves;
 - editing one model in a group cannot touch a sibling model or its history.
 
-Rollback: the column and table are additive. Restoring the previous directory copy, or simply running
-the previous build against the same database (it ignores the extra table and column), both work. That
-is covered by `tests/test_grouping.py::test_populated_legacy_database_migrates_once_without_moving_identities`.
+For rollback, restore the matched application version and its pre-upgrade backup to an isolated directory. Verify a model, run and artifact download before switching back. The grouping migration test covers forward migration and stable identities. It does not exercise an older application writing a newer database.
 
 ## Unknown worker state
 
@@ -167,8 +164,8 @@ Reconciliation procedure:
 | Action | Effect on a running solve |
 |---|---|
 | Close the browser | None. The worker keeps solving. |
-| Stop the API (Ctrl+C in the serving terminal) | None. The worker keeps solving and writes to the database. |
-| Stop the worker | The current child process is terminated; the job becomes `Unknown / worker disconnected`. |
+| Stop the API (Ctrl+C in the serving terminal) | With the normal launcher, the worker is asked to finish its current operation; wait for it to exit. An independently started API has its own lifecycle. |
+| Stop the worker | An abrupt stop can leave a child alive and the job unresolved. Reconcile the process and artifacts before further action. |
 | Cancel in the UI | Only the tracked child process tree of that job is terminated. |
 
 The API and worker are separate processes by design so that an accidental page reload, browser crash
@@ -184,6 +181,4 @@ worker finish the current operation; other ports are unaffected.
 
 ## Artifacts and retention
 
-Artifacts are restricted to a known filename allowlist inside each run directory. Nothing is deleted
-automatically. Plan disk space for ODBs and frame files; purge old run directories manually only after
-confirming the corresponding revision is no longer needed.
+Artifacts are restricted to a known filename allowlist inside each run directory. Plan disk space for ODBs and frame files. Use the supported model/group deletion workflow for approved retention cleanup so the database and its artifact references stay consistent. Back up files before deleting a model or group.

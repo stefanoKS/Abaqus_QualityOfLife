@@ -332,7 +332,7 @@ test('a partial result opens on its last saved frame through File Open', async (
   await expect(page.getByTestId('partial-diagnostic')).toContainText(
     'Manufactured solver failure',
   )
-  await expect(page.locator('.badge[data-status="Failed"]')).toBeVisible()
+  await expect(page.locator('.badge[data-status="Failed"]').first()).toBeVisible()
   await expect(page.getByTestId('frame-count')).toHaveText('3 / 3')
   await expect(page.getByTestId('frame-time')).toHaveText('0.600 s')
   await expect(page.getByTestId('run-complete')).toHaveCount(0)
@@ -388,6 +388,21 @@ test('the new controls are localized and fit a short Japanese window', async ({
   await page.goto('/#results/' + job.id)
   await expect(page.getByText('接触圧の矢印').first()).toBeVisible()
   await expect(page.getByLabel('結果倍率')).toBeVisible()
+  const multiplier = page.getByTestId('result-multiplier')
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 720 })
+    for (const lang of ['ja', 'en']) {
+      if (await page.locator('html').getAttribute('lang') !== lang) await page.locator('.lang-button').click()
+      const size = await multiplier.evaluate((el) => ({
+        height: el.getBoundingClientRect().height,
+        overflow: el.scrollWidth - el.clientWidth,
+      }))
+      expect(size.height, `Multiplier height at ${width}px (${lang})`).toBeLessThanOrEqual(60)
+      expect(size.overflow).toBeLessThanOrEqual(1)
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.locator('.lang-button').click()
   await page.getByTestId('arrow-mode').selectOption('manual')
   await expect(page.getByTestId('arrow-mode')).toHaveValue('manual')
   await expect(
@@ -405,3 +420,15 @@ test('the new controls are localized and fit a short Japanese window', async ({
 })
 
 
+
+test('displayed measured frame downloads a native DWG and reference mode disables the export', async ({ page, request }) => {
+  const job = await openFixture(request, 'arrows')
+  await page.goto('/#results/' + job.id)
+  const button = page.getByTestId('export-profile')
+  await expect(button).toBeEnabled()
+  const [file] = await Promise.all([page.waitForEvent('download'), button.click()])
+  expect(file.suggestedFilename()).toMatch(/-g\d+-f\d+-x1\.dwg$/)
+  expect(readFileSync((await file.path())!).subarray(0, 6).toString()).toBe('AC1027')
+  await page.getByLabel('Deformed geometry', { exact: true }).uncheck()
+  await expect(button).toBeDisabled()
+})

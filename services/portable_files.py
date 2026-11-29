@@ -67,19 +67,20 @@ def model_members(revision_id: str) -> dict[str, bytes]:
     if drawing:
         members["drawing/" + drawing["name"]] = drawing["data"]
     # The compatible completed mesh and its reviewed fixture travel with the model
-    # only while they are still reusable for this exact setup.
+    # only while they are still reusable for this exact setup. Compatibility, not
+    # the revision that first queued the mesh, is the criterion: a motion-only
+    # edit creates a new revision with identical mesh inputs, and the mesh stays
+    # reusable for it exactly as readiness already treats it. The active mesh is
+    # selected by project, and the fixture by *that job's id*: identical mesh
+    # bytes in two models can carry different fixed-node reviews.
     project = Project.model_validate(setup)
     compat = mesh_compat(project)
-    meshes = [
-        job
-        for job in store.jobs(("MESH",))
-        if job["revision"] == str(revision_id) and job.get("mesh_compat") == compat
-    ]
-    if meshes:
-        mesh = meshes[0]
+    with store.connection() as db:
+        mesh = store.active_mesh(db, revision["project"], compat)
+    if mesh is not None:
         directory = store.job_dir(mesh["id"])
         artifact = directory / "mesh.json"
-        if mesh["status"] == "Completed" and artifact.is_file():
+        if store.status(mesh) == "Completed" and artifact.is_file():
             members["mesh.json"] = artifact.read_bytes()
             identity = directory / "mesh-identity.json"
             if identity.is_file():
@@ -334,10 +335,16 @@ def open_model(path: str) -> dict:
 
 def _export_name(revision: dict, job: dict, partial: bool = False) -> str:
     stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
-    model = _safe_name(revision["setup"].get("name", "model"), "model")
+    # The portable result is named for the exact .aqmodel file it belongs to, so
+    # the pair stays identifiable even when the model's display name differs.
+    if job.get("model_path"):
+        model = _safe_name(Path(str(job["model_path"])).stem, "model")
+    else:
+        model = _safe_name(revision["setup"].get("name", "model"), "model")
     run = _safe_name(job.get("name", "run"), "run")
+    base = model if run.lower().startswith(model.lower()) else f"{model}-{run}"
     suffix = "-partial" if partial else ""
-    return f"{model}-{run}-{stamp}-{str(job['id'])[:8]}{suffix}{RESULT_SUFFIX}"
+    return f"{base}-{stamp}-{str(job['id'])[:8]}{suffix}{RESULT_SUFFIX}"
 
 
 def package_job(job_id: str, folder: str | None = None, allow_running: bool = False, generation=None) -> dict:
@@ -444,6 +451,14 @@ def package_job(job_id: str, folder: str | None = None, allow_running: bool = Fa
         },
     )
     store.set_publication(job_id, result["path"], "Saved")
+    try:
+        # The dashboard's File documents list is populated by the durable
+        # publication, even when no browser tab is open.
+        from services import documents
+
+        documents.index_result(result["path"], job_id, pinned)
+    except Exception:  # noqa: BLE001 - publication itself already succeeded
+        pass
     result["availability"] = availability
     result["generation"] = pinned
     return result
@@ -472,6 +487,12 @@ def open_result(path: str) -> dict:
         availability="partial" if availability == "partial" else "complete",
         package_path=str(Path(path)),
     )
+    try:
+        from services import documents
+
+        documents.index_result(str(Path(path)), job["id"], 1)
+    except Exception:  # noqa: BLE001 - the opened job remains readable
+        pass
     return {
         "job": job,
         "path": str(Path(path)),

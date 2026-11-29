@@ -64,7 +64,7 @@ test('CAD picking honors the cavity, mount, camera and extruded region identity'
   await expect(
     properties.getByRole('heading', { name: 'Hollow bulb' })
   ).toBeVisible()
-  await expect(page.getByLabel('Material card')).toHaveValue('bulb_foam')
+  await expect(page.getByLabel('Assign from the material library').locator('option:checked')).toHaveText('Cellular EPDM')
   await pick(0, 7)
   await expect(
     properties.getByRole('heading', { name: 'Select a region' })
@@ -111,7 +111,7 @@ test('CAD picking honors the cavity, mount, camera and extruded region identity'
       properties.getByRole('heading', { name: 'Hollow bulb' })
     ).toBeVisible({ timeout: 500 })
   }).toPass()
-  await expect(page.getByLabel('Material card')).toHaveValue('bulb_foam')
+  await expect(page.getByLabel('Assign from the material library').locator('option:checked')).toHaveText('Cellular EPDM')
 })
 
 test('both halves of a rendered quad probe the original FE element', async ({

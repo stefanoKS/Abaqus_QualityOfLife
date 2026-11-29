@@ -105,7 +105,7 @@ test('independent coefficients persist and review actions live in Properties', a
     .click()
   const actions = page.getByTestId('action-group')
   await expect(actions.getByRole('button', { name: 'Prepare input deck' })).toBeDisabled()
-  await expect(actions.getByRole('button', { name: 'Submit Abaqus analysis' })).toBeDisabled()
+  await expect(actions.getByTestId('submit')).toBeDisabled()
   const right = (await page.locator('.workgrid > .right').boundingBox())!
   const prepare = (await actions.locator('[data-testid="prepare"]').boundingBox())!
   const submit = (await actions.locator('[data-testid="submit"]').boundingBox())!

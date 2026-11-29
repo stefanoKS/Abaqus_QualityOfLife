@@ -57,7 +57,7 @@ export const ja = {
     'ステップ 1 のボデーパネル移動量が 0 です。Motion でボデーパネル着座の移動量を設定してください。',
   'readiness.material.unassigned':
     '{count} 個の領域に材料がありません。Materials で材料を割り当ててください。',
-  'readiness.material.none': '材料カードがありません。Materials で 1 つ割り当ててください。',
+  'readiness.material.none': '材料設定でライブラリの材料を領域に割り当ててください。',
   'readiness.mesh.missing':
     'このリビジョンのメッシュがありません。Mesh で生成してください。',
   'readiness.mesh.artifact_missing':
@@ -69,22 +69,22 @@ export const ja = {
   'readiness.mesh.previous_attempt_failed':
     '最新の試行は{status}ですが、以前の互換メッシュは使用できます。表示中のメッシュを確認してください。',
   'readiness.mounting.missing':
-    '固定ノードが未レビューです。Mounting で固定ノードを選択して保存してください。',
+    '固定条件で固定節点を選択してください。選択は自動保存されます。',
   'readiness.mounting.awaiting_mesh':
     '固定節点には適合するメッシュが必要です。先に Mesh でメッシュを生成してください。その後、節点選択を使用できます。',
   'readiness.mounting.reviewed': '{count} 個の固定ノードが保存済みです。',
   'readiness.motion.travel_not_closing':
-    '移動量が閉じ方向ではありません。Motion で負の移動量を設定してください。',
+    '従来の符号付き移動量が閉じ方向ではありません。Motion で移動方向を設定してください。',
   'readiness.motion.initial_penetration':
-    '{label}がシール内部に {depth} mm 入っています。Motion で初期 Y オフセットを確認してください。',
+    '{label}が初期組付け位置でゴム材料領域と交差しています。取り込み形状または保持されている位置オフセットを確認してください。',
   'readiness.motion.direction_away':
-    '{label}の移動がシールから離れる方向です。{side}にあるため、移動方向を反転してください。',
+    '設定された{label}の移動では接触が予測されず、シールとの距離が増加します。閉方向への移動を目的とする場合は、移動方向を確認してください。',
   'readiness.motion.no_x_overlap':
-    '{label}の形状がシールと X 方向に重なっておらず、垂直クリアランスを測定できません。',
+    '従来の垂直テンプレート: {label}の形状がシールと X 方向に重なっておらず、垂直クリアランスを測定できません。',
   'readiness.motion.side_ambiguous':
-    '{label}の形状がシールの上側とも下側とも判定できません。垂直方向の接触面を 1 つにしてください。',
+    '従来の垂直テンプレート: {label}の形状がシールの上側とも下側とも判定できません。新しいリビジョンでは任意方向の幾何評価を使用します。',
   'readiness.motion.unsupported_geometry':
-    '{label}の形状またはシール境界に垂直クリアランスを測定できる面がありません。',
+    '{label}またはシール境界に評価できる面がありません。',
   'readiness.deck.missing':
     '入力デッキがありません。解析アクションでデッキを作成してください。',
   'readiness.deck.superseded_mesh':
@@ -183,14 +183,60 @@ export const ja = {
     '「{name}」をデータベースから削除しました。ファイルの後片付けは次回起動時に完了します。',
   'dashboard.colRun': '実行 / プロジェクト',
   'dashboard.colState': '状態',
+  'dashboard.colProgress': '進捗',
   'dashboard.colSubmitted': '投入日時',
   'dashboard.colElapsed': '経過時間',
   'dashboard.colOutput': '設定と出力',
+  'dashboard.colDocument': 'ドキュメント',
+  'dashboard.colType': '種類',
+  'dashboard.colFolder': 'フォルダー',
+  'dashboard.colLastUsed': '最終使用',
+  'dashboard.pageCount': '{page} / {pages} ページ・{total} 件',
+  'dashboard.previous': '前へ',
+  'dashboard.next': '次へ',
+  'dashboard.previousPage': '前のページ',
+  'dashboard.nextPage': '次のページ',
+  'dashboard.documentsPager': 'ファイルドキュメントのページ',
+  'dashboard.runsPager': '解析実行のページ',
+  'dashboard.filterDocumentKind': 'ドキュメント種別で絞り込み',
+  'dashboard.allDocuments': 'すべてのドキュメント',
+  'dashboard.modelDocuments': 'モデルファイル',
+  'dashboard.resultDocuments': '結果ファイル',
+  'dashboard.searchDocuments': 'ドキュメントを検索',
+  'dashboard.documentsRegion': 'ファイルドキュメント一覧（スクロール可能）',
+  'dashboard.unsavedBadge': '未保存',
+  'dashboard.legacyBadge': '履歴モデル',
+  'dashboard.missingBadge': 'ファイルが見つかりません',
+  'dashboard.changedBadge': 'ディスク上で変更済み',
+  'dashboard.open': '開く',
+  'dashboard.openDraft': '開いて名前を付けて保存…',
+  'dashboard.locate': '場所を指定…',
+  'dashboard.locateDocument': '移動したドキュメントの場所を指定',
+  'dashboard.documentLocated': '「{name}」の場所を更新しました。',
+  'dashboard.relocate.different_file':
+    '選択したファイルはこの項目とは内容が異なります。元の項目は変更していません。別のドキュメントとして開くには「モデルを開く…」または「結果を開く…」を使います。',
+  'dashboard.relocate.no_digest':
+    'この項目には検証済みのファイル照合値がありません。「モデルを開く…」または「結果を開く…」で別のドキュメントとして開いてください。',
+  'dashboard.relocate.wrong_kind':
+    '選択したファイルはこの項目と同じ種類ではありません。.aqmodel と .aqresult の拡張子を確認してください。',
+  'dashboard.relocate.occupied':
+    '指定した場所は別の種類のドキュメントとして登録されています。同じ種類のファイルを選ぶか、「開く…」で別のドキュメントとして開いてください。',
+  'dashboard.relocate.missing': '選択したファイルが見つかりません。移動先を確認してください。',
+  'dashboard.relocate.unreadable': '選択したファイルを読み取れません。アクセス権を確認してください。',
+  'dashboard.relocate.changed_binding':
+    '場所を選択している間にこの項目が更新されました。ダッシュボードを再読み込みして、もう一度場所を指定してください。',
+  'dashboard.documentUnavailable': 'このドキュメントには読み取れるファイルまたはリビジョンがありません。',
+  'dashboard.noDocuments': 'ファイルドキュメントはまだありません',
+  'dashboard.noDocumentsHint':
+    '上の「新規モデル」または「モデルを開く…」を使用してください。保存した .aqmodel と .aqresult がここに表示されます。',
+  'dashboard.activeRuns': '実行中 {count} 件',
+  'dashboard.openResultFile': '結果ファイルを開く',
+  'dashboard.openPartialResult': '部分結果ファイルを開く',
   'dashboard.noMatchingRuns': '条件に一致する実行はありません',
   'dashboard.noRuns': '解析はまだ投入されていません',
-  'dashboard.noMatchingHint': 'プロジェクトまたは状態の絞り込み条件を変更してください。',
+  'dashboard.noMatchingHint': '状態の絞り込み条件を変更してください。',
   'dashboard.noRunsHint':
-    'プロジェクトを開き、入力デッキを生成してから「解析条件確認・実行」で実行を投入してください。',
+    '保存済みモデルを開き、入力デッキを生成してから「解析条件確認・実行」で「モデルを保存して実行…」を選んでください。',
   'dashboard.jobResults': '解析結果',
   'dashboard.jobPartialResults': '部分結果',
   'dashboard.jobSetup': '設定',
@@ -317,7 +363,7 @@ export const ja = {
   'import.help':
     '閉じた領域とパネル形状をもつ平面断面を読み込んでください。図面を差し替えると新しいリビジョンが作成され、選択内容は初期化されます。',
   'import.unitPolicy':
-    'ミリメートル指定の図面はそのまま読み込みます。単位なしの図面はプロジェクトの mm として解釈し、その旨を記録します。他の単位を宣言した図面は単位名を示して拒否し、無言で換算しません。',
+    'mm の図面はそのまま読み込みます。他の対応単位は一度だけ mm に換算し、換算係数を記録します。単位なしの図面と単位指定が欠落した図面は、どちらも mm として扱います。読み込み後に既知の寸法を確認してください。',
   'import.drawingUnitBasis': '図面の単位の扱い',
   'import.unitBasis.converted_to_mm':
     '図面の宣言単位は {declaration} です。プロジェクトの mm へ一度だけ換算しました（係数 {factor}）。',
@@ -338,7 +384,6 @@ export const ja = {
 
   'materials.select': '領域を選択してください',
   'materials.kind': '材料領域',
-  'materials.card': '材料カード',
   'partition.title': 'このシール領域を分割',
   'partition.help':
     'ビューポートで対象の壁を横切る任意の 2 点をクリックします。ガイドは材料へ投影され、触れた材料区間が継ぎ目になります。プレビューで生成される領域数を確認し、適用すると 1 つのリビジョンとして保存されます。',
@@ -463,9 +508,16 @@ export const ja = {
   'file.overwriteConfirm':
     '{path} はこのセッションの保存後に変更されています。新しいファイルを上書きしますか？',
   'file.chooseFolder': 'モデルファイルのフォルダを選択',
-  'file.resultFolder': '結果フォルダ（任意）',
+  'file.resultFolder': '結果の保存先',
   'file.resultFolderHint':
-    '抽出成功後にワーカーが .aqresult をここへ書き出します。ブラウザを閉じていても実行されます。',
+    '抽出成功後に、保存したモデルの隣へ .aqresult を書き出します。ブラウザを閉じていても実行されます。',
+  'file.resultFolderDerived': '保存したモデルファイルによって決まります。結果はその隣に書き出されます。',
+  'file.resultFolderSaveFirst':
+    '先にモデルを保存してください。.aqresult はその .aqmodel ファイルの隣に書き出されます。',
+  'file.resultFolderAfterSave': 'モデルファイルを選ぶとフォルダーが決まります',
+  'file.derivedResult':
+    '.aqresult はこのモデルの隣（{folder}）に書き出されます（例: {name}-<実行ID>.aqresult）。',
+  'file.noFolder': '選択したフォルダー',
   'materialsLibrary.title': '材料ライブラリ',
   'materialsLibrary.subtitle':
     '全プロジェクトで共有する版管理付きライブラリです。保存済みモデルは割当時の版を保持します。',
@@ -541,6 +593,7 @@ export const ja = {
     '実験データのあるハイパーフォーム版を 1 つ以上選ぶと比較できます。',
   'materials.row': '行 {row}',
   'materials.samples': '{count} サンプル',
+  'materials.sampleCount': 'サンプル数',
   'materials.usedBy': '{count} 領域で使用',
   'materials.unused': '未使用',
   'materials.versionBump': '実際の値が変わると、保存時にカード版数が更新されます。',
@@ -579,6 +632,7 @@ export const ja = {
   'actions.readyPrepare': 'デッキを作成できます。',
   'actions.readySubmit': '解析を実行できます。',
   'actions.submitting': '解析を投入しています。',
+  'actions.saveModelAndRun': 'モデルを保存して実行…',
   'actions.activeRun': '解析状況: {state}。',
   'actions.runNameRequired': '解析名を入力してください。',
   'actions.cpuRequired': 'CPU数は1以上32以下の整数で入力してください。',
@@ -638,14 +692,40 @@ export const ja = {
     '移動量 0 mm は有効な保持です。パネルはステップ時間中、組立位置にとどまります。',
 
   'assembly.title': '組立初期位置',
-  'assembly.saveToRefresh': '保存すると測定値が更新されます。',
+  'assembly.saveToRefresh':
+    'この測定値は以前に保存された構成のものです。保存すると測定値が更新されます。',
   'assembly.needsMesh': 'メッシュを生成すると初期クリアランスと移動方向を測定します。',
   'assembly.role.door': 'ドアパネル',
   'assembly.role.body': 'ボデーパネル',
   'assembly.clearance': '初期クリアランス',
   'assembly.mountedSide': '取付側',
-  'assembly.offset': '初期 Y オフセット',
+  'assembly.offset': '保持されている初期 Y オフセット',
+  'assembly.placement': '初期配置',
+  'assembly.placement.separated': 'ゴム材料から離間',
+  'assembly.placement.touching': 'ゴム材料に接触（材料貫通なし）',
+  'assembly.placement.cavity': '空洞内（ゴム材料との交差なし）',
+  'assembly.placement.uncertain': '幾何分類の許容差内',
+  'assembly.placement.penetrating': 'ゴム材料と交差',
   'assembly.travel': '移動量と方向',
+  'assembly.stroke': 'ストロークと角度',
+  'assembly.displacement': '変位',
+  'assembly.motionStatus': '移動状態',
+  'assembly.moving': '移動中',
+  'assembly.motionResult': '幾何学的な移動評価',
+  'assembly.path.prescribed': '指定移動（従来の垂直評価）',
+  'assembly.path.touching': '初期位置で接触',
+  'assembly.path.contact': '指定経路で接触を予測',
+  'assembly.path.approaching': '近づくが未変形シールには到達しない',
+  'assembly.path.away': 'シールから離れる方向',
+  'assembly.path.tangential': '接線方向（間隔が閉じない）',
+  'assembly.firstContact': '予測される最初の接触',
+  'assembly.minimumClearance': '経路全体の最小クリアランス',
+  'assembly.basis': '評価の基準',
+  'assembly.basis.undeformed': '初期の未変形シール形状',
+  'assembly.basis.conditional':
+    '未変形の基準形状に基づく予測です。ボデーパネル移動後の実際の接触状態は Abaqus 解析によって決まります。',
+  'assembly.basis.legacy': '従来の符号付き Y 方向の基準',
+  'assembly.unavailable': '取得できません',
   'assembly.reachesGap': '移動量が初期ギャップに到達',
   'assembly.yes': 'はい',
   'assembly.no': 'いいえ',
@@ -659,19 +739,32 @@ export const ja = {
   'assembly.directionRight': '右方向 (+X)',
   'assembly.hold': '保持（組立位置）',
   'assembly.gapNotReached':
-    '{label}: 移動量 {travel} mm は初期ギャップ {gap} mm より小さいため、このステップでは接触しない見込みです。',
+    '{label}は指定の{travel} mm ストローク後も未変形シールまで {gap} mm 残ります。ストロークは変更しません。',
+  'assembly.closestApproach': '経路全体の最近接点',
+  'assembly.finalClearance': 'ストローク終了時の未変形クリアランス',
+  'assembly.referenceGap': '図面形状のギャップ（元曲線による参照）',
+  'assembly.referenceGapNote':
+    'FE境界は図面と最大 {uncertainty} mm 異なるため、この近接は元形状でも測定しています: {reference} mm。',
   'assembly.contactNotGuaranteed':
     '初期ギャップを超える移動量は必要条件であり、接触を保証しません。接触開始は解析結果で確認してください。',
   'assembly.issue.no_x_overlap':
-    '{label}の形状がシールと X 方向に重なっていないため、垂直クリアランスを測定できません。',
+    '従来の垂直テンプレート: {label}の形状がシールと X 方向に重なっておらず、垂直クリアランスを測定できません。',
   'assembly.issue.side_ambiguous':
-    '{label}の形状がシールの上側とも下側とも判定できません。このテンプレートは垂直方向の接触面が 1 つ必要です。',
+    '従来の垂直テンプレート: {label}の形状がシールの上側とも下側とも判定できません。新しいリビジョンでは任意方向の幾何評価を使用します。',
   'assembly.issue.initial_penetration':
-    '初期貫入: {label}はシール内部に {depth} mm 入っています。初期 Y オフセットを確認してください。',
+    '{label}パネルが初期組付け位置でゴム材料領域と交差しています。取り込み形状または保持されている位置オフセットを確認してください。',
   'assembly.issue.motion_away':
-    '{label}の移動がシールから離れる方向です。{side}にあります。移動方向を反転してください。',
+    '設定された{label}の移動では接触が予測されず、シールとの距離が増加します。閉方向への移動を目的とする場合は、移動方向を確認してください。',
   'assembly.issue.unsupported_geometry':
-    '{label}の形状またはシール境界に垂直クリアランスを測定できる面がありません。',
+    '{label}またはシール境界に評価できる面がありません。',
+  'assembly.issue.panel.contact_side_ambiguous':
+    'ハイライトされた{label}剛体パネル要素について、シール側の接触面を一意に決定できません。接触面の向きを確認してください。',
+  'assembly.issue.panel.malformed_profile':
+    '{label}プロファイルに 2 節点を持たない要素があります。CAD プロファイルを修正して再メッシュしてください。',
+  'assembly.issue.panel.missing_coordinates':
+    '{label}プロファイルが座標の無い節点を参照しています。メッシュを再生成してください。',
+  'assembly.issue.panel.invalid_profile':
+    '{label}剛体プロファイルが有効な開いた鎖ではありません。図面を修正するかメッシュを再生成してください。',
 
   'extrusion.title': '押出セグメント',
   'extrusion.length': 'セグメント長さ (mm)',
@@ -760,10 +853,7 @@ export const ja = {
   'mesh.sourceNone': '未設定',
   'mesh.archivedFixtureHelp':
     'この設定は投入済みです。表示しているのは提出した入力デッキに記録された固定節点です。',
-  'mesh.discard': '選択を破棄',
-  'mesh.saveFixture': '固定節点を保存',
   'mesh.clear': '選択をクリア',
-  'mesh.fixtureUnsaved': '{count} 節点を選択中です。保存するまで解析には使われません。',
   'mesh.fixtureSaved': '{count} 節点を固定節点として保存しました。',
   'mesh.fixtureResolved': '旧エッジ固定から {count} 節点を解決しました。内容を確認して保存してください。',
   'mesh.resolveEdges': '旧固定エッジ {count} 本を節点に解決',
@@ -772,7 +862,7 @@ export const ja = {
   'mesh.deckStale': '作成済みデッキが現在のリビジョンと一致しません。',
   'mesh.deckStaleHint': '現在のリビジョンでデッキを作り直してください。',
   'mesh.deckStaleFixture': '固定節点が変更されています。入力デッキを作り直してください。',
-  'mesh.deckStaleFixtureHint': 'レビュー済み節点を保存し直した後に、このリビジョンのデッキを作成してください。',
+  'mesh.deckStaleFixtureHint': '現在の固定節点で入力デッキを再作成してください。',
   'mesh.deckSuperseded': 'このリビジョンにはより新しいデッキがあります。',
   'mesh.deckSupersededMesh': 'メッシュが変更されています。入力デッキを作り直してください。',
   'mesh.deckMissing': 'このリビジョンの入力デッキはまだ作成されていません。',
@@ -781,7 +871,7 @@ export const ja = {
   'mesh.deckPreparingHint': 'ワーカーの完了後に表示が更新されます。',
   'mesh.deckFailed': '入力デッキを作成できませんでした。',
   'mesh.deckCancelled': '入力デッキの作成はキャンセルされました。',
-  'mesh.deckNoFixture': 'デッキを作成する前にレビュー済み固定節点を保存してください。',
+  'mesh.deckNoFixture': '固定条件で固定節点を選択してください。',
   'mesh.deckFailureHint':
     'レビュー済みの固定条件は変更されていません。診断を確認し、指摘された入力を修正してから再作成してください。',
   'mesh.deckFailedStage': '失敗した段階: {stage}',
@@ -853,14 +943,14 @@ export const ja = {
     '現在の変更は保存されていません。入力デッキ作成や投入の前に保存を再試行してください。',
 
   'hint.roles': 'すべての構成部品にシールまたはドアパネルの役割を割り当ててください。',
-  'hint.materials': 'すべての断面領域に材料カードを割り当ててください。',
+  'hint.materials': '各充填領域にライブラリの材料を割り当てます。',
   'hint.fixedNodesRequired': 'メッシュ上で固定する WS 節点を選択してください。',
   'hint.motion': '0 以上のストローク、方向角、正のステップ時間を入力してください。',
   'hint.meshRequired': '先にメッシュを生成してください。',
   'hint.meshStale': '形状または分割条件が変わりました。メッシュを再生成してください。',
-  'hint.fixtureRequired': 'メッシュを生成した後、固定節点を選択して保存してください。',
+  'hint.fixtureRequired': 'メッシュを生成した後、固定節点を選択してください。',
   'hint.fixturePending':
-    '固定節点の変更が未保存です。保存するか破棄するまで入力デッキの作成・投入はできません。',
+    '固定節点の選択を保存中…',
   'hint.deckBlockedByMesh': 'メッシュと固定節点がそろうと入力デッキを作成できます。',
   'hint.deckRequired': 'このリビジョンの入力デッキを作成してください。',
   'hint.results': '解析を投入すると結果を確認できます。',
@@ -963,6 +1053,7 @@ export const ja = {
   'run.playFrames': 'フレームを再生',
   'run.pausePlayback': '再生を停止',
   'run.frame': 'フレーム {current} / {total}',
+  'run.exportProfile': '表示中の変形形状を出力（DWG）',
   'run.deformed': '変形形状',
   'run.probePrompt': '節点または要素を選択してください',
   'run.uUnavailable': 'U は取得できません',
@@ -1046,6 +1137,29 @@ export const ja = {
   'progress.noSteps': 'ソルバーのステップはまだ報告されていません。',
   'progress.compactTitle': '解析が完了しました',
   'progress.openDiagnostics': '診断を開く',
+  'progress.stage.queued': '待機中',
+  'progress.stage.preparing': '準備中',
+  'progress.stage.solver': '解析実行中',
+  'progress.stage.license': 'ライセンス待ち',
+  'progress.stage.extraction': '結果抽出中',
+  'progress.stage.publication': '結果ファイル保存中',
+  'progress.stage.complete': '完了',
+  'progress.stage.failed': '失敗',
+  'progress.stage.cancelled': 'キャンセル',
+  'progress.stage.extraction_failed': '抽出失敗',
+  'progress.stage.partial': '部分結果',
+  'progress.stage.stale': 'ワーカー切断',
+  'progress.stage.waiting': 'ソルバー進捗待ち',
+  'progress.waitingForSolver': 'ソルバーの進捗を待っています。割合は推定しません。',
+  'progress.endedAtLast': '送信した模擬時間の {percent}% で終了しました。',
+  'progress.noMeasuredTime': '測定済みの模擬時間なし',
+  'progress.publicationPending':
+    '結果は抽出済みですが、モデルの隣に .aqresult ファイルをまだ保存していません。完了率は 99% です。',
+  'progress.publicationFailed':
+    'モデルの隣に結果を保存できませんでした。検証済みの結果は開けます。完了率は 99% です。',
+  'progress.publicationRetried': 'モデルの隣に結果ファイルを保存しました。',
+  'progress.retryPublication': '結果の保存を再試行',
+  'progress.unknownRole': 'ステップ',
   'diag.jobId': 'ジョブ ID',
   'diag.inputHash': '入力 SHA-256',
   'diag.inputHashPending': '準備中',
@@ -1113,7 +1227,15 @@ export const ja = {
   'phase.Import conflict': '図面読込の競合',
   'readiness.components.duplicate_moving_panel': 'ドアパネル役割の部品が複数あります。ドアパネルは 1 つだけにしてください。',
   'readiness.components.duplicate_moving_body': 'ボデーパネル役割の部品が複数あります。ボデーパネルは最大 1 つにしてください。',
-  'readiness.motion.path_misses_seal': '指定した移動経路はシールに到達しません（{role}）。最短距離 {closest_mm} mm。これは接触の実測ではありません。',
+  'readiness.motion.path_misses_seal': '設定された{role}の移動では未変形のシールに到達しません（最短距離 {closest_mm} mm）。これは幾何学的予測であり、接触の実測ではありません。',
+  'readiness.motion.door_contact_conditional': 'ドアパネルの接触予測は未変形の基準形状に基づいています。ボデーパネル移動後の実際の接触状態は Abaqus 解析によって決まります。',
+  'readiness.motion.initial_touching': '{label}は初期組付け位置でシールに接触しています。材料貫通は検出されていません。これは接触圧力ではありません。',
+  'readiness.motion.placement_in_cavity': '{label}はゴム材料と交差せず空洞内にあります。接触開始と物理的な挿入可否は別途確認してください。',
+  'readiness.motion.placement_uncertain': '{label}はシールの幾何分類許容差（{uncertainty_mm} mm）内にあります。確定した接触ではなく、不確定な配置として扱ってください。',
+  'readiness.motion.tangential_motion': '設定された{label}の移動は接線方向であり、測定された間隔（{clearance_mm} mm）を閉じません。',
+  'readiness.motion.predicted_first_contact': '幾何学的予測: {label}はストロークの {fraction}（{travel_mm} mm）で未変形シールに最初に接触します。接触開始と圧力は解析結果です。',
+  'readiness.motion.stationary_panel': '{label}は静止しています（ストローク 0）。初期の材料貫通は検出されていません。',
+  'readiness.motion.legacy_placement_offset': 'このプロジェクトには{label}パネルの初期 Y オフセット {offset_mm} mm が保持されています。実際の組付け位置は取り込み時の図面位置と異なります。',
   'readiness.panel.malformed_profile': '{label} プロファイルに 2 節点を持たない要素があります。CAD プロファイルを修正して再メッシュしてください。',
   'readiness.panel.missing_coordinates': '{label} プロファイルが座標の無い節点を参照しています。メッシュを再生成してください。',
   'readiness.panel.missing_profile': '{label} プロファイルに要素がありません。曲線プロファイルにパネル役割を割り当ててください。',

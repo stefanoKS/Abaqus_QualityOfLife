@@ -10,11 +10,11 @@ The viewport consumes disposable primitives with a display ID, CAD entity ID, co
 
 ## Import, mesh and analysis scope
 
-- **DXF.** Modelspace LINE, ARC, CIRCLE and closed, zero-width LWPOLYLINE with bulges. Use the XY plane at Z = 0 and positive Z extrusion. Millimetre headers import directly; unitless drawings are interpreted as project millimetres and recorded as such; a drawing declaring another unit is rejected by name. Put the open moving profile on layer `PANEL` or `MOVING_PANEL`. Split section boundaries at every intended junction. The importer checks unsupported entities, intersections, unresolved blocks, nonplanarity, gaps and ambiguous contours. It retains source handles, layers and an input digest. The original upload is stored separately.
+- **DXF.** Modelspace LINE, ARC, CIRCLE and closed, zero-width LWPOLYLINE with bulges. Use the XY plane at Z = 0 and positive Z extrusion. Supported declared lengths are converted to mm once. Missing and explicitly unitless headers both use mm and retain distinct provenance. Put the open moving profile on layer `PANEL` or `MOVING_PANEL`. Split section boundaries at every intended junction. The importer checks unsupported entities, intersections, unresolved blocks, nonplanarity, gaps and ambiguous contours. It retains source handles, layers and an input digest. The original upload is stored separately.
 - **Regions.** Analytic circular arcs survive import and supply the Gmsh OpenCASCADE model. Fixed angular chord sampling assists planar region construction and display. Nested cells default to unfilled cavities. Explicit assignment can fill one. Shared CAD edges represent bonded interfaces. Complex drawings may require CAD cleanup outside the workbench.
 - **Limits.** Each drawing is limited to 8 MiB, 4,096 analytic edges and 512 regions. A conservative estimate limits the requested mesh. Local sizes refine selected edges. Quad recombination permits triangular fallback. Checks cover edge sharing, complete connected material regions, valid connectivity, positive orientation and quad corner Jacobians.
-- **Analysis.** The runnable template accepts a single deformable seal network, a fixed mounting selection and one open panel closing along negative Y. It supports plane-stress triangles and quads, R2D2 rigid elements, elastic, uniaxial-test hyperfoam or compressible neo-Hookean material cards, hard general contact with friction, nonlinear geometry and an implicit dynamic ramp. Section thickness and total or thickness-normalized force are explicit. Geometry-specific contact corrections and explicit vehicle-body attachment require new engineering validation.
-- **Placement.** The initial Y offset moves the panel before analysis. The reviewed deck reports minimum vertical clearance over the overlapping faceted profiles. Prescribed travel starts at that assembled position. The synthetic history uses the gap to construct its illustrative post-contact response. Actual contact and force require a solve.
+- **Analysis.** The runnable template accepts a single deformable seal network, a fixed mounting selection and an open rigid door profile with prescribed in-plane motion, plus an optional body panel in a preceding seating step. It supports plane-stress triangles and quads, R2D2 rigid elements, elastic, uniaxial-test hyperfoam or compressible neo-Hookean material cards, hard general contact with friction, nonlinear geometry and an implicit dynamic ramp. Section thickness and total or thickness-normalized force are explicit. The deck uses pair-specific friction. Physical correlation requires case-specific evidence.
+- **Placement.** New setups start at the drawing position. Legacy offsets are applied once. The assembly assessment measures clearance along the prescribed path. Prescribed travel starts at that assembled position. The synthetic history uses the gap to construct its illustrative post-contact response. Actual contact and force require a solve.
 - **3D.** Straight extrusions share the existing workflow and role/material selections. The model records length and longitudinal subdivision count. Only length affects the current geometric preview. Volume meshes, 3D solution, arbitrary STEP assemblies, curved sweeps, installation preload and full-perimeter closing are future work. The STEP adapter boundary is in `integrations/drawings.py`.
 
 ## Processes and state transitions
@@ -35,11 +35,150 @@ Each run has a submitted setup, input deck, mesh, mapping/placement metadata and
 
 ## Material cards
 
-The browser edits material cards directly. Density, Young's modulus and Poisson's ratio are editable for linear elastic cards; hyperfoam cards expose an editable uniaxial test-data table with row paste and a chart; compressible neo-Hookean cards expose C10 (MPa) and D1 (MPa⁻¹). Card validation runs in the browser before saving and blocks saving on non-finite, non-positive or out-of-range values; engineering advice such as non-monotonic axial strain is reported as a warning only. The server recomputes `version` on save from the actual data difference, so an unchanged card never bumps and historical revisions keep their values. `integrations/abaqus/deck.py` writes material cards only for materials assigned to meshed regions, as `*Elastic`, `*Hyperfoam, N=1, test data input` or `*Hyperelastic, neo Hooke` respectively.
+The top-level material library owns card edits. Each region assignment pins the selected version in the model. Density, Young's modulus and Poisson's ratio are editable for linear elastic cards; hyperfoam cards expose an editable uniaxial test-data table with row paste and a chart; compressible neo-Hookean cards expose C10 (MPa) and D1 (MPa⁻¹). Card validation runs in the browser before saving and blocks saving on non-finite, non-positive or out-of-range values; engineering advice such as non-monotonic axial strain is reported as a warning only. The server recomputes `version` on save from the actual data difference, so an unchanged card never bumps and historical revisions keep their values. `integrations/abaqus/deck.py` writes material cards only for materials assigned to meshed regions, as `*Elastic`, `*Hyperfoam, N=1, test data input` or `*Hyperelastic, neo Hooke` respectively.
+
+## Mesh-only boundary spans
+
+A dense imported polyline is one CAD edge per chord, so the nominal global size alone cannot remove its
+vertices. The mesher therefore builds a temporary boundary representation (`packages.engineering.simplify`)
+while the canonical setup, its CAD IDs, its arclength and its selections are untouched. Runs of adjacent
+straight chords are simplified with a topology-preserving Douglas-Peucker pass at a 0.005 mm deviation
+budget, including across a closed-loop seam. A corner is retained or absorbed by that deviation budget:
+a real corner survives, a sub-tolerance dogleg is absorbed and recorded (`meshing.absorbed_doglegs`).
+A run is eligible only when it is not a shared material interface, not named by a local size or CAD
+selection, and not an arc or native spline. Every candidate span is checked against the whole source
+section: a 0.02 mm near-wall guard that distinguishes a connected, smoothly continuing arc of the same
+ring (including a fold-back lip) from a real opposing wall by along-ring arc distance, accumulated turn,
+travel direction and the connecting path's own deviation; monotonic source projection; ring validity;
+per-ring area; and a symmetric source/FE deviation bound. A failing span is split locally and re-checked,
+and a run that cannot pass keeps its original chords. The simplified boundary gets a bounded graded size
+field, and a densely chorded mounting band is re-meshed at a measured spacing so the reviewed fixture
+support count is preserved. The audited Gmsh setting for a simplified boundary is frontal-Delaunay with
+blossom recombination (Algorithm 6, recombination 1); unsimplified models keep their historical
+settings. The produced mesh records the policy, guard classes, span count, covered edge intervals,
+grading and measured deviation, and the policy participates in `mesh_compat` only when at least one span
+exists (so models that are not simplified keep their historical digest). Each source edge still owns FE
+nodes for the fixture picker through the span interval map; the deck and fidelity checks use the same
+map.
+
+## Near-contact decisions on a separated path
+
+A prescribed stroke that stops short has no first contact. The deck and readiness measure the exact closest
+pair between the whole moving element (its swept convex hull over the prescribed translation) and the seal
+boundary, and use only the elements at the exact minimum as contact-side evidence. A 0.5 mm neighbourhood is
+kept for the static call only. When the measured gap is inside the mesher's 0.02 mm boundary budget, the same
+gap is re-measured on the canonical source geometry and both values are reported; the stroke and step order
+never change. The selected side is shared by readiness, the writer and the viewport marker. Genuinely
+opposing sides at the same minimum remain `panel.contact_side_ambiguous`. Contact, touching and initial
+penetration keep their existing decisions.
 
 ## Mesh review metrics
 
 The review step reports values measured from the produced mesh: node and element counts, counts by element type, per-region element counts, boundary edge segment counts, the shortest and longest element edge, and the worst longest/shortest edge ratio within a single element. Inverted and degenerate elements never appear because the mesher rejects them during generation. No synthetic quality score is displayed.
+
+## Assembly geometry, motion and contact validation
+
+The geometry validation is deliberately split into independent engineering questions. All of them
+consume the queued FE mesh; none of them is solver evidence.
+
+| Stage | Question | Implementation | Readiness policy |
+|---|---|---|---|
+| A — structural validity | Are the seal region, rigid chains, roles, connectivity and required surfaces valid? | `deck._mesh_parts`, `roles`, `mesh` | Blocker |
+| B — initial placement | Where is the *assembled* rigid profile relative to undeformed rubber: separated, touching, inside a cavity without material intersection, within tolerance, or penetrating? | `packages.engineering.assembly.classify_placement` | Penetration blocks; cavity/uncertain warn; touching informs |
+| C — prescribed motion | Stroke, angle, displacement vector, initial/final/minimum clearance over the complete path, predicted first geometric contact, approach/away/tangential/hold | `assembly.swept_clearance`, `deck._segment_first_contact` | Miss/away/tangential warn; contact informs; geometry never blocks by itself |
+| D — contact orientation | Does the emitted R2D2 SPOS side face the rubber? | `deck.orient_toward`, `assembly.element_static_approach` | Unresolvable side blocks |
+| E — readiness policy | Which findings block Prepare, warn, or inform? | `services/readiness.py` | Consumes stages A–D; it does not recompute geometry |
+| F — Abaqus | Actual deformation, contact onset, pressure and reaction force | generated deck → solver → extractor | Always solver evidence, never a geometric claim |
+
+### Material domain
+
+The exterior FE boundary (`deck.exterior`) is the authoritative rubber boundary. Its closed loops are
+assembled in `packages.engineering.assembly.material_domain`: nesting parity decides outer boundaries
+and cavities, so a cavity is *not* filled and a reversed CAD traversal cannot flip the material side.
+The domain is cached by the complete segment tuple, so two projects or revisions never share a domain
+built from different geometry. A material interface shared by two bonded regions is an interior side
+in the FE mesh and never enters the exterior set.
+
+Placement is line-versus-material-region geometry, not sampled points. Each linear intersection piece is
+probed strictly inside the polygon, which detects a full crossing whose endpoints are outside, a line
+ending inside, a fully contained line and a thin lip between sample positions. A boundary-coincident
+line is touching, not penetrating. A rigid profile entirely inside a cavity is reported as `cavity`,
+not as material penetration. Penetration is reported as intersecting length, affected element count,
+witness coordinates and the deepest measured interior distance; a vertical overclosure is never
+relabelled as a general penetration depth.
+
+### Arbitrary-direction motion
+
+Schema 4 stores a nonnegative stroke and an in-plane angle (`0° = +X`, `90° = +Y`, `-90° = -Y`,
+`180° = -X`). The displacement is always `stroke × (cos θ, sin θ)` from `motion.py`; the writer,
+readiness, viewport preview and result metadata consume the same function. No X overlap, no Y overlap,
+a panel beside the seal, or a movement that is intentional but does not approach the seal are reported
+states, not vertical-position errors. The minimum clearance is the exact distance between the swept
+region (parallelograms, or a line region for a parallel translation) and the material boundary, so a
+closest approach in the middle of the path is found. The first geometric contact remains the exact
+per-segment sweep solve; closest-approach sampling is not used for orientation or contact onset.
+
+A hold is an effective stroke of zero, not a zero Y component. A horizontal 10 mm movement is moving.
+
+### Stationary panels and zero clearance
+
+At exact contact the nearest-point vector has zero length. The contact side is then decided from the
+side of the element's own line that contains rubber material, using bounded local probes; a corner or
+endpoint-only contact uses local boundary normals that are perpendicular to the panel. Material on
+opposing sides of an element stays a genuine ambiguity and blocks deck generation. A stationary body
+that touches the seal is valid: it has zero displacement, a resolved SPOS side, and no claimed contact
+pressure before solving.
+
+### Contact orientation
+
+Only a whole connected R2D2 chain is reversed; element and node identities are preserved, no element is
+duplicated and no contact pair is removed. The orientation is decided at each element's exact first
+contact on the assembled profile (offset applied) and re-verified on the reversed connectivity. Curved
+panels may have different local normals; that is compatible as long as the chain faces the rubber
+consistently. Genuinely opposing evidence is a typed blocker (`panel.contact_side_ambiguous`) shared by
+readiness and the writer. `scripts/acceptance_dwg.rigid_spos_checks` independently parses the emitted
+part nodes, R2D2 connectivity and instance translation and recomputes the SPOS normals.
+
+### Sequential body-then-door prediction
+
+Step 1 moves the body and holds the door; Step 2 holds the attained body displacement and moves the
+door. That sequence is unchanged. Initial time-zero geometry is known and is checked for both panels.
+The seal shape at the start of Step 2 is unknown until solved, so the door's prediction is explicitly
+labelled `undeformed_reference_conditional`: a miss against the undeformed seal is a provisional
+warning, never a claim that the door cannot contact the deformed seal. Rubber deformation is never
+estimated by translating the seal by the body stroke.
+
+### Numerical tolerance policy
+
+All tolerances are absolute model millimetres and do not scale with global coordinates, so translation
+cannot change a classification.
+
+| Constant | Value | Meaning |
+|---|---|---|
+| `COINCIDENCE_TOLERANCE_MM` | 1e-7 | floating-point/CAD/FE coincidence; the historical clearance tolerance |
+| `CONTACT_UNCERTAINTY_MM` | 1e-5 | near-tolerance band reported as uncertain |
+| `MESH_BOUNDARY_TOLERANCE_MM` | 0.02 | mesher's analytic-boundary bound; approximation information, never a penetration mask |
+| `PROBE_*` | 1e-7 … 1e-3 | bounded local material-probe step, independent of model size |
+
+A mesh refinement or a larger global tolerance cannot make a measured penetration disappear.
+
+### Readiness taxonomy
+
+Blockers: confirmed initial material penetration, unresolvable seal-facing side, invalid/unsupported
+geometry, unreadable mesh, invalid roles or motion input, and the existing artifact/ownership limits.
+Warnings: path does not reach the undeformed seal, movement away, tangential movement, cavity placement,
+within-tolerance placement, conditional door prediction. Information: stationary panel, initial
+touching, predicted first contact, retained legacy placement offset. Door and body findings are
+independent: one role's failure does not hide the other's measurement. Placement-only changes
+recalculate readiness and invalidate a prepared deck without regenerating the mesh.
+
+### Legacy compatibility
+
+Schema 1–3 revisions keep their signed-Y motion, vertical clearance, single legacy contact coefficient
+and reporting-width basis. The deck writer and readiness resolve legacy motion with the historical
+policy; a converted project preserves its assembled geometry, displacement, materials, contact and
+fixture data and becomes a new revision through the normal mechanism. Nonzero retained offsets are
+applied once per panel, never shared between door and body, and reported as retained legacy placement.
 
 ## Local storage and distribution
 
@@ -59,17 +198,7 @@ The Gmsh distribution is GPL-licensed and the authors offer commercial licensing
 
 ## Verification record
 
-The first milestone check passed 39 Python tests (1 skipped: the optional installed-Abaqus ODB round trip) and twelve Playwright tests in real Edge with WebGL. TypeScript checking, the translation-completeness gate (330 keys in both languages), the regenerated OpenAPI contract and the Vite production build passed after a clean npm installation.
-
-This milestone passes 43 Python tests (same skip) and fifteen Playwright tests, with 349 translation keys in both languages, plus a regenerated contract and production build. It adds: the Windows bootstrap launcher (prepare, readiness, instance reuse, foreign-port refusal, simultaneous-launch lock), project grouping with an idempotent migration of a populated legacy database, an in-progress selection surviving a language switch, the projected door response with display-only sign reversal and an exported displayed curve, and a historical run reopening after a later model edit.
-
-The mesh-first fixture increment passed 54 Python tests (same skip) and nineteen Playwright tests, with 391 translation keys. It adds: separate `MESH` and `DECK` worker operations, mesh identity and compatibility digests, validated instance-qualified fixture labels bound to the mesh, rectangular node selection with replace/add/subtract/clear, high-DPI selection, mesh reuse after a motion edit, remesh invalidation with fixture re-review, rejection of stale decks and forged or cross-model labels, and legacy edge-fixture resolution.
-
-The 2026-11-22 repair pass passes 105 Python tests (same skip) and 33 Playwright tests, with 463 translation keys, typecheck and production build. It adds explicit empty models, model-bound drawing identity, deterministic navigation, Review without remeshing, archived-mesh replay, topology-safe renderer reuse, run-wide camera/colour metadata, atomic frame playback, Abaqus-only submission and per-port launcher locks. Details and the gate table are in [implementation-report.md](implementation-report.md#a4-repair-delivery--drawing-ownership-review-authority-playback-abaqus-only-execution).
-
-One authorized Abaqus/Standard 2024 door-only closing case was executed through the normal workflow and reached contact, then a second case through the mesh → fixture → deck path. Measured values, hashes and tolerances are recorded in [engineering-validation.md](engineering-validation.md).
-
-Visual inspection was performed on captured Japanese and English renders at 1280, 1440 and 1920 px widths, and on the bundled header wordmark in both languages. Automated pixel-diff visual regression is **not** configured.
+Use the [implementation report](implementation-report.md) for release-specific regression results and the [engineering validation record](engineering-validation.md) for licensed cases, measurement locations and limits.
 
 ## Tested environment
 
@@ -84,6 +213,6 @@ Visual inspection was performed on captured Japanese and English renders at 1280
 | VTK.js / Plotly.js basic | 34.15.4 / 3.1.0 |
 | Playwright / Edge | 1.55.0 / 157.0.4341.60 |
 
-At the default 1 mm size, the built-in example produced 165 CPS4R elements and 24 R2D2 segments in the tested environment. The separate DXF fixture includes a circular cavity and multiple material regions. No confidential decks were present in the checkout or accessible at their supplied network paths on this PC. An ODB created for testing verified extraction, including overlapping labels across two instances, mismatched history sampling, raw integration-point stress and unchanged ODB checksum. That early environment check used no reference force curve or licensed solve; the later authorized synthetic Abaqus 2024 acceptance runs are recorded separately in the [engineering validation record](engineering-validation.md).
+In an earlier 1 mm mesh-size test, the built-in example produced 165 CPS4R elements and 24 R2D2 segments in the tested environment. The separate DXF fixture includes a circular cavity and multiple material regions. No confidential decks were present in the checkout or accessible at their supplied network paths on this PC. An ODB created for testing verified extraction, including overlapping labels across two instances, mismatched history sampling, raw integration-point stress and unchanged ODB checksum. That early environment check used no reference force curve or licensed solve; the later authorized synthetic Abaqus 2024 acceptance runs are recorded separately in the [engineering validation record](engineering-validation.md).
 
 The underlying geometry APIs and the checked input/output procedure are documented by their maintainers. [Gmsh manual](https://gmsh.info/doc/texinfo/gmsh.html) · [ezdxf lightweight polylines](https://ezdxf.readthedocs.io/en/stable/dxfentities/lwpolyline.html) · [Abaqus 2024 analysis execution](https://docs.software.vt.edu/abaqusv2024/English/SIMACAEEXCRefMap/simaexc-c-analysisproc.htm)

@@ -16,6 +16,7 @@ from services.api.main import app
 from services.worker.__main__ import once
 from fake_abaqus import install as install_fake_abaqus
 from support import (
+    bind_model,
     create_model,
     prepare_deck,
     prepare_mesh,
@@ -243,6 +244,7 @@ def test_auto_package_records_the_committed_generation(monkeypatch, tmp_path):
     output.mkdir()
     with api_for(monkeypatch, tmp_path / "data", launcher) as api:
         revision, deck = one_panel(api)
+        binding = bind_model(api, revision, name="auto-package", folder=output)
         run = api.post(
             "/api/runs",
             json={
@@ -252,7 +254,8 @@ def test_auto_package_records_the_committed_generation(monkeypatch, tmp_path):
                 "name": "Auto package",
                 "mode": "ABAQUS",
                 "cpus": 1,
-                "output_dir": str(output),
+                "model_path": binding["path"],
+                "model_sha": binding["sha256"],
             },
         ).json()
         jid = run["id"]

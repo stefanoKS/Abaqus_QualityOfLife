@@ -1,3 +1,4 @@
+import { registerTestMaterials } from './libraryFixture'
 /**
  * Gate A: the integrated left-panel workflow from an empty model and a real
  * DXF import through roles, a projected cut, materials, mesh, fixed nodes,
@@ -9,6 +10,7 @@
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
+import { completeSaveDialog } from './submit'
 import { saveRevision } from './save'
 import type { Job, Revision } from '../src/api'
 import type { Display } from '../src/viewportModel'
@@ -43,6 +45,8 @@ async function drawGuide(page: Page, a: [number, number], b: [number, number]) {
   await page.mouse.move(second.x, second.y, { steps: 4 })
   await page.mouse.click(second.x, second.y)
 }
+
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
 
 test('empty model → DXF import → roles → cut → material → mesh → fixture → deck → run → results', async ({
   page,
@@ -89,7 +93,7 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
     await workflow.getByRole('button', { name: 'Components' }).click()
     await page.locator('.region-list button', { hasText: region }).first().click()
     await page.getByTestId('assign-material').click()
-    await page.getByLabel('Material card').selectOption({ label: material })
+    await page.getByLabel('Assign from the material library').selectOption({ label: 'QA ' + material })
     assignedMaterial[region] = material
   }
   const beforeMaterials = await revisionNumber(page)
@@ -144,7 +148,7 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
   await page.getByTestId('assign-material').click()
   const childMaterial =
     assignedMaterial[targetName] === 'Cellular EPDM' ? 'Dense EPDM' : 'Cellular EPDM'
-  await page.getByLabel('Material card').selectOption({ label: childMaterial })
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA ' + childMaterial })
   await saveRevision(page)
   expect(await revisionNumber(page)).toBeGreaterThan(beforeCut)
 
@@ -171,7 +175,7 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
   await page.mouse.down()
   await page.mouse.move(b.x, b.y, { steps: 6 })
   await page.mouse.up()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await expect(page.getByTestId('fixture-count')).not.toHaveText('0')
   await expect(workflow.locator('[data-stage="mounting"]')).toHaveAttribute('data-state', 'complete')
 
@@ -200,10 +204,12 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
 
   // --- Submit by keyboard, then open Results.
   await page.getByLabel('Run name').fill('Gate A run')
-  const submit = page.getByRole('button', { name: 'Submit Abaqus analysis' })
+  const submit = page.getByTestId('submit')
   await expect(submit).toBeEnabled()
   await submit.focus()
   await page.keyboard.press('Enter')
+  // The keyboard submit opens Save model and run… for the unsaved model.
+  await completeSaveDialog(page)
   await page.waitForURL('**/#diagnostics/*')
   const runId = page.url().split('/').pop()!
   await expect
@@ -212,7 +218,7 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
     })
     .toBe('Completed')
   await page.reload()
-  await page.getByRole('button', { name: 'Results', exact: true }).click({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Open result file' }).click({ timeout: 30000 })
   await expect(page.getByRole('heading', { name: 'Force–displacement' })).toBeVisible()
   await expect(page.locator('.run-banner')).toContainText('ABAQUS')
   await expect(page.locator('.js-plotly-plot')).toBeVisible()

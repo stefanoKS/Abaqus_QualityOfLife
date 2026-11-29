@@ -759,6 +759,10 @@ td small {
   outline: 3px solid var(--color-focus);
   outline-offset: -3px;
 }
+.dashboard .table-scroll {
+  /* A horizontal table scroller must still pass a vertical wheel to the page. */
+  overscroll-behavior-y: auto;
+}
 td strong,
 .group-heading strong,
 .project-card strong {
@@ -803,15 +807,18 @@ td .mode-label,
    submitted, elapsed, actions) instead of a wide table that needed horizontal
    scrolling. No font is shrunk; the row simply stacks its labelled fields. */
 @media (max-width: 760px) {
-  .run-card .table-scroll {
+  .run-card .table-scroll,
+  .document-card .table-scroll {
     overflow: visible;
   }
   .run-card table,
-  .run-card tbody {
+  .run-card tbody,
+  .document-card tbody {
     display: block;
     width: 100%;
   }
-  .run-card thead {
+  .run-card thead,
+  .document-card thead {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -821,31 +828,36 @@ td .mode-label,
     clip: rect(0, 0, 0, 0);
     white-space: nowrap;
   }
-  .run-card tr {
+  .run-card tr,
+  .document-card tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
     gap: 4px;
     padding: 12px 14px;
     border-bottom: 1px solid var(--color-border-subtle);
   }
-  .run-card td {
+  .run-card td,
+  .document-card td {
     display: block;
     padding: 0;
     border: 0;
     min-width: 0;
   }
-  .run-card td[data-label]::before {
+  .run-card td[data-label]::before,
+  .document-card td[data-label]::before {
     content: attr(data-label) ' ';
     font-size: 0.8rem;
     color: var(--color-text-muted);
   }
-  .run-card td[data-label] {
+  .run-card td[data-label],
+  .document-card td[data-label] {
     display: flex;
     align-items: baseline;
     gap: 6px;
     flex-wrap: wrap;
   }
-  .run-card .run-actions {
+  .run-card .run-actions,
+  .document-card .run-actions {
     flex-wrap: wrap;
   }
 }
@@ -2064,6 +2076,14 @@ input,
   font-size: var(--text-meta);
 }
 /* Role-derived step summary and motion-vector read-outs. */
+.motion-previews {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+}
+.motion-previews button {
+  flex: 1 1 8rem;
+}
 .step-plan {
   padding: 10px 12px;
   border: 1px solid var(--color-border-subtle);
@@ -2962,28 +2982,32 @@ button.destructive.solid:hover:not(:disabled) {
   flex-basis: 100%;
 }
 .result-multiplier {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 14px;
-  align-items: center;
+  width: fit-content;
+  max-width: 100%;
   margin: 0 0 12px;
-  padding: 8px 10px;
+  padding: 4px 8px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius);
   background: var(--color-primary-soft);
 }
-.result-multiplier legend {
-  padding: 0 4px;
-  font-weight: 600;
+.result-multiplier-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
 }
-.result-multiplier label,
+.result-multiplier-controls label,
 .arrow-controls label {
   display: flex;
   gap: 6px;
   align-items: center;
 }
 .result-multiplier input {
-  width: 88px;
+  width: 4.5rem;
+}
+.result-multiplier button {
+  font-size: var(--text-meta);
+  padding: 0.4rem 0.65rem;
 }
 .arrow-controls {
   display: flex;
@@ -3021,3 +3045,38 @@ button.destructive.solid:hover:not(:disabled) {
   align-items: center;
   margin-top: 8px;
 }
+
+/* File documents and runs share the same paged, keyboard-reachable table. */
+.document-card { margin-top: 18px; }
+.document-search {
+  max-width: 220px;
+  min-width: 120px;
+}
+.document-folder {
+  max-width: 260px;
+  overflow-wrap: anywhere;
+  font-family: var(--font-mono, ui-monospace, monospace);
+  font-size: 0.8125rem;
+}
+.document-missing { opacity: 0.72; }
+.focused-row { outline: 2px solid var(--color-focus); outline-offset: -2px; }
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 12px;
+}
+.pager-count { color: var(--color-text-muted); font-size: 0.875rem; }
+.pager button { display: inline-flex; align-items: center; gap: 4px; }
+.progress-compact {
+  display: grid;
+  grid-template-columns: minmax(64px, 96px) auto;
+  align-items: center;
+  gap: 6px 8px;
+  min-width: 120px;
+}
+.progress-compact .progress-track { grid-column: 1 / -1; height: 8px; }
+.progress-compact strong { font-variant-numeric: tabular-nums; }
+.progress-compact small { color: var(--color-text-muted); grid-column: 1 / -1; }
+.progress-stage { color: var(--color-text-muted); font-size: 0.875rem; }

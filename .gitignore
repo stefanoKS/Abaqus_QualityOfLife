@@ -13,7 +13,14 @@ __pycache__/
 *.log
 .ruff_cache/
 .local/
+/docs/manual/internal/~$*
+/pytest-results.xml
+/examples/*.bak
+/examples/*.dwl
+/examples/*.dwl2
 fixtures/private/
+*.aqmodel
+*.aqresult
 *.odb
 *.inp
 *.dwg

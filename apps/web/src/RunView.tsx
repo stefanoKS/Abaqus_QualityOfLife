@@ -31,6 +31,7 @@ import {
 } from './features/run/fields'
 export type { FieldId } from './features/run/fields'
 import { Plot } from './Plot'
+import { progressOf } from './features/run/progress'
 import { ProgressSummary } from './features/run/ProgressSummary'
 import {
   DEFAULT_STATION_INTERVAL_MM,
@@ -321,8 +322,8 @@ function formatRange(value: number) {
   return Number.isFinite(value) ? String(Number(value.toPrecision(4))) : '—'
 }
 
-function download(name: string, text: string) {
-  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }))
+function download(name: string, text: string | Blob) {
+  const url = URL.createObjectURL(text instanceof Blob ? text : new Blob([text], { type: 'text/csv;charset=utf-8' }))
   const link = document.createElement('a')
   link.href = url
   link.download = name
@@ -542,7 +543,6 @@ export function RunView({
   // Only the newest request may commit. The last complete frame stays on screen
   // while the next one loads, so playback never blanks the viewport.
   const frameRequest = useRef(0)
-  const generation = useRef(0)
   const deadline = useRef(0)
   const inflight = useRef(new Map<string, Promise<Frame>>())
   const CACHE_LIMIT = 96
@@ -633,11 +633,11 @@ export function RunView({
       })
     }
   }, [play, index, displayedFrame, loadFrame, indexGeneration, resultGeneration])
-  // A new run or a deliberate seek restarts the cadence cleanly.
+  // Reset for a different result or a fresh playback session. Advancing a
+  // cached frame keeps its deadline so rendering time does not accrue as drift.
   useEffect(() => {
-    generation.current += 1
     deadline.current = 0
-  }, [id, n])
+  }, [id, play, resultGeneration])
   // Monotonic per-frame deadlines. The timer arms only once the requested frame
   // is on screen, so a slow frame holds the last image and then resumes without
   // a catch-up burst or duplicate advance.
@@ -652,14 +652,22 @@ export function RunView({
     }
     const now = performance.now()
     if (!deadline.current) deadline.current = now + CADENCE_MS
-    const target = Math.max(now, deadline.current)
+    const target = deadline.current > now ? deadline.current : now + CADENCE_MS
     const wait = Math.max(0, target - now)
     const timer = setTimeout(() => {
-      deadline.current = target + CADENCE_MS
-      setN(n >= last ? 0 : n + 1)
+      const next = n >= last ? 0 : n + 1
+      const cached = frameCache.current.get(resultGeneration + ':' + index.frames[next].file)
+      // Commit a prefetched image and its cursor in a single React update.
+      // A cache miss instead starts the next interval when the image arrives.
+      deadline.current = cached ? target + CADENCE_MS : 0
+      if (cached) {
+        setFrame(cached)
+        setDisplayedFrame(next)
+      }
+      setN(next)
     }, wait)
     return () => clearTimeout(timer)
-  }, [play, n, index, displayedFrame, loop])
+  }, [play, n, index, displayedFrame, loop, resultGeneration])
   const hasLog = job?.manifest.includes(logFile)
   useEffect(() => {
     if (resultView || !hasLog) {
@@ -1505,6 +1513,21 @@ export function RunView({
     },
     [index, historyRows],
   )
+  async function exportProfile() {
+    if (!job || !deformed || displayedFrame === null || indexGeneration !== resultGeneration) return
+    const frameId = displayedFrame
+    const scale = deformationScale
+    const url = '/api/jobs/' + id + '/profile.dwg?generation=' + resultGeneration +
+      '&frame=' + frameId + '&scale=' + scale
+    try {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error((await response.json()).detail)
+      download(safeName(job.name) + '-' + id.slice(0, 8) + '-g' + resultGeneration +
+        '-f' + frameId + '-x' + scale + '.dwg', await response.blob())
+    } catch (error) {
+      notify(err(error))
+    }
+  }
   function exportLoad() {
     if (!index || loadExportIssue || !loadExportPoints.length) return
     const role = stepRole === 'body' ? 'body' : 'door'
@@ -1560,6 +1583,7 @@ export function RunView({
   // A history-only or entirely empty generation has no playable frame. Playback,
   // scrub, probe and field-only controls are not offered at all; the CLD curve
   // and its exports remain available from the measured history.
+  const runProgress = progressOf(job, setup)
   const hasFrames = (index?.frames.length ?? 0) > 0
   const disabled = index?.unavailable ?? []
   const displacementAvailable = !!frame && !!index && !disabled.includes('U')
@@ -1685,13 +1709,16 @@ export function RunView({
       <div className="run-banner">
         <Badge value={job.status} />
         <span>{job.mode === 'DEMO' ? t('demo.notice') : job.mode}</span>
-        {resultView && index && !resultPartial && (
+        {resultView && index && runProgress.complete && !resultPartial && (
           // A usable completed result is stated here instead of in a full-width
           // progress card, so the geometry and response panes get the height.
           <span className="banner-complete" data-testid="run-complete">
             <CheckCircle2 aria-hidden="true" />
             {t('progress.compactTitle')}
           </span>
+        )}
+        {resultView && runProgress.percent !== null && (
+          <strong data-testid="results-percent">{runProgress.percent}%</strong>
         )}
         <span className="spacer" />
         {resultView && index && (
@@ -2011,6 +2038,10 @@ export function RunView({
                   />
                   {t('run.deformed')}
                 </label>
+                <button type="button" onClick={() => void exportProfile()} data-testid="export-profile"
+                  disabled={!deformed || !displacementAvailable || !Object.values(frame?.displacements ?? {}).some((rows) => rows.length) || displayedFrame === null || indexGeneration !== resultGeneration}>
+                  {t('run.exportProfile')}
+                </button>
                 <label>
                   {t('run.deformationScale')}
                   <input
@@ -2165,30 +2196,37 @@ export function RunView({
               {t('run.doorResponse')}
             </div>
             <div className="property-body">
-              <fieldset className="result-multiplier" data-testid="result-multiplier">
-                <legend>{t('run.resultMultiplier')}</legend>
-                <label>
-                  {t('run.multiplierLabel')}
-                  <input
-                    type="number"
-                    min={0}
-                    step="any"
-                    inputMode="decimal"
-                    aria-label={t('run.resultMultiplier')}
-                    data-testid="result-multiplier-input"
-                    value={multiplierDraft}
-                    onChange={(event) => applyMultiplier(event.target.value)}
-                    onBlur={() => {
-                      if (multiplierDraft.trim() === '') setMultiplierError(true)
-                    }}
-                  />
-                  <small>×</small>
-                </label>
-                <button type="button" onClick={resetMultiplier} data-testid="multiplier-reset">
-                  {t('run.multiplierReset')}
-                </button>
+              <div className="result-multiplier" data-testid="result-multiplier">
+                <div className="result-multiplier-controls">
+                  <label>
+                    {t('run.resultMultiplier')}
+                    <span aria-hidden="true">×</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step="any"
+                      inputMode="decimal"
+                      aria-invalid={multiplierError || undefined}
+                      aria-describedby={multiplierError ? 'result-multiplier-error' : undefined}
+                      data-testid="result-multiplier-input"
+                      value={multiplierDraft}
+                      onChange={(event) => applyMultiplier(event.target.value)}
+                      onBlur={() => {
+                        if (multiplierDraft.trim() === '') setMultiplierError(true)
+                      }}
+                    />
+                  </label>
+                  <button type="button" onClick={resetMultiplier} data-testid="multiplier-reset">
+                    {t('run.multiplierReset')}
+                  </button>
+                </div>
                 {multiplierError && (
-                  <small className="error-text" role="alert" data-testid="multiplier-error">
+                  <small
+                    id="result-multiplier-error"
+                    className="error-text"
+                    role="alert"
+                    data-testid="multiplier-error"
+                  >
                     {t('run.multiplierInvalid')}
                   </small>
                 )}
@@ -2197,7 +2235,7 @@ export function RunView({
                     {t('run.multiplierActive', { factor: formatNumber(multiplier) })}
                   </small>
                 )}
-              </fieldset>
+              </div>
               <h2>{t('run.forceDisplacement')}</h2>
               <p>{index.closing ? t('run.plotHelp') : t('run.plotHelpLegacy')}</p>
               {stepOptions.length > 1 && (
@@ -2651,7 +2689,7 @@ export function RunView({
         </>
       ) : (
         <>
-          <ProgressSummary job={job} setup={setup} now={now} />
+          <ProgressSummary job={job} setup={setup} now={now} notify={notify} />
           <div className="result-grid">
           <section className="card">
             <div className="panel-title">

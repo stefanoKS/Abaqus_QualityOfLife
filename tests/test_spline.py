@@ -1,6 +1,7 @@
 """Spline fidelity: the drawing's curve survives import, display and meshing."""
 
 import math
+from pathlib import Path
 
 import ezdxf
 import pytest
@@ -240,6 +241,8 @@ def test_spline_drawing_reaches_a_deck_through_the_api(monkeypatch, tmp_path):
 
         for component in setup["components"]:
             component["role"] = "moving_panel" if component["id"] == "panel" else "seal"
+        from packages.engineering.geometry import example_materials
+        setup["materials"] = [m.model_dump(mode="json") for m in example_materials()]
         for face in setup["faces"]:
             face["material"] = setup["materials"][0]["id"] if not face["cavity"] else None
         setup["selections"][0]["entities"] = [setup["edges"][0]["id"]]
@@ -261,3 +264,121 @@ def test_spline_drawing_reaches_a_deck_through_the_api(monkeypatch, tmp_path):
         text = (store.job_dir(deck_job["id"]) / "analysis.inp").read_text()
         assert "*Nset, nset=WSFIX" in text
         assert labels and len(labels) == len(set(labels))
+
+# ---------------------------------------------------------------------------
+# Native spline drawings: import, mesh, fidelity and Prepare
+# ---------------------------------------------------------------------------
+
+ROOT = Path(__file__).resolve().parents[1]
+SPLINE_FIXTURES = [
+    ("spline_test.dwg", "b874fa5168"),
+    ("spline_test.bak", "5a4b114f42"),
+]
+
+
+@pytest.mark.parametrize("source,prefix", SPLINE_FIXTURES)
+def test_native_spline_drawing_meshes_and_prepares(monkeypatch, tmp_path, source, prefix):
+    """The native spline drawings keep their curves and reach a two-step deck."""
+    import json
+    from hashlib import sha256
+
+    from fastapi.testclient import TestClient
+
+    from packages.engineering.fixture import deformable_nodes
+    from packages.engineering.identity import mesh_compat
+    from services import store
+    from services.api.main import app
+    from services.worker.__main__ import once
+
+    path = ROOT / "examples" / source
+    if not path.is_file() or not sha256(path.read_bytes()).hexdigest().startswith(prefix):
+        pytest.skip("the local native spline drawing is absent or has different bytes")
+    upload_name = "spline-verification.dwg"  # .bak bytes are uploaded as a DWG copy
+    monkeypatch.setenv("SEAL_DATA", str(tmp_path / "data"))
+    with TestClient(app, base_url="http://127.0.0.1") as api:
+        project = api.post("/api/projects", json={"name": "Native spline"}).json()
+        upload = api.post(
+            "/api/projects/" + project["project"] + "/drawing",
+            data={"base": project["id"], "units": "N-mm-s-tonne"},
+            files={"file": (upload_name, path.read_bytes())},
+        )
+        assert upload.is_success, upload.text
+        assert once("native-spline")
+        revision = api.get("/api/jobs/" + upload.json()["id"] + "/imported").json()
+        setup = revision["setup"]
+        splines = [edge for edge in setup["edges"] if edge["kind"] == "spline"]
+        assert len(splines) == 2
+        assert len(setup["faces"]) == 1 and not setup["faces"][0]["cavity"]
+        seal_component = setup["faces"][0]["component"]
+        for component in setup["components"]:
+            component["role"] = (
+                "seal" if component["id"] == seal_component else "moving_panel"
+            )
+        from packages.engineering.geometry import example_materials
+        setup["materials"] = [m.model_dump(mode="json") for m in example_materials()]
+        for face in setup["faces"]:
+            face["material"] = setup["materials"][0]["id"]
+        setup["mesh"]["size"] = 0.5
+        setup["motion"]["stroke"] = 10.0
+        setup["motion"]["angle"] = -90.0
+        setup["selections"][0]["entities"] = [splines[0]["id"]]
+        saved = api.put(
+            "/api/projects/" + revision["project"],
+            json={"setup": setup, "base": revision["id"]},
+        ).raise_for_status().json()
+        mesh_job = api.post("/api/meshes", json={"revision": saved["id"], "token": store.new_id()})
+        assert mesh_job.is_success, mesh_job.text
+        assert once("native-spline")
+        mesh = store.job(mesh_job.json()["id"])
+        assert mesh["status"] == "Completed", mesh["diagnostic"]
+        assert mesh["mesh_compat"] == mesh_compat(Project.model_validate(saved["setup"]))
+        model = json.loads((store.job_dir(mesh["id"]) / "mesh.json").read_text())
+        assert model["counts"]["CPS4R"] > 1000
+        assert model["boundary"]["worst"] <= 0.02
+
+        # The FE boundary is compared with the exact canonical curve, not the
+        # mesher's own tessellation.
+        project_model = Project.model_validate(saved["setup"])
+        coords = {node["id"]: node["xyz"] for node in model["nodes"]}
+        checked = 0
+        for edge in project_model.edges:
+            if edge.kind != "spline":
+                continue
+            boundary = [coords[node] for node in model["edge_nodes"][edge.id]]
+            if edge.start == edge.end and boundary:
+                boundary = boundary + [boundary[0]]
+            analytic = curve(edge.spline)
+            samples = [tuple(analytic.point(analytic.max_t * index / 1999))[:2] for index in range(2000)]
+            line = LineString([(point[0], point[1]) for point in boundary])
+            worst = max(Point(point).distance(line) for point in samples)
+            assert worst <= edge.spline.tolerance + 1e-6, (edge.id, worst)
+            checked += 1
+        assert checked == 2
+
+        deformable = deformable_nodes(model)
+        seal_edge = next(
+            token.lstrip("-")
+            for face in project_model.faces
+            if not face.cavity
+            for loop in face.loops
+            for token in loop
+        )
+        labels = [
+            f"WS-1:{node}"
+            for node in sorted(model["edge_nodes"][seal_edge])
+            if node in deformable
+        ]
+        fixture = api.put("/api/meshes/" + mesh["id"] + "/fixture", json={"labels": labels})
+        assert fixture.is_success, fixture.text
+        document = api.get("/api/revisions/" + saved["id"] + "/readiness").json()
+        assert document["can_prepare"] is True, document["setup_issues"]
+        deck = api.post(
+            "/api/decks",
+            json={"revision": saved["id"], "token": store.new_id(), "mesh": mesh["id"]},
+        )
+        assert deck.is_success, deck.text
+        assert once("native-spline")
+        job = store.job(deck.json()["id"])
+        assert job["status"] == "Completed", job["diagnostic"]
+        text = (store.job_dir(job["id"]) / "analysis.inp").read_text()
+        assert "*Step, name=Closing" in text

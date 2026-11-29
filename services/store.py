@@ -117,6 +117,16 @@ def initialize():
         CREATE TABLE IF NOT EXISTS fixtures(
           job TEXT PRIMARY KEY REFERENCES jobs(id), mesh_digest TEXT NOT NULL,
           labels_hash TEXT NOT NULL, labels TEXT NOT NULL, updated REAL NOT NULL);
+        CREATE TABLE IF NOT EXISTS documents(
+          id TEXT PRIMARY KEY, kind TEXT NOT NULL, path TEXT NOT NULL,
+          canonical TEXT NOT NULL UNIQUE, name TEXT NOT NULL, folder TEXT NOT NULL,
+          sha256 TEXT NOT NULL DEFAULT '', size INTEGER, revision TEXT, project TEXT,
+          input_fingerprint TEXT, job TEXT, generation INTEGER,
+          created REAL NOT NULL, last_used REAL NOT NULL,
+          archived INTEGER NOT NULL DEFAULT 0, source TEXT NOT NULL DEFAULT 'file');
+        CREATE INDEX IF NOT EXISTS documents_kind ON documents(kind, last_used);
+        CREATE INDEX IF NOT EXISTS documents_project ON documents(project);
+        CREATE INDEX IF NOT EXISTS documents_job ON documents(job);
         """)
     # Grouping is a logical layer above the model histories: revision rows, run
     # rows and artifact directories keep their identities and locations. The
@@ -157,6 +167,17 @@ def initialize():
         for name in ("output_dir", "result_file", "publication"):
             if name not in jobs_columns:
                 db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
+        # The submitted step plan and the last accepted status-file snapshot are
+        # captured once and folded monotonically. Historical rows keep NULL and
+        # fall back to the revision's motion durations at read time.
+        for name in ("progress_plan", "progress_state"):
+            if name not in jobs_columns:
+                db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
+        # A submitted file-backed run pins the exact model document, path and file
+        # digest that authorised it. Historical rows have none.
+        for name in ("document", "model_path", "model_sha", "publication_error"):
+            if name not in jobs_columns:
+                db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
         # Solver outcome, extraction outcome and result availability are three
         # independent facts. These columns are additive: an older database opens
         # unchanged, and the backfill below only marks positively completed
@@ -187,6 +208,15 @@ def initialize():
         db.execute(
             "UPDATE jobs SET result_state='complete' WHERE result_state='none' "
             "AND solver='Succeeded' AND extraction='Succeeded'"
+        )
+        # Early portable files captured the original worker while it was still
+        # packaging. An imported, complete generation has no live extractor.
+        # Preserve the original timestamped snapshot in result_summary and
+        # provenance.json. Only the local imported job's operational state changes.
+        db.execute(
+            "UPDATE jobs SET extraction='Succeeded' WHERE scenario='imported' "
+            "AND publication='Imported' AND result_state='complete' "
+            "AND solver='Succeeded' AND extraction IN ('Running','Queued')"
         )
         # Compressible neo-Hookean library cards add two parameters; older
         # versions keep NULL and are read unchanged.
@@ -802,6 +832,11 @@ def status(r):
     if r["cancelled"] and r["owner"]:
         return "Cancel requested"
     if solver == "Succeeded":
+        # A file-backed run is not Completed while its sibling .aqresult is still
+        # being written: the result must be openable from the dashboard.
+        if r["extraction"] == "Succeeded" and r["publication"] in (None, "Saving"):
+            if r["output_dir"]:
+                return "Processing results"
         return {
             "Queued": "Processing results",
             "Running": "Processing results",
@@ -872,13 +907,29 @@ def public(row):
     }
     result["result_state"] = result["result"]["state"]
     result["extraction_error"] = result.get("extraction_error") or ""
+    result["publication_error"] = result.get("publication_error") or ""
     result["salvage"] = int(result.get("salvage") or 0)
+    # One computed summary feeds the dashboard row and Diagnostics. The raw
+    # plan/snapshot columns stay internal; the fallback plan keeps historical
+    # rows readable without a migration.
+    from services import progress as progress_rules
+
+    plan = progress_rules.parse_plan(result.pop("progress_plan", None))
+    state = progress_rules.parse_state(result.pop("progress_state", None))
+    if not plan and result.get("revision_setup"):
+        try:
+            plan = progress_rules.plan_from_setup(json.loads(result["revision_setup"]))
+        except (TypeError, ValueError):
+            plan = []
+    result.pop("revision_setup", None)
+    result["progress"] = progress_rules.summary(result, plan, state)
     result.pop("token", None)
     return result
 
 
 JOB_SELECT = """SELECT j.*,r.project,r.number,
  json_extract(r.setup,'$.dimension') AS dimension,json_extract(r.setup,'$.name') AS project_name,
+ r.setup AS revision_setup,
  p.group_id AS "group",g.name AS group_name,
  (SELECT labels FROM fixtures f WHERE f.job=j.id) AS review_labels,
  (SELECT labels_hash FROM fixtures f WHERE f.job=j.id) AS review_labels_hash
@@ -894,16 +945,146 @@ def job(jid):
     return public(row)
 
 
-def jobs(modes=("DEMO", "ABAQUS")):
-    placeholders = ",".join("?" * len(modes))
+def job_by_token(token):
+    """The durable row accepted for a submission token, or ``None``."""
     with connection() as db:
-        return [
-            public(r)
-            for r in db.execute(
-                JOB_SELECT + f" WHERE j.mode IN ({placeholders}) ORDER BY j.created DESC",
-                tuple(modes),
-            )
-        ]
+        row = db.execute(JOB_SELECT + " WHERE j.token=?", (str(token),)).fetchone()
+    return public(row) if row is not None else None
+
+
+def _normalized_path(value):
+    if not value:
+        return None
+    return os.path.normcase(os.path.abspath(str(value)))
+
+
+def replay_matches(
+    job,
+    *,
+    revision,
+    mode,
+    name,
+    cpus,
+    deck,
+    mesh,
+    compat,
+    scenario="success",
+    document=None,
+    model_path=None,
+    model_sha=None,
+    output_dir=None,
+):
+    """True when ``job`` is the durable acceptance of this exact request.
+
+    A file-bound run records the document id, the effective model path, the
+    captured file SHA and the derived destination. Replaying the original request
+    must find that job even after the file moved, while a request that names a
+    different file, destination or key must conflict. Historical rows without
+    any binding fields keep the original comparison only.
+    """
+    stored = (
+        str(job["revision"]),
+        job["mode"],
+        job["name"],
+        job["scenario"],
+        int(job["cpus"]),
+        job["build"],
+        job["mesh"],
+        job["mesh_compat"],
+    )
+    wanted = (
+        str(revision),
+        mode,
+        name,
+        scenario,
+        int(cpus),
+        str(deck) if deck else None,
+        mesh,
+        compat,
+    )
+    if stored != wanted:
+        return False
+    if not (job["document"] or job["model_path"] or job["model_sha"] or job["output_dir"]):
+        return True
+    for key, value in (("document", document), ("model_sha", model_sha)):
+        if value and job[key] and str(value) != str(job[key]):
+            return False
+    for key, value in (("model_path", model_path), ("output_dir", output_dir)):
+        if value and job[key] and _normalized_path(value) != _normalized_path(job[key]):
+            return False
+    return True
+
+
+def jobs(modes=("DEMO", "ABAQUS"), project=None):
+    placeholders = ",".join("?" * len(modes))
+    where = f" WHERE j.mode IN ({placeholders})"
+    params = tuple(modes)
+    if project is not None:
+        where += " AND r.project=?"
+        params += (str(project),)
+    with connection() as db:
+        rows = db.execute(JOB_SELECT + where + " ORDER BY j.created DESC", params)
+        return [public(row) for row in rows]
+
+
+STATUS_FILTERS = {
+    "Queued": "j.solver='Queued' AND j.owner IS NULL",
+    "Preparing": "j.solver='Preparing'",
+    "Running": "j.solver='Running' AND j.cancelled=0",
+    "Waiting for license": "j.solver='Waiting for license'",
+    "Cancel requested": "j.cancelled=1 AND j.owner IS NOT NULL",
+    "Processing results": "j.solver='Succeeded' AND j.extraction IN ('Queued','Running')",
+    "Completed": "j.solver='Succeeded' AND j.extraction='Succeeded'",
+    "Failed": "(j.solver='Failed' OR (j.solver='Succeeded' AND j.extraction='Failed'))",
+    "Cancelled": "(j.solver='Cancelled' OR (j.solver='Succeeded' AND j.extraction='Cancelled'))",
+}
+
+
+def jobs_page(page=1, page_size=10, state=None, before=None, modes=("DEMO", "ABAQUS")):
+    """One bounded page of simulation runs with filters applied first.
+
+    ``before`` pins a page during polling: a newly inserted run cannot shift the
+    rows of a page the engineer is already reading.
+    """
+    page = max(1, int(page))
+    page_size = max(1, min(100, int(page_size)))
+    offset = (page - 1) * page_size
+    placeholders = ",".join("?" * len(modes))
+    clauses = [f"j.mode IN ({placeholders})"]
+    params = list(modes)
+    if state and state in STATUS_FILTERS:
+        clauses.append("(" + STATUS_FILTERS[state] + ")")
+    if before is not None:
+        clauses.append("j.created<=?")
+        params.append(float(before))
+    where = " WHERE " + " AND ".join(clauses)
+    with connection() as db:
+        total = int(
+            db.execute("SELECT COUNT(*) FROM jobs j" + where, tuple(params)).fetchone()[0]
+        )
+        active = int(
+            db.execute(
+                """SELECT COUNT(*) FROM jobs j WHERE
+                   j.solver IN ('Queued','Preparing','Running','Waiting for license')
+                   OR j.extraction IN ('Queued','Running')"""
+            ).fetchone()[0]
+        )
+        rows = db.execute(
+            JOB_SELECT
+            + where
+            + " ORDER BY j.created DESC,j.id ASC LIMIT ? OFFSET ?",
+            (*params, page_size, offset),
+        ).fetchall()
+    items = [public(row) for row in rows]
+    return {
+        "items": items,
+        "total": total,
+        "page": page,
+        "page_size": page_size,
+        "pages": max(1, (total + page_size - 1) // page_size),
+        "active": active,
+        "state": state or "",
+    }
 
 
 def fixture(jid):
@@ -1015,6 +1196,10 @@ def submit(
     compat=None,
     expected_fixture=None,
     output_dir=None,
+    document=None,
+    model_path=None,
+    model_sha=None,
+    file_evidence=None,
 ):
     jid = token if mode == "IMPORT" else new_id()
     if mode == "DEMO":
@@ -1030,22 +1215,33 @@ def submit(
             raise KeyError("Revision not found")
         existing = db.execute("SELECT * FROM jobs WHERE token=?", (token,)).fetchone()
         if existing:
-            params = (rev, mode, name, scenario, cpus, deck, mesh, compat)
-            if (
-                tuple(
-                    existing[k]
-                    for k in ("revision", "mode", "name", "scenario", "cpus", "build", "mesh",
-                              "mesh_compat")
-                )
-                != params
+            if not replay_matches(
+                existing,
+                revision=rev,
+                mode=mode,
+                name=name,
+                cpus=cpus,
+                deck=deck,
+                mesh=mesh,
+                compat=compat,
+                scenario=scenario,
+                document=document,
+                model_path=model_path,
+                model_sha=model_sha,
+                output_dir=output_dir,
             ):
-                raise Conflict("Submission key was already used with different settings.")
+                raise Conflict(
+                    "This submission was already accepted with different settings, a "
+                    "different saved model or a different result folder. Start a new "
+                    "submission instead of reusing the earlier request."
+                )
             jid = existing["id"]
         else:
             input_hash = None
             mesh_digest = None
             fixture_hash = None
             fixture_labels = None
+            progress_plan = None
             if mode == "MESH":
                 if not compat:
                     raise Conflict("Generate the mesh from a saved 2D revision.")
@@ -1138,10 +1334,53 @@ def submit(
                 mesh_digest = record["mesh_digest"]
                 fixture_hash = record["fixture_hash"]
                 fixture_labels = record["fixture_labels"]
+                # The submitted plan comes from the immutable deck metadata, never
+                # from the live model's current motion. It is stored once so a
+                # later Save As, edit or restart cannot rewrite a run's progress.
+                from services import progress as progress_rules
+
+                progress_plan = progress_rules.plan_from_metadata(job_dir(record["id"]))
+                if not progress_plan:
+                    setup_row = db.execute(
+                        "SELECT setup FROM revisions WHERE id=?", (record["revision"],)
+                    ).fetchone()
+                    if setup_row:
+                        progress_plan = progress_rules.plan_from_setup(
+                            json.loads(setup_row["setup"])
+                        )
+                # Final file-to-deck identity check inside the enqueue transaction.
+                # The file was validated before this call, but only this snapshot
+                # proves that the exact bytes authorised here are the bytes the deck
+                # was prepared from. A file carrying another mesh or another
+                # fixed-node review must never enqueue a run against this deck.
+                if model_sha and file_evidence is not None:
+                    file_mesh = file_evidence.get("mesh_digest")
+                    file_fixture = file_evidence.get("fixture_hash")
+                    if record["mesh_digest"] and file_mesh != record["mesh_digest"]:
+                        raise Conflict(
+                            "The saved model file does not contain the mesh this input deck "
+                            "was prepared from. Save the model, then prepare the input deck again."
+                        )
+                    if record["fixture_hash"] and file_fixture != record["fixture_hash"]:
+                        prepared = record["fixture_labels"]
+                        prepared_count = len(json.loads(prepared)) if prepared else 0
+                        saved_count = file_evidence.get("fixture_count")
+                        if saved_count is None:
+                            detail = "The saved model file has an older fixed-node selection."
+                        else:
+                            detail = (
+                                f"The saved model file has {saved_count} fixed nodes, but the "
+                                f"prepared input deck used {prepared_count}."
+                            )
+                        raise Conflict(
+                            f"{detail} Save the model, or prepare a new input deck from this "
+                            "file's fixed nodes."
+                        )
             db.execute(
                 """INSERT INTO jobs(id,revision,name,mode,scenario,cpus,token,build,mesh,created,
-                       input_hash,mesh_digest,mesh_compat,fixture_hash,fixture_labels,output_dir)
-                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                       input_hash,mesh_digest,mesh_compat,fixture_hash,fixture_labels,output_dir,
+                       progress_plan,document,model_path,model_sha)
+                       VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 (
                     jid,
                     rev,
@@ -1159,16 +1398,20 @@ def submit(
                     fixture_hash,
                     fixture_labels,
                     output_dir,
+                    encoded(progress_plan) if progress_plan else None,
+                    document,
+                    model_path,
+                    model_sha,
                 ),
             )
     return job(jid)
 
 
-def set_publication(jid, result_file, publication):
+def set_publication(jid, result_file, publication, error=None):
     with connection(True) as db:
         db.execute(
-            "UPDATE jobs SET result_file=?, publication=? WHERE id=?",
-            (result_file, publication, str(jid)),
+            "UPDATE jobs SET result_file=?, publication=?, publication_error=? WHERE id=?",
+            (result_file, publication, error or "", str(jid)),
         )
 
 
@@ -1254,6 +1497,9 @@ def import_result_job(revision, name, members, provenance, availability="complet
         "result_dir": f"results/gen-1-{jid}",
         "provenance_complete": solver_outcome != "Unknown" and extraction_outcome != "Unknown",
     }
+    local_extraction = extraction_outcome
+    if state == "complete" and solver_outcome == "Succeeded" and extraction_outcome in ("Running", "Queued"):
+        local_extraction = "Succeeded"
     with connection(True) as db:
         db.execute(
             """INSERT INTO jobs(id,revision,name,mode,scenario,cpus,token,created,started,ended,
@@ -1272,7 +1518,7 @@ def import_result_job(revision, name, members, provenance, availability="complet
                 origin.get("created") or now,
                 origin.get("ended") or now,
                 solver_outcome,
-                extraction_outcome,
+                local_extraction,
                 "Partial result imported from a portable file"
                 if state == "partial"
                 else "Results imported from a portable file",
@@ -1412,6 +1658,52 @@ def update(jid, owner, **values):
         )
         if not cursor.rowcount:
             raise Conflict("Worker no longer owns the job")
+
+
+def record_progress(jid, owner, sample):
+    """Fold one accepted status-file row into the durable progress snapshot.
+
+    The row owns the submitted plan; a late or stale worker cannot advance a run
+    it no longer owns. The previous trustworthy snapshot is kept when the sample
+    cannot be attributed to the plan (repeated header, partial line, unknown
+    step) or when the status file is temporarily unavailable.
+    """
+    from services import progress as progress_rules
+
+    with connection(True) as db:
+        row = db.execute(
+            "SELECT progress_plan,progress_state FROM jobs WHERE id=? AND owner=?",
+            (str(jid), owner),
+        ).fetchone()
+        if row is None:
+            return None
+        plan = progress_rules.parse_plan(row["progress_plan"])
+        if not plan:
+            setup_row = db.execute(
+                "SELECT r.setup FROM jobs j JOIN revisions r ON r.id=j.revision WHERE j.id=?",
+                (str(jid),),
+            ).fetchone()
+            if setup_row:
+                plan = progress_rules.plan_from_setup(json.loads(setup_row["setup"]))
+        state = progress_rules.advance(
+            progress_rules.parse_state(row["progress_state"]), plan, sample
+        )
+        if state is None:
+            return None
+        state["at"] = time.time()
+        db.execute(
+            "UPDATE jobs SET step=?,increment=?,step_time=?,progress_state=? "
+            "WHERE id=? AND owner=?",
+            (
+                str(state["step_ordinal"]),
+                state.get("increment"),
+                state.get("step_time"),
+                encoded(state),
+                str(jid),
+                owner,
+            ),
+        )
+    return state
 
 
 def cancel(jid):

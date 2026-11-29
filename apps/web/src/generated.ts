@@ -894,6 +894,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/runs/page": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Runs Page
+         * @description Paged runs: filters apply before pagination and the total is exact.
+         */
+        get: operations["runs_page_api_runs_page_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Documents Page */
+        get: operations["documents_page_api_documents_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/{did}/relocate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Relocate Document
+         * @description Point a missing document binding at a moved file and refresh its digest.
+         */
+        post: operations["relocate_document_api_documents__did__relocate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/documents/import": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Import Documents
+         * @description Register known recent paths from a previous browser session.
+         *
+         *     Each path is opened as its container kind; an unreadable or missing entry is
+         *     skipped so one stale recent file cannot break the list.
+         */
+        post: operations["import_documents_api_documents_import_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{jid}": {
         parameters: {
             query?: never;
@@ -1031,6 +1111,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{jid}/profile.dwg": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Deformed Profile */
+        get: operations["deformed_profile_api_jobs__jid__profile_dwg_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{jid}/results/{generation}/display-metadata": {
         parameters: {
             query?: never;
@@ -1103,6 +1200,46 @@ export interface paths {
         get: operations["tail_api_jobs__jid__tail__name__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/test/replay-sta": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Browser Test Replay Sta
+         * @description Write anonymised native status text through the real parser and store.
+         *
+         *     Test-server only. The resulting row is read back by the normal dashboard and
+         *     Diagnostics API, so the browser replay uses the production progress path.
+         */
+        post: operations["browser_test_replay_sta_api_test_replay_sta_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/test/seed": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Browser Test Seed */
+        post: operations["browser_test_seed_api_test_seed_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1545,6 +1682,89 @@ export interface components {
              */
             cleanup: "done" | "pending";
         };
+        /** DocumentItem */
+        DocumentItem: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "model" | "result";
+            /** Name */
+            name: string;
+            /** Path */
+            path: string;
+            /** Folder */
+            folder: string;
+            /**
+             * Sha256
+             * @default
+             */
+            sha256: string;
+            /** Current Sha256 */
+            current_sha256?: string | null;
+            /**
+             * Source
+             * @default file
+             * @enum {string}
+             */
+            source: "file" | "draft" | "legacy";
+            /**
+             * Archived
+             * @default false
+             */
+            archived: boolean;
+            /**
+             * Missing
+             * @default false
+             */
+            missing: boolean;
+            /**
+             * Changed
+             * @default false
+             */
+            changed: boolean;
+            /**
+             * Read Only
+             * @default false
+             */
+            read_only: boolean;
+            /** Last Used */
+            last_used: number;
+            /** Created */
+            created: number;
+            /** Revision */
+            revision?: string | null;
+            /** Project */
+            project?: string | null;
+            /** Job */
+            job?: string | null;
+            /** Generation */
+            generation?: number | null;
+            /** Input Fingerprint */
+            input_fingerprint?: string | null;
+        };
+        /** DocumentPage */
+        DocumentPage: {
+            /** Items */
+            items: components["schemas"]["DocumentItem"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pages */
+            pages: number;
+            /**
+             * Kind
+             * @default all
+             */
+            kind: string;
+            /** Anchor */
+            anchor?: number | null;
+        };
         /** DuplicateModel */
         DuplicateModel: {
             /** Name */
@@ -1905,6 +2125,11 @@ export interface components {
             /** Uniaxial */
             uniaxial: number[][];
         };
+        /** ImportDocuments */
+        ImportDocuments: {
+            /** Paths */
+            paths?: string[];
+        };
         /** Job */
         Job: {
             /** Id */
@@ -1987,12 +2212,27 @@ export interface components {
             /** Publication */
             publication?: string | null;
             /**
+             * Publication Error
+             * @default
+             */
+            publication_error: string;
+            /** Document */
+            document?: string | null;
+            /** Model Path */
+            model_path?: string | null;
+            /** Model Sha */
+            model_sha?: string | null;
+            /**
              * Result State
              * @default none
              */
             result_state: string;
             /** Result */
             result?: {
+                [key: string]: unknown;
+            };
+            /** Progress */
+            progress?: {
                 [key: string]: unknown;
             };
             /**
@@ -2891,6 +3131,29 @@ export interface components {
             /** Dimension */
             dimension: string;
         };
+        /** RunPage */
+        RunPage: {
+            /** Items */
+            items: components["schemas"]["Job"][];
+            /** Total */
+            total: number;
+            /** Page */
+            page: number;
+            /** Page Size */
+            page_size: number;
+            /** Pages */
+            pages: number;
+            /**
+             * Active
+             * @default 0
+             */
+            active: number;
+            /**
+             * State
+             * @default
+             */
+            state: string;
+        };
         /** Save */
         Save: {
             /**
@@ -3146,6 +3409,12 @@ export interface components {
             cpus: number;
             /** Output Dir */
             output_dir?: string | null;
+            /** Document */
+            document?: string | null;
+            /** Model Path */
+            model_path?: string | null;
+            /** Model Sha */
+            model_sha?: string | null;
         };
         /** Summary */
         Summary: {
@@ -3675,6 +3944,8 @@ export interface operations {
             query?: {
                 mode?: string;
                 title?: string;
+                initial?: string;
+                suffix?: string;
             };
             header?: never;
             path?: never;
@@ -4698,7 +4969,9 @@ export interface operations {
     };
     meshes_api_meshes_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4712,6 +4985,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4819,7 +5101,9 @@ export interface operations {
     };
     decks_api_decks_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4833,6 +5117,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4872,7 +5165,9 @@ export interface operations {
     };
     runs_api_runs_get: {
         parameters: {
-            query?: never;
+            query?: {
+                project?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -4886,6 +5181,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -4910,6 +5214,144 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Job"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    runs_page_api_runs_page_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                state?: string;
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    documents_page_api_documents_get: {
+        parameters: {
+            query?: {
+                page?: number;
+                page_size?: number;
+                kind?: string;
+                search?: string;
+                include_archived?: boolean;
+                before?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    relocate_document_api_documents__did__relocate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                did: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OpenFileRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    import_documents_api_documents_import_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ImportDocuments"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentItem"][];
                 };
             };
             /** @description Validation Error */
@@ -5144,6 +5586,39 @@ export interface operations {
             };
         };
     };
+    deformed_profile_api_jobs__jid__profile_dwg_get: {
+        parameters: {
+            query: {
+                generation: number;
+                frame: number;
+                scale?: number;
+            };
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     generation_display_metadata_api_jobs__jid__results__generation__display_metadata_get: {
         parameters: {
             query?: never;
@@ -5252,6 +5727,76 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    browser_test_replay_sta_api_test_replay_sta_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    browser_test_seed_api_test_seed_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

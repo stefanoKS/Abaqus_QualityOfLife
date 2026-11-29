@@ -2,6 +2,7 @@
 
 import os
 from pathlib import Path
+import math
 import re
 import shutil
 import signal
@@ -225,29 +226,104 @@ def tail(path, limit=65536):
         return ""
 
 
+def _status_lines(path, limit=65536):
+    """Complete lines from the status file's tail.
+
+    Abaqus writes the status file incrementally. A tail read can begin and end
+    in the middle of a line, so the partial first line is dropped and a final
+    line is only used when it already has the full status-row shape.
+    """
+    try:
+        with Path(path).open("rb") as stream:
+            stream.seek(0, 2)
+            size = stream.tell()
+            start = max(0, size - limit)
+            stream.seek(start)
+            text = stream.read().decode("utf-8", errors="replace")
+    except FileNotFoundError:
+        return [], False
+    lines = text.splitlines()
+    if start > 0 and lines:
+        lines = lines[1:]
+    if lines and not text.endswith(("\n", "\r")):
+        columns = lines[-1].split()
+        digits = len(columns) >= 3 and all(x.isdigit() for x in columns[:3])
+        if not digits or len(columns) < 9:
+            lines = lines[:-1]
+    return lines, start == 0
+
+
+def _status_number(value):
+    try:
+        number = float(str(value).replace("D", "E").replace("d", "e"))
+    except (TypeError, ValueError):
+        return None
+    return number if math.isfinite(number) else None
+
+
 def progress(job_dir):
+    """Last accepted Abaqus/Standard time-domain status row.
+
+    Standard implicit status rows are::
+
+        STEP INC ATT SEVERE EQUIL TOTAL TOTAL-TIME STEP-TIME DT
+
+    The parser tolerates split writes, repeated headers, extra columns, Fortran
+    ``D`` exponents and cutbacks (``ATT`` > 1). A row is only attributed when the
+    file carries the supported time-domain header (or the tail starts
+    mid-file). An unsupported procedure or an absent sample is reported as
+    ``waiting`` instead of inventing a fraction from the increment count.
+    """
     directory = Path(job_dir)
-    sta = tail(directory / "analysis.sta")
-    for line in reversed(sta.splitlines()):
+    lines, whole_file = _status_lines(directory / "analysis.sta")
+    header_at = None
+    supported_header = False
+    for index, line in enumerate(lines):
+        if re.match(r"^\s*STEP\b", line, re.I) and re.search(r"\bINC\b", line, re.I):
+            header_at = index
+            upper = re.sub(r"\s+", " ", line.upper())
+            # Standard 2024 prints the column labels across three lines.
+            # The first TOTAL is an iteration count. TOTAL TIME/FREQ and
+            # STEP TIME/LPF occupy columns 7 and 8 in accepted numeric rows.
+            subheading = next((v.upper().split() for v in lines[index + 1 : index + 4]
+                               if v.strip()), [])
+            supported_header = (
+                "TOTAL TIME" in upper and "STEP TIME" in upper
+            ) or (
+                upper.split()[:9] == ["STEP", "INC", "ATT", "SEVERE", "EQUIL",
+                                      "TOTAL", "TOTAL", "STEP", "INC"]
+                and subheading[:6] == ["DISCON", "ITERS", "ITERS", "TIME/", "TIME/LPF", "TIME/LPF"]
+            )
+    if header_at is not None and not supported_header:
+        return {
+            "phase": "Running",
+            "waiting": True,
+            "waiting_reason": "unsupported-status-format",
+        }
+    for line in reversed(lines[header_at + 1 if header_at is not None else 0 :]):
         columns = line.split()
-        # Standard implicit status rows: STEP INC ATT SEVERE EQUIL TOTAL TOTAL-TIME STEP-TIME DT.
         if len(columns) < 9 or not all(x.isdigit() for x in columns[:3]):
             continue
-        try:
-            return {
-                "phase": "Running",
-                "step": int(columns[0]),
-                "increment": int(columns[1]),
-                "step_time": float(columns[7].replace("D", "E")),
-            }
-        except ValueError:
+        step_time = _status_number(columns[7])
+        if step_time is None or step_time < 0:
             continue
+        total_time = _status_number(columns[6])
+        # Consistency check for a supported time-domain procedure: the cumulative
+        # total time can never precede the current step time.
+        if total_time is None or total_time < 0 or total_time + 1e-9 < step_time:
+            continue
+        return {
+            "phase": "Running",
+            "step": int(columns[0]),
+            "increment": int(columns[1]),
+            "step_time": step_time,
+        }
     messages = tail(directory / "analysis.log") + tail(directory / "solver.log")
     if re.search(
         r"(?:waiting for|queued for).*licen[cs]e|licen[cs]e.*(?:queued|waiting)", messages, re.I
     ):
         return {"phase": "Waiting for license"}
-    return {"phase": "Running"}
+    return {"phase": "Running", "waiting": True, "waiting_reason": "no-status-sample"}
 
 
 def solver_evidence(job_dir, exit_code):

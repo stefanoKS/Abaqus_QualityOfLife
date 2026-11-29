@@ -10,7 +10,7 @@ This file applies throughout the repository. Read the [current handoff](agent.md
 | Viewport and results | [Viewport](apps/web/src/Viewport.tsx), [scene model](apps/web/src/viewportModel.ts), [picking](apps/web/src/viewportPicking.ts), [results view](apps/web/src/RunView.tsx). Preserve CAD IDs for geometric assignments and instance-qualified FE labels for probes and mesh-node fixtures. |
 | Schema and API | [Engineering models](packages/engineering/model.py), [HTTP contracts](services/api/contracts.py), [routes](services/api/main.py). Regenerate [frontend types](apps/web/src/generated.ts) with [scripts/schema.py](scripts/schema.py) when contracts change. |
 | Import, mesh and solver | [DXF](packages/engineering/dxf.py), [mesher](packages/engineering/mesh.py), [deck](integrations/abaqus/deck.py), [metadata/DEMO](integrations/abaqus/results.py), [ODB extraction](integrations/abaqus/extract_odb.py), [result interchange](integrations/abaqus/interchange.py). Application Python owns CAD and web dependencies. The extractor runs under Abaqus Python with its bundled libraries. |
-| Persistence and execution | [SQLite store](services/store.py), [worker](services/worker/__main__.py), [startup](scripts/serve.py). A UI project group owns models; the database still calls model histories `projects`. Keep existing IDs, UUID artifact directories, revision links and historical results readable. |
+| Persistence and execution | [SQLite store](services/store.py), [worker](services/worker/__main__.py), [startup](scripts/serve.py). New standalone file models use an internal owner. Legacy groups and the `projects` model-history table remain in the database. Keep existing IDs, UUID artifact directories, revision links and historical results readable. |
 
 ## Engineering and operating constraints
 
@@ -27,6 +27,7 @@ For a normal local session, double-click [start-abaqus-qol.cmd](start-abaqus-qol
 ~~~powershell
 .\.venv\Scripts\python.exe -m pytest -q
 npm --prefix apps/web run test:i18n
+npm --prefix apps/web run test:encoding
 npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 npm --prefix apps/web run test:browser

@@ -152,6 +152,8 @@ def test_inch_cm_metre_and_survey_geometry_match_the_mm_reference(tmp_path, code
     from packages.engineering import partition
 
     def assign_engineering_roles(candidate, candidate_face):
+        from packages.engineering.geometry import example_materials
+        candidate.materials = example_materials()
         for candidate_component in candidate.components:
             candidate_component.role = "unassigned"
         for candidate_region in candidate.faces:
@@ -166,6 +168,8 @@ def test_inch_cm_metre_and_survey_geometry_match_the_mm_reference(tmp_path, code
         next(c for c in candidate.components if c.id == panel_component).role = "moving_panel"
         # Reader-side helper components without geometry still carry a supported
         # role; they own no region and therefore do not change the step plan.
+        from packages.engineering.geometry import example_materials
+        candidate.materials = example_materials()
         for candidate_component in candidate.components:
             if candidate_component.role == "unassigned":
                 candidate_component.role = "seal"

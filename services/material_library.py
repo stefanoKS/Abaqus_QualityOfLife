@@ -126,31 +126,16 @@ def _summary(db, row, usage_count=0):
 
 def usage(library_id):
     """Every saved revision that pins this library material."""
-    found = []
     with store.connection() as db:
         rows = db.execute(
-            "SELECT r.id, r.number, r.project, r.setup, "
-            "json_extract(r.setup,'$.name') AS model_name FROM revisions r"
-        ).fetchall()
-    for row in rows:
-        try:
-            setup = json.loads(row["setup"])
-        except ValueError:
-            continue
-        for card in setup.get("materials", []):
-            if card.get("library_id") != str(library_id):
-                continue
-            found.append(
-                {
-                    "revision": row["id"],
-                    "project": row["project"],
-                    "number": row["number"],
-                    "model_name": row["model_name"],
-                    "material_id": card.get("id"),
-                    "pinned_version": card.get("library_version"),
-                }
-            )
-    return found
+            """SELECT r.id AS revision, r.project, r.number,
+                      json_extract(r.setup,'$.name') AS model_name,
+                      json_extract(m.value,'$.id') AS material_id,
+                      json_extract(m.value,'$.library_version') AS pinned_version
+               FROM revisions r, json_each(r.setup,'$.materials') m
+               WHERE json_extract(m.value,'$.library_id')=?""", (str(library_id),)
+        )
+        return [dict(row) for row in rows]
 
 
 def list_materials(query="", include_archived=False):
@@ -158,13 +143,20 @@ def list_materials(query="", include_archived=False):
         rows = db.execute(
             "SELECT * FROM material_library ORDER BY name COLLATE NOCASE, created"
         ).fetchall()
+        # Count pins for the whole library in one scan. CAD revisions can be
+        # several MB each and the workspace opens this picker during editing.
+        counts = dict(db.execute(
+            """SELECT json_extract(m.value,'$.library_id') AS pin, COUNT(*)
+               FROM revisions r, json_each(r.setup,'$.materials') m
+               WHERE json_extract(m.value,'$.library_id') IS NOT NULL GROUP BY pin"""
+        ))
         result = []
         for row in rows:
             if row["archived"] and not include_archived:
                 continue
             if query and query.casefold() not in row["name"].casefold():
                 continue
-            result.append(_summary(db, row, len(usage(row["id"]))))
+            result.append(_summary(db, row, counts.get(row["id"], 0)))
     return result
 
 
@@ -182,8 +174,9 @@ def get(library_id):
                 (str(library_id),),
             ).fetchall()
         ]
-        summary = _summary(db, row, len(usage(row["id"])))
-    return {**summary, "versions": versions, "usage": usage(library_id)}
+        pins = usage(library_id)
+        summary = _summary(db, row, len(pins))
+    return {**summary, "versions": versions, "usage": pins}
 
 
 def _insert_version(db, library_id, card, note, source=None):

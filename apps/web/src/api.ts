@@ -13,6 +13,9 @@ export type LibraryDetail = components['schemas']['LibraryDetail']
 export type LibraryCard = components['schemas']['MaterialCard-Output']
 export type MaterialImportResult = components['schemas']['MaterialImportResult']
 export type DeletionInfo = components['schemas']['DeletionInfo']
+export type DocumentItem = components['schemas']['DocumentItem']
+export type DocumentPage = components['schemas']['DocumentPage']
+export type RunPage = components['schemas']['RunPage']
 
 export async function request<T>(
   path: string,

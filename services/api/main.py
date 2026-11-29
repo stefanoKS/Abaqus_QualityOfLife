@@ -17,7 +17,16 @@ from starlette.middleware.trustedhost import TrustedHostMiddleware
 from integrations import dwg, drawings
 from packages import engineering
 from packages.engineering.model import Project
-from services import activity, material_library, portable_files, readiness, release, store
+from services import (
+    activity,
+    documents,
+    material_library,
+    portable_files,
+    progress as progress_rules,
+    readiness,
+    release,
+    store,
+)
 from .contracts import (
     Build,
     CaeExportRequest,
@@ -25,11 +34,14 @@ from .contracts import (
     DeleteConfirm,
     DeletionInfo,
     DeletionResult,
+    DocumentItem,
+    DocumentPage,
     DuplicateModel,
     Fixture,
     FixtureInfo,
     GroupCreated,
     GroupSummary,
+    ImportDocuments,
     Job,
     LibraryCreate,
     LibraryDetail,
@@ -49,6 +61,7 @@ from .contracts import (
     Revision,
     RevisionSummary,
     ResultFileRetry,
+    RunPage,
     Save,
     Submit,
     Summary,
@@ -642,11 +655,16 @@ def export_cae_library(body: CaeExportRequest):
 
 
 @app.get("/api/files/pick")
-def pick_path(mode: str = "folder", title: str = "Choose a folder"):
+def pick_path(
+    mode: str = "folder",
+    title: str = "Choose a folder",
+    initial: str = "",
+    suffix: str = "",
+):
     """Explorer-style picker through the local desktop session (loopback only)."""
     from services import picker
 
-    return picker.choose(mode, title)
+    return picker.choose(mode, title, initial, suffix)
 
 
 # ------------------------------------------------ portable model/result files
@@ -670,9 +688,11 @@ def save_model_file(body: ModelFileRequest):
                 status_code=409,
             )
     try:
-        return portable_files.save_model(
+        saved = portable_files.save_model(
             str(body.revision), body.path, body.base_sha, body.overwrite
         )
+        book = documents.index_model(saved["path"], str(body.revision))
+        return {**saved, "document": book["id"], "fingerprint": book["input_fingerprint"]}
     except portable_files.portable.PortableError as exc:
         raise ValueError(str(exc)) from exc
 
@@ -682,6 +702,7 @@ def open_model_file(body: OpenFileRequest):
     """Open a portable model as a new independent head in this installation."""
     try:
         opened = portable_files.open_model(body.path)
+        documents.index_model(body.path, opened["revision"])
     except portable_files.portable.PortableError as exc:
         raise ValueError(str(exc)) from exc
     return revision_payload(store.revision(opened["revision"]))
@@ -699,12 +720,15 @@ def open_model_file_with_identity(body: OpenFileRequest):
     data = Path(body.path).read_bytes()
     try:
         opened = portable_files.open_model(body.path)
+        book = documents.index_model(body.path, opened["revision"])
     except portable_files.portable.PortableError as exc:
         raise ValueError(str(exc)) from exc
     return {
         "revision": revision_payload(store.revision(opened["revision"])),
         "path": body.path,
         "sha256": sha256(data).hexdigest(),
+        "document": book["id"],
+        "fingerprint": book["input_fingerprint"],
         # Exactly which compatible members were restored, and which item must be
         # regenerated when the embedded artifact could not be trusted.
         "restore": {
@@ -1159,8 +1183,8 @@ def create_mesh(body: Build):
 
 
 @app.get("/api/meshes", response_model=list[Job])
-def meshes():
-    return store.jobs(("MESH",))
+def meshes(project: UUID | None = None):
+    return store.jobs(("MESH",), project=project)
 
 
 @app.put("/api/meshes/{jid}/fixture", response_model=Job)
@@ -1250,8 +1274,8 @@ def create_deck(body: Deck):
 
 
 @app.get("/api/decks", response_model=list[Job])
-def decks():
-    return store.jobs(("DECK",))
+def decks(project: UUID | None = None):
+    return store.jobs(("DECK",), project=project)
 
 
 @app.post("/api/runs", response_model=Job)
@@ -1275,12 +1299,43 @@ def submit(body: Submit):
     if body.scenario != "success":
         raise ValueError("Synthetic scenarios are no longer available for new submissions.")
     store.revision(body.revision)
-    output_dir = (body.output_dir or "").strip() or None
-    if output_dir:
-        target = Path(output_dir)
-        if not target.is_dir():
-            raise ValueError("The captured output folder is not available. Choose another folder.")
-    return store.submit(
+    # A retry of an already-accepted request must find its durable job without
+    # touching the filesystem: the original file may have moved or been renamed
+    # after the response was lost. Only an exact replay resolves to the same job;
+    # a different file, destination or key conflicts before any binding changes.
+    prior = store.job_by_token(str(body.token))
+    if prior is not None:
+        if not store.replay_matches(
+            prior,
+            revision=str(body.revision),
+            mode=body.mode,
+            name=body.name,
+            cpus=body.cpus,
+            deck=str(body.deck),
+            mesh=None,
+            compat=None,
+            document=body.document,
+            model_path=body.model_path,
+            model_sha=body.model_sha,
+            output_dir=body.output_dir,
+        ):
+            raise store.Conflict(
+                "This submission was already accepted with different settings, a different "
+                "saved model or a different result folder. Start a new submission instead of "
+                "reusing the earlier request."
+            )
+        return prior
+    # A new run requires a saved .aqmodel binding. The output folder is derived
+    # from that exact file's folder on the server; a caller-supplied folder can
+    # never redirect it and a missing/stale binding cannot be bypassed.
+    binding = documents.resolve_for_submit(
+        str(body.revision),
+        document_id=body.document,
+        model_path=body.model_path,
+        model_sha=body.model_sha,
+        output_dir=body.output_dir,
+    )
+    job = store.submit(
         str(body.revision),
         body.name,
         body.mode,
@@ -1288,13 +1343,105 @@ def submit(body: Submit):
         "success",
         body.cpus,
         deck=str(body.deck),
-        output_dir=output_dir,
+        output_dir=binding["folder"],
+        document=binding["id"],
+        model_path=binding["path"],
+        model_sha=binding["sha256"],
+        file_evidence=binding["file"],
     )
+    documents.rebind_after_submit(binding, str(body.revision))
+    return job
 
 
 @app.get("/api/runs", response_model=list[Job])
-def runs():
-    return store.jobs()
+def runs(project: UUID | None = None):
+    return store.jobs(project=project)
+
+
+@app.get("/api/runs/page", response_model=RunPage)
+def runs_page(
+    page: int = 1,
+    page_size: int = 10,
+    state: str = "",
+    before: float | None = None,
+):
+    """Paged runs: filters apply before pagination and the total is exact."""
+    return store.jobs_page(page, page_size, state or None, before)
+
+
+@app.get("/api/documents", response_model=DocumentPage)
+def documents_page(
+    page: int = 1,
+    page_size: int = 10,
+    kind: str = "all",
+    search: str = "",
+    include_archived: bool = False,
+    before: float | None = None,
+):
+    return documents.page(
+        page=page,
+        page_size=page_size,
+        kind=kind,
+        search=search,
+        include_archived=include_archived,
+        before=before,
+    )
+
+
+@app.post("/api/documents/{did}/relocate", response_model=DocumentItem)
+def relocate_document(did: str, body: OpenFileRequest):
+    """Point a missing document binding at a moved file and refresh its digest."""
+    try:
+        return documents.relocate(did, body.path)
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+@app.post("/api/documents/import", response_model=list[DocumentItem])
+def import_documents(body: ImportDocuments):
+    """Register known recent paths from a previous browser session.
+
+    Each path is opened as its container kind; an unreadable or missing entry is
+    skipped so one stale recent file cannot break the list.
+    """
+    from packages.engineering import portable
+
+    imported = []
+    for raw in body.paths[:200]:
+        path = Path(str(raw))
+        if not path.is_file():
+            continue
+        suffix = path.suffix.lower()
+        kind = (
+            documents.MODEL
+            if suffix == ".aqmodel"
+            else documents.RESULT
+            if suffix == ".aqresult"
+            else None
+        )
+        if kind is None:
+            continue
+        try:
+            portable.read_container(
+                path,
+                portable.MODEL_KIND if kind == documents.MODEL else portable.RESULT_KIND,
+            )
+        except portable.PortableError:
+            continue
+        existing = documents.by_path(path, kind)
+        if existing:
+            imported.append(existing)
+            continue
+        if kind == documents.MODEL:
+            opened = portable_files.open_model(str(path))
+            documents.index_model(str(path), opened["revision"])
+        else:
+            opened = portable_files.open_result(str(path))
+            documents.index_result(str(path), opened["job"]["id"], 1)
+        imported.append(documents.by_path(path, kind))
+    return imported
 
 
 @app.get("/api/jobs/{jid}", response_model=Job)
@@ -1340,10 +1487,13 @@ def extract_available(jid: UUID):
 def retry_result_file(jid: UUID, body: ResultFileRetry | None = None):
     """Retry saving a completed result to a folder without resubmitting the solver."""
     job = store.job(jid)
-    folder = body.folder if body is not None else None
+    # A retry targets the folder captured at submission; it never resubmits the
+    # solver and never redirects the file to a different folder.
+    folder = job.get("output_dir") or (body.folder if body is not None else None)
     try:
-        return portable_files.package_job(str(jid), folder or job.get("output_dir"))
+        return portable_files.package_job(str(jid), folder)
     except portable_files.portable.PortableError as exc:
+        store.set_publication(str(jid), job.get("result_file"), "Failed", error=str(exc))
         raise ValueError(str(exc)) from exc
 
 
@@ -1392,6 +1542,33 @@ def _display_metadata_payload(job, generation=None):
     cache.parent.mkdir(parents=True, exist_ok=True)
     cache.write_text(store.encoded(derived), encoding="utf-8")
     return {**derived, "source": "derived"}
+
+
+@app.get("/api/jobs/{jid}/profile.dwg", response_class=Response)
+def deformed_profile(jid: UUID, generation: int, frame: int, scale: float = 1.0):
+    from integrations.dwg.profile import render
+
+    job = store.job(jid)
+    if not job["result"]["available"]:
+        raise store.Conflict("No measured result is available.")
+    root, pinned = store.result_generation_dir(jid, generation)
+    if generation != pinned:
+        raise KeyError("Result generation unavailable")
+    root = root or store.job_dir(jid)
+    index = json.loads((root / "results.json").read_text(encoding="utf-8"))
+    if not 0 <= frame < len(index["frames"]):
+        raise HTTPException(422, "The selected field frame is unavailable.")
+    member = index["frames"][frame]["file"]
+    if not re.fullmatch(r"frame-\d+\.json", member) or not (root / member).is_file():
+        raise HTTPException(422, "The selected field frame is unavailable.")
+    data = json.loads((root / member).read_text(encoding="utf-8"))
+    try:
+        binary = render(index, data, scale)
+    except dwg.DwgError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    name = f"profile-{jid}-g{generation}-f{frame}-x{scale:g}.dwg"
+    return Response(binary, media_type="application/acad",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
 @app.get("/api/jobs/{jid}/results/{generation}/display-metadata")
@@ -1477,6 +1654,197 @@ def tail(jid: UUID, name: str):
     if name not in job["manifest"]:
         raise KeyError("Log unavailable")
     return {"text": read_tail(store.job_dir(jid) / name, 16384)}
+
+
+# ---------------------------------------------------------- browser-test seed
+#
+# The isolated browser suite starts `serve.py --test-data`, which sets
+# ABAQUS_QOL_BROWSER_SEED=1 in this child process only. This endpoint creates
+# realistic document and run rows for pagination checks without spending twenty
+# solver runs. It is absent (404) in every normal session.
+
+TEST_SEED_MARKER = "ABAQUS_QOL_BROWSER_SEED"
+
+
+@app.post("/api/test/replay-sta")
+def browser_test_replay_sta(body: dict):
+    """Write anonymised native status text through the real parser and store.
+
+    Test-server only. The resulting row is read back by the normal dashboard and
+    Diagnostics API, so the browser replay uses the production progress path.
+    """
+    if os.environ.get(TEST_SEED_MARKER) != "1":
+        raise HTTPException(status_code=404, detail="Not found")
+    from integrations.abaqus import launcher as abaqus_launcher
+
+    job_id = str(body.get("job") or "")
+    owner = str(body.get("owner") or "browser-seed")
+    text = str(body.get("sta") or "")
+    directory = store.job_dir(job_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "analysis.sta").write_bytes(text.encode("ascii"))
+    plan = body.get("plan")
+    if plan:
+        with store.connection(True) as db:
+            db.execute(
+                "UPDATE jobs SET progress_plan=? WHERE id=?",
+                (store.encoded(progress_rules.normalise_plan(plan)), job_id),
+            )
+    sample = abaqus_launcher.progress(directory)
+    store.record_progress(job_id, owner, sample)
+    return {"sample": sample, "progress": store.job(job_id)["progress"]}
+
+
+@app.post("/api/test/seed")
+def browser_test_seed(body: dict):
+    if os.environ.get(TEST_SEED_MARKER) != "1":
+        raise HTTPException(status_code=404, detail="Not found")
+    models = max(0, min(100, int(body.get("models", 0))))
+    results = max(0, min(100, int(body.get("results", 0))))
+    runs = max(0, min(100, int(body.get("runs", 0))))
+    running = max(0, min(20, int(body.get("running", 0))))
+    failed_publication = max(0, min(5, int(body.get("failed_publication", 0))))
+    folder = store.root() / "browser-seed"
+    folder.mkdir(parents=True, exist_ok=True)
+    revision = store.save(engineering.empty("Seed model").model_dump(mode="json"))
+    first_model = None
+    first_result = None
+    for index in range(models):
+        saved = portable_files.save_model(
+            revision["id"], str(folder / f"seed-model-{index:02d}.aqmodel")
+        )
+        documents.index_model(saved["path"], revision["id"])
+        first_model = first_model or saved["path"]
+    for index in range(results):
+        path = folder / f"seed-result-{index:02d}.aqresult"
+        path.write_bytes(("seeded result %d" % index).encode("ascii"))
+        documents._upsert(
+            {
+                "kind": documents.RESULT,
+                "path": str(path),
+                "sha256": documents.digest(path),
+                "size": path.stat().st_size,
+                "revision": revision["id"],
+                "project": revision["project"],
+                "generation": 1,
+            }
+        )
+        first_result = first_result or str(path)
+    plan = store.encoded(progress_rules.plan_from_setup(revision["setup"]))
+    now = time.time()
+    with store.connection(True) as db:
+        for index in range(runs):
+            jid = store.new_id()
+            db.execute(
+                """INSERT INTO jobs(id,revision,name,mode,scenario,cpus,token,created,started,
+                   ended,solver,extraction,phase,result_state,result_summary,output_dir,
+                   publication,result_file,model_path,progress_plan,manifest)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    jid,
+                    revision["id"],
+                    f"Seeded run {index:02d}",
+                    "ABAQUS",
+                    "success",
+                    1,
+                    store.new_id(),
+                    now - index,
+                    now - index,
+                    now - index + 30,
+                    "Succeeded",
+                    "Succeeded",
+                    "Results ready",
+                    "complete",
+                    store.encoded({"frames": 0, "availability": "complete"}),
+                    str(folder),
+                    "Saved",
+                    first_result,
+                    first_model,
+                    plan,
+                    "[]",
+                ),
+            )
+        for index in range(running):
+            jid = store.new_id()
+            db.execute(
+                """INSERT INTO jobs(id,revision,name,mode,scenario,cpus,token,created,started,
+                   heartbeat,owner,solver,extraction,phase,output_dir,model_path,progress_plan,
+                   progress_state,manifest)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    jid,
+                    revision["id"],
+                    f"Live run {index:02d}",
+                    "ABAQUS",
+                    "success",
+                    1,
+                    store.new_id(),
+                    now - 0.5 * index,
+                    now - 0.5 * index,
+                    now,
+                    "browser-seed",
+                    "Running",
+                    "Pending",
+                    "Panel closing",
+                    str(folder),
+                    first_model,
+                    plan,
+                    store.encoded(
+                        {
+                            "step_ordinal": 1,
+                            "step_index": 0,
+                            "increment": 4,
+                            "step_time": 0.25,
+                            "elapsed_s": 0.25,
+                            "total_s": 1.0,
+                            "percent": 24,
+                            "at": now,
+                        }
+                    ),
+                    "[]",
+                ),
+            )
+        for index in range(failed_publication):
+            jid = store.new_id()
+            db.execute(
+                """INSERT INTO jobs(id,revision,name,mode,scenario,cpus,token,created,started,
+                   ended,solver,extraction,phase,result_state,result_summary,output_dir,
+                   publication,publication_error,result_file,model_path,progress_plan,manifest)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                (
+                    jid,
+                    revision["id"],
+                    f"Failed publication {index:02d}",
+                    "ABAQUS",
+                    "success",
+                    1,
+                    store.new_id(),
+                    now - 2 - index,
+                    now - 2 - index,
+                    now - 1,
+                    "Succeeded",
+                    "Succeeded",
+                    "Results ready",
+                    "complete",
+                    store.encoded({"frames": 0, "availability": "complete"}),
+                    str(folder),
+                    "Failed",
+                    "The model folder is unavailable.",
+                    first_result,
+                    first_model,
+                    plan,
+                    "[]",
+                ),
+            )
+    return {
+        "models": models,
+        "results": results,
+        "runs": runs,
+        "running": running,
+        "failed_publication": failed_publication,
+        "revision": revision["id"],
+        "folder": str(folder),
+    }
 
 
 # Serve only the immutable release resolved at startup. A build that happens

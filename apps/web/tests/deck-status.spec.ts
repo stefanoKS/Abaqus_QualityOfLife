@@ -92,7 +92,7 @@ test('a failed deck shows its worker diagnostic, not a changed fixture', async (
   request,
 }) => {
   const { revision, mesh } = await preparedModel(request)
-  await page.route('**/api/decks', (route) =>
+  await page.route('**/api/decks?project=*', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -124,7 +124,7 @@ test('a proven fixture mismatch is the only changed-fixture message', async ({
   request,
 }) => {
   const { revision, mesh } = await preparedModel(request)
-  await page.route('**/api/decks', (route) =>
+  await page.route('**/api/decks?project=*', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -144,12 +144,12 @@ test('a proven fixture mismatch is the only changed-fixture message', async ({
   await expect(page.getByTestId('deck-status')).toContainText(
     'The fixed nodes changed. Prepare the input deck again.',
   )
-  await expect(page.getByTestId('deck-hint')).toContainText('Save the reviewed nodes')
+  await expect(page.getByTestId('deck-hint')).toContainText('Prepare the input deck again with the current fixed nodes')
   await expect(page.getByTestId('deck-diagnostic')).toHaveCount(0)
 
   // A completed deck for a superseded mesh names the mesh, not the fixture.
-  await page.unroute('**/api/decks')
-  await page.route('**/api/decks', (route) =>
+  await page.unroute('**/api/decks?project=*')
+  await page.route('**/api/decks?project=*', (route) =>
     route.fulfill({
       status: 200,
       contentType: 'application/json',

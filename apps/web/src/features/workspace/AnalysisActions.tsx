@@ -25,8 +25,8 @@ export function AnalysisActions({
   setRunName,
   cpus,
   setCpus,
-  outputDir,
-  setOutputDir,
+  modelPath,
+  resultFolder,
   cap,
   activeRun,
   readinessError,
@@ -50,9 +50,10 @@ export function AnalysisActions({
   setRunName: (value: string) => void
   cpus: number
   setCpus: (value: number) => void
-  /** Captured output folder for the portable result file (optional). */
-  outputDir: string
-  setOutputDir: (value: string) => void
+  /** Saved .aqmodel path, empty until the model is saved. */
+  modelPath: string
+  /** Folder the worker writes the sibling .aqresult into; read-only. */
+  resultFolder: string
   cap: Record<string, string>
   activeRun: Job | null
   readinessError: boolean
@@ -226,11 +227,16 @@ export function AnalysisActions({
             {t('file.resultFolder')}
             <input
               data-testid="output-dir"
-              value={outputDir}
-              placeholder="C:\\results"
-              onChange={(event) => setOutputDir(event.target.value)}
+              value={resultFolder}
+              readOnly
+              aria-readonly="true"
+              placeholder={t('file.resultFolderAfterSave')}
             />
-            <small>{t('file.resultFolderHint')}</small>
+            <small>
+              {modelPath
+                ? t('file.resultFolderDerived')
+                : t('file.resultFolderSaveFirst')}
+            </small>
           </label>
           <button
             type="button"
@@ -242,7 +248,11 @@ export function AnalysisActions({
             onClick={onSubmit}
           >
             {submitting ? <LoaderCircle className="spin" /> : <Play />}
-            {submitting ? t('actions.submitting') : t('review.submitLicensed')}
+            {submitting
+              ? t('actions.submitting')
+              : modelPath
+                ? t('review.submitLicensed')
+                : t('actions.saveModelAndRun')}
           </button>
         </fieldset>
       )}

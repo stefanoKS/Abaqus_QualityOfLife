@@ -203,6 +203,8 @@ def test_upload_confined_and_capability_diagnostics(client):
     assert capabilities["schemaVersion"] >= 2
     # Complete the imported assembly through the same saved-project / worker path.
     setup = new["setup"]
+    from packages.engineering.geometry import example_materials
+    setup["materials"] = [m.model_dump(mode="json") for m in example_materials()]
     for c in setup["components"]:
         c["role"] = "moving_panel" if c["id"] == "panel" else "seal"
     for f in setup["faces"]:
@@ -211,12 +213,16 @@ def test_upload_confined_and_capability_diagnostics(client):
     setup["selections"][0]["entities"] = [
         next(e["id"] for e in setup["edges"] if e["component"] != "panel")
     ]
-    setup["materials"][0]["density"] *= 1.01
     saved = (
         client.put("/api/projects/" + new["project"], json={"setup": setup, "base": new["id"]})
         .raise_for_status()
         .json()
     )
+    assert saved["setup"]["materials"][0]["version"] == 1
+    # An actual edit of the assigned version increments it.
+    changed = saved["setup"]
+    changed["materials"][0]["density"] *= 1.01
+    saved = client.put("/api/projects/" + new["project"], json={"setup": changed, "base": saved["id"]}).raise_for_status().json()
     assert saved["setup"]["materials"][0]["version"] == 2
     mesh = post(client, "/api/meshes", {"revision": saved["id"], "token": store.new_id()})
     assert once("mesh-test")

@@ -140,27 +140,29 @@ export default function MaterialsPage({ notify }: { notify: (message: string) =>
   // The same ordering rule applies to the list: an older filter response must
   // not reset the selection after "Include archived" or a newer refresh.
   const refreshToken = useRef(0)
+  const archivedFilter = useRef(false)
   // Latest requested selection, readable after an await without a stale closure.
   const selectedRef = useRef<string | null>(null)
   const caeDensityId = useId()
 
   const refresh = useCallback(async () => {
     const token = ++refreshToken.current
+    const includeArchived = archivedFilter.current
     const list = await request<LibrarySummary[]>(
-      '/api/materials?include_archived=' + (showArchived ? 'true' : 'false'),
+      '/api/materials?include_archived=' + includeArchived,
     )
     // A newer filter/refresh has been issued; its response is authoritative.
-    if (token !== refreshToken.current) return null
+    if (token !== refreshToken.current || includeArchived !== archivedFilter.current) return null
     setItems(list)
     setSelected((current) =>
       current && list.some((row) => row.id === current) ? current : (list[0]?.id ?? null),
     )
     return list
-  }, [showArchived])
+  }, [])
 
   useEffect(() => {
     void refresh().catch((error) => notify(err(error)))
-  }, [refresh, notify])
+  }, [refresh, notify, showArchived])
 
   const load = useCallback(async (id: string) => {
     const token = ++loadToken.current
@@ -486,7 +488,10 @@ export default function MaterialsPage({ notify }: { notify: (message: string) =>
             <input
               type="checkbox"
               checked={showArchived}
-              onChange={(event) => setShowArchived(event.target.checked)}
+              onChange={(event) => {
+                archivedFilter.current = event.target.checked
+                setShowArchived(event.target.checked)
+              }}
             />
             {t('materialsLibrary.includeArchived')}
           </label>

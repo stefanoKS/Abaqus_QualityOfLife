@@ -6,11 +6,21 @@
  */
 import { expect, test, type Page } from './fixtures'
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { meshAndDeck } from './pipeline'
 import type { Job, Revision } from '../src/api'
 
 async function completedRun(page: Page, revision: Revision) {
   const { deck } = await meshAndDeck(page.request, revision)
+  const folder = join(tmpdir(), 'aqol-ranges-' + randomUUID())
+  mkdirSync(folder, { recursive: true })
+  const binding = await (
+    await page.request.post('/api/files/model/save', {
+      data: { revision: revision.id, path: join(folder, 'model.aqmodel') },
+    })
+  ).json()
   const run: Job = await (
     await page.request.post('/api/runs', {
       data: {
@@ -19,6 +29,8 @@ async function completedRun(page: Page, revision: Revision) {
         token: randomUUID(),
         name: 'Range evidence',
         mode: 'ABAQUS',
+        model_path: binding.path,
+        model_sha: binding.sha256,
       },
     })
   ).json()

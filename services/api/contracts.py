@@ -356,6 +356,12 @@ class Submit(Build):
     # Folder captured at submit. The worker publishes the .aqresult there after a
     # successful extraction, even if the browser tab is closed.
     output_dir: str | None = Field(default=None, max_length=1000)
+    # Server-verified saved-model binding. A new run requires one of these; the
+    # result folder is derived from the model file's folder, never from the
+    # request.
+    document: str | None = Field(default=None, max_length=64)
+    model_path: str | None = Field(default=None, max_length=1000)
+    model_sha: str | None = Field(default=None, max_length=64)
 
 
 class Job(BaseModel):
@@ -399,9 +405,62 @@ class Job(BaseModel):
     output_dir: str | None = None
     result_file: str | None = None
     publication: str | None = None
+    publication_error: str = ""
+    document: str | None = None
+    model_path: str | None = None
+    model_sha: str | None = None
     # Solver outcome, extraction outcome and result availability stay separate.
     result_state: str = "none"
     result: dict = Field(default_factory=dict)
+    # One server-computed simulated-progress summary: ordered plan, active
+    # step, last accepted increment/time and the 0–100 display percentage.
+    progress: dict = Field(default_factory=dict)
     extraction_error: str = ""
     salvage: int = 0
     cancel_scope: str | None = None
+
+
+class DocumentItem(Contract):
+    id: str
+    kind: Literal["model", "result"]
+    name: str
+    path: str
+    folder: str
+    sha256: str = ""
+    current_sha256: str | None = None
+    source: Literal["file", "draft", "legacy"] = "file"
+    archived: bool = False
+    missing: bool = False
+    changed: bool = False
+    read_only: bool = False
+    last_used: float
+    created: float
+    revision: str | None = None
+    project: str | None = None
+    job: str | None = None
+    generation: int | None = None
+    input_fingerprint: str | None = None
+
+
+class ImportDocuments(Contract):
+    paths: list[str] = Field(default_factory=list, max_length=200)
+
+
+class DocumentPage(Contract):
+    items: list[DocumentItem]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+    kind: str = "all"
+    anchor: float | None = None
+
+
+class RunPage(Contract):
+    items: list[Job]
+    total: int
+    page: int
+    page_size: int
+    pages: int
+    active: int = 0
+    state: str = ""

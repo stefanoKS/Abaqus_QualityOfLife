@@ -1,3 +1,4 @@
+import { registerTestMaterials } from './libraryFixture'
 /**
  * Gate A: both original OTR drawings through the normal built-app workflow.
  *
@@ -92,7 +93,7 @@ async function runOtrWorkflow(page: Page, request: import('@playwright/test').AP
     .click()
   await page.locator('.region-list button', { hasText: 'Region 1' }).first().click()
   await page.getByTestId('assign-material').click()
-  await page.getByLabel('Material card').selectOption({ label: 'Cellular EPDM' })
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Cellular EPDM' })
   await saveRevision(page)
   const saved = await currentRevision(page, request)
   const filled = saved.setup.faces.filter((face) => !face.cavity)
@@ -128,7 +129,7 @@ async function runOtrWorkflow(page: Page, request: import('@playwright/test').AP
   await page.mouse.down()
   await page.mouse.move(b.x, b.y, { steps: 8 })
   await page.mouse.up()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await expect(page.getByTestId('fixture-count')).not.toHaveText('0')
   await expect(workflow.locator('[data-stage="mounting"]')).toHaveAttribute(
     'data-state',
@@ -173,14 +174,16 @@ async function runOtrWorkflow(page: Page, request: import('@playwright/test').AP
 
   // Submit becomes available only for the current deck with valid run fields.
   await page.getByLabel('Run name').fill('OTR ' + file)
-  const submit = page.getByRole('button', { name: 'Submit Abaqus analysis' })
+  const submit = page.getByTestId('submit')
   await expect(submit).toBeEnabled({ timeout: 30000 })
   await expect(page.getByTestId('submit-reason')).not.toContainText('Prepare')
   return { revision: revisionId, deck: await page.getByTestId('deck-status').innerText() }
 }
 
 for (const file of ['OTR.dwg', 'OTR_single.dwg']) {
-  test(`${file} completes the normal workflow and prepares a two-step deck`, async ({
+  test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
+
+test(`${file} completes the normal workflow and prepares a two-step deck`, async ({
     page,
     request,
   }) => {

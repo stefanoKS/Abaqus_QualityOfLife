@@ -109,16 +109,23 @@ test('Motion and Review show the measured assembly in both languages', async ({
   await expect(panel).toHaveAttribute('data-state', 'measured')
   const door = page.getByTestId('assembly-door')
   await expect(door).toContainText('1.8')
-  await expect(door).toContainText('downward')
-  await expect(door).toContainText('Yes')
+  // Stroke, angle and both displacement components are shown separately.
+  await expect(door).toContainText('10.000 mm · -90.000°')
+  await expect(door).toContainText('ΔX +0.000 mm · ΔY -10.000 mm')
+  await expect(door).toContainText('Moving')
+  await expect(door).toContainText('Contact predicted along the prescribed path')
+  await expect(door).toContainText('1.800 mm (18 %)')
   // Travel past the gap is reported, never presented as guaranteed contact.
   await expect(page.getByTestId('assembly-contact-caveat')).toBeVisible()
 
-  // The same measured numbers are localized, including the direction word.
+  // The same measured numbers are localized, including the contact side and
+  // the explicit assessment basis.
   await page.locator('.lang-button').click()
   await expect(panel.getByRole('heading', { name: '組立初期位置' })).toBeVisible()
-  await expect(door).toContainText('下方向')
-  await expect(door).toContainText('上側')
+  await expect(door).toContainText('ΔY -10.000 mm')
+  await expect(door).toContainText('シールの上側')
+  await expect(door).toContainText('移動中')
+  await expect(door).toContainText('初期の未変形シール形状')
 
   await page.locator('.lang-button').click()
   await expect(page.getByTestId('assembly-diagnostics')).toHaveAttribute(

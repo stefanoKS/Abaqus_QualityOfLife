@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from packages.engineering import portable
 from services import store
 from services.api.main import app
-from support import create_model, prepared, run_worker, start_run
+from support import bind_model, create_model, prepared, run_worker, start_run
 
 from fake_abaqus import install as install_fake_abaqus
 
@@ -113,20 +113,18 @@ def test_result_file_is_published_after_extraction_and_opens_read_only(
     with api_for(monkeypatch, tmp_path / "first", launch) as api:
         revision = create_model(api, "Portable result", example=True)
         _, deck, _ = prepared(api, revision)
-        run = start_run(api, revision, deck)
-        # Capture the output folder at submit time, on the same job row.
+        run = start_run(api, revision, deck, folder=output)
+        # The server derives the sibling folder from the saved model file.
         submitted = api.get("/api/jobs/" + run["id"]).json()
-        assert submitted["output_dir"] is None
+        assert submitted["output_dir"] == str(output)
         run_worker()
         run_worker()
         completed = store.job(run["id"])
         assert completed["status"] == "Completed", completed["diagnostic"]
-        packaged = api.post(
-            "/api/files/result/package", json={"job": run["id"], "folder": str(output)}
-        )
-        assert packaged.is_success, packaged.text
-        path = Path(packaged.json()["path"])
+        assert completed["publication"] == "Saved"
+        path = Path(completed["result_file"])
         assert path.is_file() and path.suffix == ".aqresult"
+        assert path.parent == output
         index = json.loads((store.job_dir(run["id"]) / "results.json").read_text())
         frame_names = [frame["file"] for frame in index["frames"]]
 
@@ -145,6 +143,32 @@ def test_result_file_is_published_after_extraction_and_opens_read_only(
         for frame in frame_names:
             assert api.get(f"/api/jobs/{job['id']}/artifacts/{frame}").is_success
         assert api.get(f"/api/jobs/{job['id']}/artifacts/history.csv").is_success
+
+
+def test_complete_legacy_result_opens_at_100_with_original_worker_snapshot(monkeypatch, tmp_path):
+    from scripts.manufactured_result_fixtures import write_arrows
+
+    files = tmp_path / "packages"
+    files.mkdir()
+    write_arrows(files)
+    package = portable.read_container(files / "arrows.aqresult", portable.RESULT_KIND)
+    members = package["members"]
+    origin = json.loads(members["provenance.json"])
+    origin.pop("result", None)
+    origin["job"].update(solver="Succeeded", extraction="Running", ended=None)
+    members["provenance.json"] = json.dumps(origin).encode()
+    legacy = files / "legacy-complete.aqresult"
+    portable.write_container(legacy, portable.RESULT_KIND, members, {"name": "Legacy complete"})
+    with api_for(monkeypatch, tmp_path / "data") as api:
+        opened = api.post("/api/files/result/open", json={"path": str(legacy)}).raise_for_status().json()
+        assert opened["status"] == "Completed"
+        assert opened["progress"]["percent"] == 100
+        assert opened["result"]["summary"]["extraction_outcome"] == "Running"
+        with store.connection(True) as db:
+            db.execute("UPDATE jobs SET extraction='Running' WHERE id=?", (opened["id"],))
+        store.initialize()
+        restored = store.job(opened["id"])
+        assert restored["progress"]["complete"] and restored["status"] == "Completed"
 
 
 def test_truncated_and_unsupported_result_files_leave_the_document_intact(
@@ -205,6 +229,7 @@ def test_the_worker_publishes_two_distinct_results_without_a_browser(monkeypatch
             inputs.append((revision, deck))
         runs = []
         for index, (revision, deck) in enumerate(inputs):
+            binding = bind_model(api, revision, name=f"auto-{index}", folder=output)
             run = api.post(
                 "/api/runs",
                 json={
@@ -214,9 +239,11 @@ def test_the_worker_publishes_two_distinct_results_without_a_browser(monkeypatch
                     "name": f"Auto run {index}",
                     "mode": "ABAQUS",
                     "cpus": 1,
-                    "output_dir": str(output),
+                    "model_path": binding["path"],
+                    "model_sha": binding["sha256"],
                 },
             ).json()
+            assert run["output_dir"] == str(output)
             runs.append((run, revision))
         # The worker is the only actor from here: no browser request is needed.
         from services.worker.__main__ import once
@@ -259,3 +286,49 @@ def test_failed_extraction_refuses_to_publish_a_result_file(monkeypatch, tmp_pat
         )
         assert not response.is_success
         assert "extraction" in response.text.lower()
+
+def test_a_compatible_mesh_from_an_earlier_revision_travels_with_the_model(
+    monkeypatch, tmp_path
+):
+    """A motion-only edit keeps the mesh reusable; Save As must embed it.
+
+    The APLR workflow saves its 10 mm motion after meshing, so the prepared
+    model file is written on a newer revision than the mesh job. Identity is the
+    mesh inputs, not the revision that happened to queue the job.
+    """
+    launch = install_fake_abaqus(tmp_path / "launch")
+    path = tmp_path / "cross-revision.aqmodel"
+    with api_for(monkeypatch, tmp_path / "first", launch) as api:
+        revision = create_model(api, "Cross revision model", example=True)
+        revision, _deck, mesh = prepared(api, revision)
+        setup = revision["setup"]
+        setup["motion"]["stroke"] = 9.0
+        setup["motion"]["angle"] = -90.0
+        saved = api.put(
+            "/api/projects/" + revision["project"],
+            json={"base": revision["id"], "setup": setup},
+        ).raise_for_status().json()
+        assert saved["id"] != revision["id"]
+        assert saved["mesh_compat"] == mesh["mesh_compat"]
+        written = save_model(api, saved, path)
+        assert written.is_success, written.text
+        members = portable.read_container(path, portable.MODEL_KIND)["members"]
+        assert "mesh.json" in members
+        assert "mesh-identity.json" in members
+        assert "fixture.json" in members
+
+    # A fresh installation restores the compatible mesh and the reviewed fixture,
+    # so Prepare is available without reselecting anything.
+    with api_for(monkeypatch, tmp_path / "second", launch) as api:
+        opened = api.post("/api/files/model/open-info", json={"path": str(path)})
+        assert opened.is_success, opened.text
+        restored = opened.json()
+        assert restored["restore"]["mesh"] == "restored"
+        assert restored["restore"]["fixture"] == "restored"
+        document = api.get(
+            "/api/revisions/" + restored["revision"]["id"] + "/readiness"
+        ).raise_for_status().json()
+        assert document["can_prepare"] is True, document["setup_issues"]
+        assert document["counts"]["mesh_artifact"] == "ok"
+        assert document["counts"]["fixture_count"] > 0
+        assert document["assembly"]["door"] is not None

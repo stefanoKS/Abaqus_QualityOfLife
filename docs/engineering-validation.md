@@ -1,8 +1,453 @@
 # Engineering validation
 
+The 29 November UI and documentation pass added no licensed case or physical measurement. Browser layout and file-binding reproductions are recorded in the [implementation report](implementation-report.md). The separate APLR partition case below is a licensed native run. For other engineering decisions, use the case-specific model, mesh, output and limitations recorded below.
+
+## OTR v2 partitioned bulb wall and 80-node fixture · supplied result · 2026-11-29
+
+This case reuses the supplied `tejunsho_v2` pair; **no new solver was run**. The manual is internal
+and is maintained under `docs/manual/internal/`. Working evidence is kept in ignored local storage.
+
+| Item | Value |
+|---|---|
+| Drawing | OTR.dwg, 16,547 bytes, SHA-256 `39543a3cadf385da1eefa4192e3837138d448a10157986a41e73383f6f065f4e` |
+| Partition | Two guides: (7.405723, 21.879437)→(7.845560, 20.579708) and (13.065748, 10.642080)→(14.667380, 8.919837) mm |
+| Preview | 2 regions 86.432 / 34.629 mm², 4 split edges; mesh areas 86.479 / 34.647 mm² |
+| Materials | Region 1 A E17 (grey, 1.2e-9 tonne/mm³); Region 1 B E27H (red, 5.5e-10); CAE hyperfoam N=1 LONG_TERM |
+| Mesh | 2,160 nodes, 2,151 elements (CPS3 425, CPS4R 1,560, R2D2 166), 0.5 mm; digest `5db3ff0b…` |
+| Fixture | 80 labels, hash `d9f040e6…`; saved extents x 2.706766–3.497977, y 10.413122–13.032119 mm |
+| Deck | WSFIX 80, ENCASTRE; INP SHA-256 `6519608dd369c2dbb18a69e6d3abc94d4210e4633b08060c2571999945af0d32` = supplied job input_hash |
+| Run | `85c6855d-346d-4a59-986d-29044c74c677`; solver/extraction Succeeded; 102 frames, 2.000 s |
+
+### Setup
+
+Body 14.14 mm at 45°, 1.0 s (Δ = 9.99849, 9.99849 mm; initial clearance 7.80929 mm; contact at
+80.8% of travel); door 10 mm at −90°, 1.0 s. Solver thickness t = 1 mm; reporting width W = 100 mm;
+total force normalization; door-pressure output enabled. Both cavities remain unassigned.
+
+### Measured values (frame 102/102, 2.000 s)
+
+- Probe `WS-1` node 385: **U2 = −4.732 mm** (×1).
+- Door pressure peak `Section 2` node 536: station **13.2066 mm**, **28.3643 kPa**
+  (0.0283643 MPa), CNORMF (0.0102348, 0.00968571) N.
+- Closing force **6.0377 N** at W = 100 mm; **0.060377 N/mm**; RF2 = −0.060377 N.
+- Reopening the same `.aqresult` reproduced node 385 / U2 −4.732 mm.
+
+### Limitations
+
+The result is supplied, not produced in this pass. The UI fixture clear/re-drag at printed precision
+produced 78–81 boundary labels in rehearsal; the saved 80-label set and its exact INPUT hash were
+verified, and the guide documents add/except recovery. Exact UI reproduction of the 80-label set
+remains an open tooling/precision item.
+
+## APLR partitioned seal · licensed native run · 2026-11-29
+
+This is a **licensed Abaqus/Standard 2024 execution**, not a manufactured result. It supports the
+APLR partition manual handoff. All APLR artifacts are local
+under `.local/manual-aplr/` and must not be uploaded.
+
+### Model and identities
+
+| Item | Value |
+|---|---|
+| Drawing | `examples/APLR.dwg`, 52,493 bytes, SHA-256 `d4f4d58e7ef8982b7ff35830dfae8fb6e07c922aa8921373f8af4c0307f20169` |
+| Partition | Region 1, guide (31.10, 36.00) → (31.10, 44.00) mm; seam x = 31.10, y = 38.147–39.973 mm |
+| Children | `Region 1 A` body 114.714119 mm²; `Region 1 B` lip 4.885552 mm²; parent 119.599670 mm² |
+| Cavities | Cavity 1 and Cavity 2 retained, empty |
+| Mesh | 5,001 nodes, 5,272 elements (CPS3 1,209, CPS4R 3,883, R2D2 180); digest `5af492bffe552ca9…` |
+| Mesh quality | 418 mesh-only spans; FE boundary deviation 0.004988 mm (limit 0.02 mm) |
+| Fixture | 261 reviewed nodes, hash `e1f0c12f…`; INP WSFIX 261 labels with an identical label set |
+| INP | SHA-256 `4aac2be6612f1b282adf2e7884b378a100fd683e399d84c323a2c9c0940dd2ad`; 2 solid sections REGION_1/2 |
+| Run | `1983be30-5115-4aa7-b358-889b2f897146`; solver Succeeded, extraction Succeeded, publication Saved |
+| ODB | 35,284,320 bytes, SHA-256 `d36c6b39e7baa48067ffd85f49fe0ef8784fafc232cd069783b6d23c1093e90b` |
+| Result | 17,502,446 bytes, SHA-256 `472036c8a526be323ab583e84f3a69c2639b08a65f28eca48ec3709f00841efa` |
+
+### Units and analysis setup
+
+2D plane stress, N–mm–s–tonne. Solver thickness **t = 1 mm**; reporting width **W = 100 mm**;
+force normalization total. Step 1 `Body seating`: body panel 10 mm at +90° (up), 1.0 s. Step 2
+`Closing`: door panel 10 mm at −90° (down), 1.0 s. Angle convention: +X = 0°, +Y = 90°, positive
+counter-clockwise. Contact is hard with friction 0.7 for the door↔seal and seal↔seal pairs;
+door-pressure output (CPRESS/CNORMF on door nodes) was enabled. Both child materials are
+demonstration linear-elastic cards E = 6.2 MPa, ν = 0.44, ρ = 1.15 × 10⁻⁹ tonne/mm³ (version 1);
+the lip card differs only in colour.
+
+### Execution and warnings
+
+Abaqus checked out the Standard license and completed 63 body increments and 78 accepted closing
+increments (83 attempts, 5 retries) to total time 2.000 s. The `.msg` file contains three unconnected-region warnings (the seal and the
+two rigid panels) and contact-penetration warnings during Closing (maximum reported penetration
+0.1215 mm at node WS-1.696); there were no solver errors. The submitted job's pre-solve geometric
+prediction from the partitioned FE mesh gives a body clearance of **5.64148 mm initially** and
+**0.00879 mm at full 10 mm travel** (path minimum); all **51** saved body-seating history samples
+record zero RF1/RF2, so the body does not contact. The door contacts during Closing. These values
+are geometric predictions and a single measured response, not physical validation.
+
+### Measured values
+
+At frame 102/102 (2.000 s, Closing), field `U2`:
+
+- Probe `WS-1` node 641: **U2 = −0.9034 mm** (deformation scale ×1).
+- Door pressure peak: `PANEL-1` node 7, station **13.7453 mm**, **87.5239 kPa**
+  (native 0.0875239 MPa); CNORMF (−0.00110405, 0.0402165) N.
+- Original-profile-node CSV: station 13.745331457 mm, CPRESS 87.523907423 kPa — equal to the
+  displayed values within display rounding.
+- Force curve at the closing endpoint: 15.431220829 N at W = 100 mm, 0.154312208 N/mm, reference
+  RF2 = −0.154312208 N.
+
+The sibling `.aqresult` was reopened through Dashboard as job
+`203ce309-e442-4ebd-b3ba-dc88c0a8753d` and reproduced `WS-1` node 641, U2 = −0.9034 mm.
+
+### Limitations
+
+This case demonstrates import → partition → new mesh/fixture → licensed solve → extraction →
+measured readout → reopen for the partitioned APLR model. It does **not** establish mesh or time
+convergence, a physically validated force/pressure magnitude, or contact onset beyond the measured
+single run. The 10 mm door travel produces overclosure warnings; a smaller-stroke or refined-mesh
+sensitivity case is required before correlating with test data.
+
+## Results, material assignment and mounting verification · 2026-11-29
+
+A fresh isolated import and Prepare of the edited APLR drawing (SHA-256 prefix
+`d4f4d58e7ef8`) produced the same 10 mm input deck, SHA-256
+`7f06d80d45d0e96a67d31dd46a1b20389de46cab78a48a386f6bbf436d26476e`.
+An independent traversal of that mesh found 828 cells below 0.10 mm, a 95th
+percentile neighbour size ratio of 1.2881 and a maximum of 1.9816. The
+continuum retained two cavities and the selected fixture contained 41 nodes.
+This verifies the reported distribution on this fixture. It does not establish
+a theoretical minimum cell count or a converged force response.
+
+The retained native two-step Standard 2024 status file
+(job `c4c31b04-809d-4f25-9ee5-27660e16e8d9`) has the same three-line table
+heading as the engineer's example. The repaired parser returned step 2,
+increment 38, step time 0.500 s. For the supplied 1 s + 1 s plan, a CRLF
+replay reached 49% at the end of step 1, 80% at step 2 time 0.620 s, and
+99% at step 2 time 1.00 s. The unsuccessful `1U` attempt retained the prior
+accepted increment. The publication tests cover the 99% to 100% transition.
+
+The DWG round-trip used a manufactured mesh with an outer boundary, a hole
+and two moving rigid profiles. At display scale 2, the native reader measured
+the lowest ordinates of the seal rings at 0.5 and 1.5 mm and the two panel
+ordinates at 0 and 4 mm. The drawing header reported AC1027 and millimetres.
+The retained `9efc065a` portable result reopened at 100%. Its original extraction
+snapshot recorded Running. The validated package contains complete measurements.
+Exporting frame 25 of 26 (Closing, 0.500 s, deformation scale 1) and reopening
+the [native DWG](../.local/evidence/a22-results/Closing-9efc065a-frame25-x1.dwg)
+found one 49-vertex door polyline and two closed seal polylines of 112 and 48
+vertices. These are software geometry measurements. This delivery used no new
+licensed solve.
+
+On `57bd8b27f672` in Edge, the 31-frame playback fixture completed 62
+transitions with a 222.2 ms median interval against the 220 ms target.
+The 95th-percentile absolute error fell from 78.6 ms to 18.6 ms, within
+the existing 50 ms limit. The camera stayed fixed through both loops.
+The final browser package `3ef2bda76852` measured a 222.2 ms median and
+25.6 ms 95th-percentile absolute error across 62 transitions. All 13 focused
+Edge cases passed, including the slow-frame recovery, both previous failures,
+native DWG download, the engineer's status format and APLR Prepare/reopen.
+
+## Mesh quality, accepted-STA progress and file-based runs · 2026-11-27
+
+Execution command: mesh-quality and file-workflow handoff
+on the working tree after `aeaa650` plus the uncommitted A19/A20 work. Disposable `SEAL_DATA` roots,
+isolated loopback servers and temporary model folders only; the operator instance was not contacted.
+**No licensed solver was launched and no Abaqus tokens were consumed.** Browser release
+`68a17ea7f1cf` (entry `index-CvAyCvnW.js`, API 3).
+
+### Fixtures
+
+The same SHA-256 fixtures as A20: edited APLR `d4f4d58e…`, archived APLR `18ef6c7a…`, OTR
+`39543a3c…`, OTR_single `52c9e554…`, native splines `b874fa51…` / `5a4b114f…`.
+
+### Mesh measurements (exact edited fixture, 0.5 mm, Gmsh 4.14.1)
+
+Metric: `h = sqrt(A)` for quads, `sqrt(4A/sqrt 3)` for triangles; neighbour ratio
+`max(h1,h2)/min(h1,h2)` across shared-edge pairs; shape quality is the minimum sine of oriented corner
+angles, normalised for triangles.
+
+| Quantity | Baseline A20 | Final |
+|---|---|---|
+| CPS3 / CPS4R / R2D2 | 1 535 / 4 425 / 180 | **1 203 / 4 002 / 180** |
+| Nodes | 6 026 | **5 117** |
+| `h < 0.10 mm` | **2 059** (6.957 % area) | **828** (−59.8 %) |
+| `h` min / p05 / p50 / p95 / max (mm) | 0.001075 / 0.03153 / 0.1226 / 0.2730 / 0.4393 | 0.02699 / 0.05449 / 0.1456 / 0.2643 / 0.4484 |
+| Neighbour p95 / max | 1.90217 / 67.1461 | **1.28811 / 1.98159** |
+| Neighbour pairs > 2 | 448 / 10 500 | **0 / 9 476** |
+| CPS3 min / p05 / median | 0.018694 / 0.21595 / 0.86677 | **0.468680 / 0.77349 / 0.91001** |
+| CPS4R min / p05 / median | 0.016614 / 0.66091 / 0.93508 | **0.458831 / 0.79168 / 0.94801** |
+| Quality < 0.2 / non-positive Jacobian | 117 / 0 | **0 / 0** |
+| Seal area / cavities (mm²) | 119.61580 / 108.55584, 20.71207 | 119.61968 / 108.53675, 20.71359 |
+| Filled area vs source 119.599670 | +0.0135 % | **+0.0167 %** |
+| Boundary / simplification deviation (mm) | 0.0049090 | **0.0049878** (≤0.005 / 0.02) |
+| Spans / covered source edges / absorbed doglegs | 392 / 1 959 / 0 | **417 / 2 807 / 91** |
+| Worker mesh seconds | 12.964 median (A20) | **3.83** |
+
+Guard trace: 417 candidates; 190 accepted as `same_ring_only` continuations, **0 `real_wall`**, 362
+continuation hits, 1 124 shared-vertex skips, 3 rings. The 1 µm chord `ed4f4d58e7e_814` is absorbed into
+span `s159` with 0.000536 mm deviation and recorded. The reviewed mounting band is re-meshed at
+0.064 mm with a 0.50/mm growth; 0.065 mm yields 39 fixtures and 0.064 mm yields the required 41, audited
+with Gmsh 6/1 (the only tested setting that produces 41).
+
+### Protected engineering outcomes
+
+| Case | Deck SHA-256 | Fixture | Contact |
+|---|---|---|---|
+| Edited APLR 10 mm | `7f06d80d45d0e96a67d31dd46a1b20389de46cab78a48a386f6bbf436d26476e` | **41 WSFIX**, 58/122 R2D2 | closest gap **0.007868807 mm** (source reference 0.007620322; Δ0.25 µm), body SPOS dot **+1.000000** |
+| Edited APLR 10.1 mm | `38d5ec3319a4961d4bd1d0e4a7d866ef80b4b1464a3fc83df0a02cf90440caf1` | 41 WSFIX | first contact **10.008852 mm** (source reference 10.008575) |
+| Archived APLR 10 mm | `3e76f71e…` (unchanged) | 14 WSFIX | 0.003302762 mm miss |
+| OTR / OTR_single | `c8cc96d3…` / `5a7119cf…` (unchanged) | 10 / 10 | 9.0551 / 8.1912 mm predicted contacts |
+
+One filled section, both cavities, signed two-step motions and one section per region hold in every
+case. FE area error is +0.0167 % vs source; cavity errors −0.036 % / −0.017 %.
+
+### Accepted-STA progress replay
+
+Anonymised native rows, written incrementally, replayed through `launcher.progress` →
+`store.record_progress` → API → built Edge browser:
+
+| Write | STA row | API percent |
+|---|---|---|
+| first increment | `1 1 1 0 2 1 0.020 0.020 0.020` | 1 |
+| body step complete | `1 12 1 0 2 2 0.500 0.500 0.020` | 49 |
+| closing at 0.260 | `2 26 1 1 0 1 0.760 0.260 0.02000` | **75** |
+| partial tail `2 27 … 0.8` (no newline) | ignored | 75 (increment 26 retained) |
+| solver complete, awaiting extraction | — | 99 |
+| extraction complete, publication failed | — | 99 + retry |
+| publication saved | — | 100 |
+
+A 2 s body step + 8 s door step at local time 3 s gives elapsed 5 s and **49%**. Dashboard rows and
+Diagnostics show the same values; a browser reload keeps 75%. Unsupported status formats, absent files
+and unknown steps return a “waiting for solver progress” state instead of a fabricated fraction.
+
+### File and pagination evidence
+
+`.local/evidence/mesh-file-progress-2026-11-27/evidence.json`: 25 seeded model and 25 seeded result
+documents each page 10/10/5; two runs of one saved model produced distinct files beside it
+(`APLR-closure-20261127-071202-0a8d9452.aqresult` and `…-071205-46e16d53.aqresult`, SHA-256
+`7796b271…` / `feff1ad8…`); a missing binding and a mismatched `output_dir` both returned 422; a real
+saved-model run published its result beside the model with `publication=Saved`.
+
+### Solver status
+
+No solver was launched. Contact onset, convergence, pressure/force magnitude and physical correlation
+are not established by this record.
+
+### Release regression
+
+Python on the final tree: **527 passed, 1 skipped**. i18n 1,175 keys, encoding 48 files, typecheck and
+build pass, schema additive. Full isolated browser suite on release `68a17ea7f1cf`: **186 passed,
+23 failed, 11 skipped** (220 tests, 31.0 min). The 23 failures are preparation/readiness and camera
+timing under the single long-lived 220-test server, not assertion regressions: every failing file was
+rerun in five isolated groups on the same build and gave **63 passed, 2 skipped, 0 failed**. The
+full-suite failures and the reruns are preserved in
+`.local/evidence/mesh-file-progress-2026-11-27/`; they are not hidden by the reruns.
+
+## Dense APLR meshing and separated-path contact · 2026-11-26
+
+Supports the combined mesh and Prepare handoff on the working tree
+after `aeaa650`. This is **generated-deck and geometric evidence**, not solver physics. No licensed
+solver was launched. All runs used disposable `SEAL_DATA` roots; the operator instance and its artifacts
+were not contacted. Build `9b0a3673c918`.
+
+### Fixtures (SHA-256)
+
+| Fixture | SHA-256 | Role |
+|---|---|---|
+| `examples/APLR.dwg` | `d4f4d58e7ef8982b7ff35830dfae8fb6e07c922aa8921373f8af4c0307f20169` | edited dense seal; 2,820 straight seal edges; zero SPLINE |
+| `examples/APLR.bak` | `18ef6c7a12f558dd882ddeba21f2e0e25a1ddea03465ce2ca50d43f1e97434fa` | archived reference; copied to a temporary `.dwg` |
+| `examples/spline_test.dwg` | `b874fa5168a219ef2779de1b957844b256147390ad274e19ebeab06718794fa9` | 2 control-point splines, 1 closed face |
+| `examples/spline_test.bak` | `5a4b114f420bf0a81fe9362412b91f2a2bd5e9792306185e039b3d0970b404de` | 1 fit-point + 1 control-point spline |
+| `examples/OTR.dwg` | `39543a3cadf385da1efa4192e3837138d448a10157986a41e73383f6f065f4e` | positive two-panel control |
+| `examples/OTR_single.dwg` | `52c9e554a722a137bfcde999e608a2e6a2535bd70e78072cfa48d43ca9a88a35` | positive single-cavity control |
+
+### Edited APLR mesh (0.5 mm global size, recombination)
+
+| Quantity | Baseline (unsimplified) | Final (mesh-only spans) |
+|---|---|---|
+| Seal spans / covered edges | 2,820 chords, no span | **392 spans / 1,959 edges** (862 chords retained by the near-wall guard) |
+| Continuum elements | 50 CPS3 + 78,151 CPS4R | **1,535 CPS3 + 4,425 CPS4R** (5,960 deformable) |
+| R2D2 | 180 | 180 |
+| Nodes | 79,767 | **6,026** |
+| Filled area | 119.59967 source | **119.61580 FE** (+0.0135 %) |
+| Cavity areas | 108.57542 / 20.71712 source | **108.55584 / 20.71207 FE** (−0.018 % / −0.024 %) |
+| Holes / filled components | 2 / 1 | **2 / 1** |
+| Minimum ring separation | 1.18540 (prototype) | **1.18746** |
+| FE boundary error, CAD→FE | 0.004777 (door only, unsimplified) | **0.004909 outer, 0.004551 cavity, 0.004777 door** |
+| FE boundary error, FE→CAD | not measured before | **0.004598 outer, 0.004319 cavity, 0.0 door** |
+| Simplification deviation | — | **0.004909 mm** (0.005 budget) |
+| CPS3 quality (scaled) | — | min **0.0155**, p05 0.1796, median 0.8108 |
+| CPS4R quality (scaled) | — | min **0.0166**, p05 0.6609, median 0.9351 |
+
+The 0.02 mm FE criterion holds in both directions. The 1 µm CAD hairline on the dense drawing produces
+the single worst triangle; it is a drawing feature, not a span artifact.
+
+Fresh MESH worker timings on this machine: baseline (clean `aeaa650` worktree, unsimplified) 194.196 /
+193.552 / 193.164 s, median **193.552 s**; final (same tree) 13.142 / 12.964 / 12.924 s, median
+**12.964 s**. The speedup is **14.9×**, above the proposed 5× target. The absolute times vary with
+machine load; the compared pairs were run back-to-back in the same conditions.
+
+### 10 mm and 10.1 mm Prepare cases
+
+| Input | Body stroke | Closest body gap (FE) | Source-geometry gap | Prepare | DECK job | INP SHA-256 |
+|---|---:|---:|---:|---|---|---|
+| Edited APLR | 10 mm | **0.007620322 mm** | 0.007620322 mm | HTTP 200, warning only | `a1de1a93-71ef-4f1d-97e5-980cbcf3c99b` | `e930ab0e118ede02b6dc5687399b45d5d2dbecaf2e3fb35f4d2094be8a0b1666` |
+| Edited APLR | 10.1 mm | 0 mm at fraction **0.99094775** | 0.990948 | HTTP 200 | `06903179-e312-44c6-bb46-8f20fd511ce0` | `1104feccf5e6746a230285c8a4894c9848093ff27bfddecf0179f69f2f4ee88b` |
+| Archived APLR | 10 mm | **0.003302762 mm** | 0.001926478 mm | HTTP 200, warning only | `15abd3a5-4a3f-487b-a900-f3a081e7d058` | `3e76f71ed16cbf96df543fd6a5b16fe93be90d1b6a9059e63e2d69fd2f3d6ee9` |
+
+The 10.1 mm first contact is **10.00857 mm** of body travel. Both 10 mm cases report a non-blocking
+`motion.path_misses_seal` warning with the gap, the end-of-stroke clearance and the reference gap, and
+Prepare stays enabled; `can_prepare` is true in all three. Every deck contains Body seating then Closing,
+body +10/+10.1 and door −10 mm, one solid section, WSFIX equal to the reviewed set, 58 door and 122 body
+R2D2 elements, and the independent SPOS check gives min dot **+0.999989** (door) and **+1.000000** (body).
+
+### Independent geometry oracle
+
+| Case | Independent expectation | Production | Acceptance helper |
+|---|---|---|---|
+| Collinear slide `[0,1]` +2 into `[2,3]` | t = 0.5, witnesses (2,0) | t = 0.5, (2,0)/(2,0) | t = 0.5 |
+| `(−5,3)–(0,1)` + `(0,−2)` into `(−2,0)–(2,0)` | t = 0.5, (0,0) | t = 0.5, (0,0)/(0,0) | t = 0.5 |
+| Near-parallel archived body pair (1.9 mm apart at the numerical crossing) | no hit | **no hit** | no hit |
+| Horizontal panel from y=3 to y=−2 through a 0–2 mm seal | min 0, final 2 mm | **min 0.0, final 2.0 mm** | n/a |
+| Random 600 pairs vs swept-region oracle | no false/missed hit | agrees; witnesses on both segments | agrees |
+
+A 0.5 mm neighbourhood of a stopped-short path is no longer contact evidence: the exact minimum pair is
+used, and a tie whose local sides genuinely oppose still raises `panel.contact_side_ambiguous`.
+
+### Native spline verification
+
+| Fixture | Splines | Face | Mesh boundary vs analytic | Prepare |
+|---|---|---|---|---|
+| `spline_test.dwg` (control points) | 2 | 1 closed | 0.0190 mm CAD→FE (tolerance 0.02) | Closing deck completed |
+| `spline_test.bak` (fit + control) | 2 | 1 closed | 0.0015/0.0190 mm; fit-point errors ≤ 0.00127 mm | Closing deck completed |
+
+The open profile stays an inspectable curve with the existing closure diagnostic; the closed native
+spline keeps its exact OCC curve (no sampling fallback was needed).
+
+### Limits
+
+Contact onset, convergence, pressure and force are not solver measurements. The deck is a valid,
+verified input deck; the requested acceptance endpoint stops there. The 1 µm hairline quality and the
+remaining readiness cost are recorded as engineering observations, not failures.
+
+## Assembly geometry, motion and contact-side validation · 2026-11-26
+
+This section supports the assembly-validation delivery on the working tree after `aeaa650`. It records
+**code-level geometry and generated-deck evidence**, not solver physics unless a native case is named.
+Native Abaqus execution is recorded separately below once it has actually been performed.
+
+### Reproduced baseline defects (audited commit `aeaa650`)
+
+| Defect | Baseline behaviour | Reproduction | Correction |
+|---|---|---|---|
+| Vertical-only restriction in directional mode | `no_x_overlap` raised when a profile had no X overlap with the seal and found no contact, even for a valid arbitrary-direction path | `tests/test_two_step.py::test_g_no_overlapping_x_range_assessed_not_rejected` (was `_rejected`) and `tests/test_assembly_geometry.py::test_panel_beside_the_seal_reaches_it_without_initial_x_overlap` | Stage C classifies the complete path; no X/Y overlap is never a validity criterion |
+| Motion away was a blocker | `motion_away` raised for an intentional withdrawal or a miss | `test_d_wrong_sign_travel_is_reported_and_legacy_vertical_rejects_it` and the API test `test_motion_away_is_a_warning_and_the_prescribed_deck_is_written` | Non-blocking warning; the prescribed deck is written exactly |
+| Endpoint-only approach test | `approaching = final_distance < initial_distance` missed a closest approach in the middle of the path | `test_closest_approach_occurs_midway_and_then_separates` | Exact distance from the swept parallelogram region to the material boundary |
+| Sampled penetration test | Endpoints + midpoints could miss a thin lip between samples; a full crossing with all original endpoints outside was only caught when a midpoint happened to fall inside | `test_thin_lip_between_sampled_points_is_detected`, `test_endpoint_and_full_crossing_penetration` | Line-versus-material-region intersection with strict interior probes |
+| False penetration depth | `depth = min(-minimum, maximum)` labelled a vertical overclosure as physical penetration depth | `test_f_initial_door_penetration_is_rejected` (curved crown: measured intersecting length and interior witness, no `depth`) | Reports intersecting length, affected element count and deepest measured interior witness |
+| Zero-clearance orientation | A stationary panel touching the seal had no nearest-point vector, so a hold with valid initial contact was rejected | `test_stationary_body_touching_the_seal_is_a_valid_deck`, `test_stationary_door_on_the_crown_is_a_valid_deck` | The element line's own material side decides the SPOS direction; genuine opposing material sides stay a blocker |
+| Shared vertical-ambiguity message | `panel.contact_side_ambiguous` was mapped to `motion.side_ambiguous`, i.e. a contact-orientation failure was reported as a vertical-position problem | `test_contact_orientation.py::test_opposing_local_normals_are_ambiguous` plus the identity mapping in `services/readiness.py` | Readiness keeps the specific contact-orientation code |
+| One role hid the other | An exception from the door assessment discarded the valid body measurement | `test_role_failure_does_not_hide_the_other_measurement` | Per-role results and issues; independent blockers are all reported |
+| Two-step certainty overstated | A door miss against undeformed geometry was not labelled conditional on Step 1 | `test_door_miss_in_two_step_is_provisional_not_a_blocker`; API `motion.door_contact_conditional` | Explicit `undeformed_reference_conditional` basis |
+| Hold display | `hold = motion.hold === true || motion.travel_mm === 0` showed a horizontal 10 mm movement as a hold | `apps/web/tests/assembly-diagnostics.spec.ts::a horizontal stroke is displayed as movement, not as a hold` | `travel_mm` remains the signed Y component; the hold flag and stroke are displayed separately |
+| Stale assessment | Diagnostics were rendered with `dirty={false}`, so an old saved measurement sat next to edited motion values | `assembly-diagnostics.spec.ts::a pending edit marks the previous assessment stale` and `rapid motion edits settle on the newest assessment` | Pending save/validation marks the measurement stale; late responses are discarded by request identity |
+
+### Material domain and placement cases (measured)
+
+| Fixture | Coordinates / geometry | Expected | Actual |
+|---|---|---|---|
+| Solid rectangle | 0–10 × 0–2 mm; panel y = 3 | separated, clearance 1 mm | separated, **1.000 mm** |
+| Exact tangent | panel y = 2 | touching, not penetration | touching, **0.000 mm** |
+| Boundary-coincident | panel y = 0 | touching, not penetration | touching, **0.000 mm** |
+| Endpoint penetration | (5,1)→(15,1) | penetrating, 5 mm inside | penetrating, intersection length **5.0 mm** |
+| Full crossing, endpoints outside | (−5,1)→(15,1) | penetrating | penetrating, **10.0 mm** |
+| Thin lip | 0.02 mm lip at x = 2.5; panel y = 2.5 from 0→10 | penetrating despite all samples outside | penetrating, **0.020 mm** |
+| Hollow cavity | 10×4 block with 6×2 hole; panel inside | cavity, not penetration | cavity, clearance **1.0 mm** |
+| Crossing a cavity wall | (1,2)→(3,2) | penetrating | penetrating |
+| Concave U | notch at top centre | notch is empty | separated, **0.5 mm** |
+| Multiple regions | two 2×2 blocks | union, interfaces not external contact | area **8.0 mm²**, both regions detected |
+| Near tolerance | 5e-6 mm above the boundary | uncertain | uncertain |
+| Corner touch | endpoint at (10,2) | touching | touching |
+| Translation | whole fixture +(1000,−250) | same class/clearance | same |
+| Rotation | whole fixture 37° | same class/clearance | same |
+| Subdivision | one segment split into 20 collinear pieces | same class/length | same |
+| Repeatability | two identical calls | identical result | identical |
+
+Cavity/segment parsing is also exercised by the existing `tests/test_two_step.py` rectangular-tube
+cavity case and the hollow-bulb meshes.
+
+### Directional motion cases (measured)
+
+| Case | Stroke / angle | Expected | Actual |
+|---|---|---|---|
+| Horizontal above the seal | 10 mm / 0° | moving, tangential, ΔY = 0 | moving; ΔX **+10.000**, ΔY **+0.000**; tangential; min **1.000 mm** |
+| Beside the seal, reaches it | 25 mm / 0° or 180° | contact without initial X overlap | contact, first fraction in **[0,1]** |
+| Oblique quadrants | 4 mm / 45°,135°,−45°,−135° | canonical delta | delta equals `motion.delta` in all four |
+| Stops short | 5 mm / −90° from an 8 mm initial gap | warning, min clearance 3 mm | approaching, min **3.0 mm** |
+| Moves away | 5 mm / +90° | warning, no contact | away; final clearance > initial |
+| Closest approach midway | 40 mm / 180° | minimum inside the path | min **3.0 mm** at fraction **0.25–0.5** (flat-face tie) |
+| Contact midway | 25 mm / 180° | exact first contact | fraction **0.4** |
+| Zero stroke | 0 mm | hold, zero vector | hold, `[0,0]`, no contact |
+| Deck displacement | 4 mm / 30° | emitted U1/U2 equal the assessed delta | emitted lines equal `scalar(delta)` |
+| Legacy signed Y | travel −5.5 mm, schema 3 | preserved vertical motion | stroke 5.5, angle −90°, delta `[0,−5.5]`, path `prescribed` |
+
+### Contact orientation cases (measured)
+
+| Case | Expected | Actual |
+|---|---|---|
+| C-section, nearest surface is the lower lip | first hit upper lip; all SPOS normals `(0,+1)` | first fraction **0.75**; min dot **+1.0** |
+| Slanted endpoint-only hit | orient to the hit endpoint | min dot **>0.9** |
+| Reversed CAD edge order | same physical surface | min dot **+1.0** |
+| Initial lower-lip touch, moving up | reaches upper lip at t = 1.0 | first fraction **1.0** |
+| Initial upper-lip touch | t = 0 contact | first fraction **0.0** |
+| Near miss | no invented contact | no contact; supported deck |
+| Opposing local normals | blocker | `panel.contact_side_ambiguous` |
+| Stationary body touching the foot | valid, SPOS up, zero displacement | deck written; all BODY normals **>0.999**; `BODY_RP, 2, 2, 0` in both steps |
+| Stationary door on the crown | valid, SPOS down | deck written; all PANEL normals **<−0.999** |
+| Offset regression (drawn Y = 14, offset −15, up 2 mm) | first touch 1 mm, dot ≈ +1 | first fraction **0.5**; min dot **>0.99** |
+| Emitted deck independent parse | PANEL and BODY SPOS verified from deck connectivity | `rigid_spos_checks` min dot **>0.99** for both parts |
+
+### Two-step policy cases
+
+| Case | Expected | Actual |
+|---|---|---|
+| Door stroke 1 mm against a 1.8 mm undeformed gap, body seats up 5 mm | provisional warning, Prepare allowed | `motion.path_misses_seal` + `motion.door_contact_conditional` warnings; `can_prepare=true`; deck Completed |
+| Door initially penetrating (offset −3 mm) | blocker for both the writer and a direct API Prepare | `motion.initial_penetration` blocker; `POST /api/decks` **422** |
+| Body attained displacement in Step 2 | preserved | both steps carry the same `BODY_RP` displacement; no `op=NEW` |
+| Door and body offsets | independent, applied exactly once | instance lines `PANEL-1: 0., 2, 0.` and `BODY-1: 0., -2, 0.` |
+| Contact/friction after motion edits | unchanged | door 0.11, body 0.22, seal self 0.33 survive save/reopen and appear in the deck |
+
+### Performance (this machine, median of runs)
+
+| Section | Mesh nodes / continuum / R2D2 / boundary segments | Baseline full assessment | Modified full assessment |
+|---|---|---|---|
+| Hollow bulb, 0.5 mm | 708 / 567 / 48 / 184 | **101.8 ms** | **101.6 ms** |
+| Two-panel, 0.5 mm | 754 / 564 / 96 / 184 | **244.4 ms** | **202.4 ms** (−17 %) |
+| Fine hollow bulb, 0.2 mm | 3,671 / 3,329 / 120 / 442 | **538.2 ms** | **454.4 ms** (−16 %) |
+
+Stage breakdown for the fine mesh: material-domain build **6.9 ms**, placement **2.7 ms**, swept
+clearance **9.1 ms**, exact contact target **184.6 ms**, orientation **228.9 ms**. The exact segment
+sweep dominates; candidate pairs are now prefiltered by swept bounding box with an STRtree. Raw
+measurements are in `.local/evidence/assembly-validation/performance*.json` (ignored).
+
+### Native Abaqus 2024 — two small licensed cases
+
+Both cases ran through API → worker → Abaqus/Standard 2024 → extractor in a disposable `SEAL_DATA`
+root (`.local/evidence/assembly-validation/native-door`, `native-two`). Each used the public synthetic
+hollow-bulb section, a 1 mm plane-stress thickness, a 100 mm reporting width and the default 0.5 mm
+mesh. No operator data was used.
+
+| Case | Job | Deck / model | Solver outcome | Measured behaviour |
+|---|---|---|---|---|
+| N01 door-only closing | `caf90cdb-33a8-493b-81fa-2759c86c1383` | 2.5 mm at −90°, 0.5 s; 26 frames | **Completed**, 38 increments, 0 cutbacks, 0 errors, 52 iterations | Final U2 **−2.5 mm** exactly; final RF2 **−0.0122732 N** (1 mm thickness), total 100 mm force **1.22732 N**. Geometric prediction first contact **1.8 mm (0.72)**; first nonzero solver reaction at **1.9 mm / 0.38 s** (one 0.1 mm output frame after the prediction). |
+| N02 stationary touching body, then door closing | `c4c31b04-809d-4f25-9ee5-27660e16e8d9` | Step 1 body 0 mm (offset +1 mm ⇒ assembled on the foot), door held; Step 2 body held, door 2.5 mm at −90°; 0.5 s each | **Completed**, 76 increments, 0 cutbacks, 0 errors, 90 iterations | Body U2 **0.0 mm** and body reaction **0.0 N** in both steps (touching does not imply preload). Door reached U2 **−2.5 mm**; first door reaction at **1.9 mm** after the 1.8 mm prediction. Total door force **1.22728 N**. Deck holds `BODY_RP, 2, 2, 0` in both steps, no `op=NEW`, all three contact interactions present. |
+
+These two cases verify input acceptance, the sequential body-hold sequence, the stationary zero-clearance
+contact surface, and the geometric first-contact prediction to one output frame. They do **not** establish
+mesh/stroke convergence, a general force–displacement correlation, oblique/no-contact native behaviour,
+folded-panel behaviour or a reference-model regression; those remain outstanding.
+
 ## APLR native geometry, contact side and final 2D acceptance · 2026-11-26
 
-This section supports the [seven-gate handoff](final-results-and-aplr-handoff.txt). **No solver was
+This section supports the seven-gate handoff. **No solver was
 launched for this pass.** The only native input is the original DWG bytes and their ACadSharp decode;
 contact results are generated-deck geometry, and result-generation/cancellation evidence is
 manufactured test evidence through the existing launcher double. Retained licensed ODB values from the
@@ -110,7 +555,7 @@ opt-in native/licensed/retained-fixture cases, not ordinary regressions.
 
 ## Native failure and partial-result recovery · 2026-11-26
 
-This section supports the [partial-results execution handoff](partial-results-arrows-multiplier-handoff.txt).
+This section supports the partial-results execution handoff.
 It records three **native** Abaqus/Standard 2024 cases and distinguishes them from manufactured test
 evidence. No operator run on port 8765 was contacted. Source ODBs, locks, decks and retained packages
 were copied into ignored `.local` evidence roots; every source artifact was read-only.
@@ -204,7 +649,7 @@ then opens Results and the packaged file and writes the measured UI coordinates 
 
 ## Readable field output from a cancelled Closing run · 2026-11-26
 
-This reference supports the [partial-results execution handoff](partial-results-arrows-multiplier-handoff.txt). The isolated job database records `313893f2-7a6a-46ab-acb6-a1878922150f` as solver Cancelled and extraction Pending. Its last retained status line reports step time 0.855 s. The cancelled-run ODB has SHA-256 `5faf3255638e3cb033f1bd45b2b0ee6c9fa3bf38b3f0f94e430b036c45f528ea` and size 40,894,464 bytes. The inspection used a copy of the ODB and opened it with `readOnly=True` under the installed Abaqus 2024 Python. The original directory contains a retained lock file.
+This reference supports the partial-results execution handoff. The isolated job database records `313893f2-7a6a-46ab-acb6-a1878922150f` as solver Cancelled and extraction Pending. Its last retained status line reports step time 0.855 s. The cancelled-run ODB has SHA-256 `5faf3255638e3cb033f1bd45b2b0ee6c9fa3bf38b3f0f94e430b036c45f528ea` and size 40,894,464 bytes. The inspection used a copy of the ODB and opened it with `readOnly=True` under the installed Abaqus 2024 Python. The original directory contains a retained lock file.
 
 | Native Closing output | Read from the copy |
 |---|---|
@@ -219,7 +664,7 @@ A direct `odbAccess` read enumerated steps, frames, increments and field values.
 
 ## OTR curved-profile decks and resampled exports · 2026-11-26
 
-The [execution brief](otr-deck-and-resampled-exports-handoff.md) defines the slice. **No solver was
+The execution brief defines the slice. **No solver was
 launched for this delivery.** The deck path is input-generation evidence; the numerical export checks
 re-read two already accepted licensed result packages. Solver convergence, mesh/stroke sensitivity
 and physical correlation remain separate, unestablished work.
@@ -317,7 +762,7 @@ under `.local/evidence/otr-deck-exports/`, and `browser-full.log`.
 
 ## Door-panel contact pressure implementation · Gates A–F · 2026-11-25
 
-The [execution brief](door-panel-pressure-handoff.md) defines the feature. This delivery was
+The execution brief defines the feature. This delivery was
 implemented on the working tree after `001d2db` and exercised against the three supplied
 Abaqus/Standard 2023 ODBs and new licensed Abaqus/Standard 2024 runs. **Solver execution, extraction
 and the local numerical/UI acceptance are separate evidence from mesh sensitivity and physical
@@ -475,7 +920,7 @@ provenance stayed available. Local detail: [gate-e-reopen.json](../.local/gate-c
 
 ## Door-panel contact pressure reference and keyword pilots · 2026-11-25
 
-The [execution brief](door-panel-pressure-handoff.md) defines the feature and release gates. On checkout `001d2db` the [independent reader](../scripts/reference_door_pressure.py) opened all three supplied Abaqus/Standard 2023 ODBs read-only under Abaqus Python 2024. The final-step door nodal CPRESS and CNORMF, station and deformed position matched a separate native ODB traversal at all **1,824 stations** across the three closing frames. The three final seating frames contained **1,824 measured zero pressure/force samples** on those same profiles. The original INP and ODB SHA-256 hashes were unchanged after the inspection. The measured units use the N–mm convention.
+The execution brief defines the feature and release gates. On checkout `001d2db` the [independent reader](../scripts/reference_door_pressure.py) opened all three supplied Abaqus/Standard 2023 ODBs read-only under Abaqus Python 2024. The final-step door nodal CPRESS and CNORMF, station and deformed position matched a separate native ODB traversal at all **1,824 stations** across the three closing frames. The three final seating frames contained **1,824 measured zero pressure/force samples** on those same profiles. The original INP and ODB SHA-256 hashes were unchanged after the inspection. The measured units use the N–mm convention.
 
 | Reference ODB (SHA-256 prefix) | Final native frame | Upper profile, node | Station (mm) | CPRESS (kPa) |
 |---|---:|---|---:|---:|
@@ -526,7 +971,7 @@ GUI Material Library Manager file-open path, and direct N>1 Ogden/Polynomial hyp
 
 ## Independent file and CAE material software checks · 2026-11-25
 
-Release `81fc7a73aa30` previewed all 27 supplied CAE cards. The ordinary import endpoint registered two and skipped 25 when every source record was requested. Exporting the selected PA6 card returned the entire original 27-record library. A synthetic model with unregistered cards could prepare without a registry-related readiness finding. The [audit and execution handoff](file-open-materials-navigation-handoff.md) records the Hyperfoam source options, open-file and fixture reproduction, and full-suite outcomes. This audit used read-only access to operator metadata and disposable application runs. It adds no licensed solver, CAE GUI or physical-correlation evidence.
+Release `81fc7a73aa30` previewed all 27 supplied CAE cards. The ordinary import endpoint registered two and skipped 25 when every source record was requested. Exporting the selected PA6 card returned the entire original 27-record library. A synthetic model with unregistered cards could prepare without a registry-related readiness finding. The audit and execution handoff records the Hyperfoam source options, open-file and fixture reproduction, and full-suite outcomes. This audit used read-only access to operator metadata and disposable application runs. It adds no licensed solver, CAE GUI or physical-correlation evidence.
 
 ## Independent retained material-overlay replay · 2026-11-24
 

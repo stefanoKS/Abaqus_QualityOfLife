@@ -15,10 +15,11 @@ until you press a key. If it identifies another checkout on the same port, check
 idle workbench from its own launcher window, then double-click the launcher in the intended checkout.
 No login is required.
 
+The internal OTR procedure covers material partitioning, node constraints and the supplied simulation result. Read the [Japanese PDF](manual/internal/simulation-guide-ja.pdf). To revise a figure, open the [Word master](manual/internal/simulation-guide-ja.docx), replace the image using the adjacent `figures` folder, and export the PDF.
+
 ## 1. Layout
 
-On desktop, the drawing field stays fixed while the side panes scroll. In a short window,
-scroll the left pane below the assembly tree to reach the analysis actions.
+On desktop, the drawing field stays fixed while the workspace side panes scroll. Select **Results** in the workflow to find preparation and submission at the top of its properties.
 
 | Area | Contents |
 |---|---|
@@ -27,19 +28,22 @@ scroll the left pane below the assembly tree to reach the analysis actions.
 | Left work area | Two-column workflow (with per-step configuration state) and the assembly tree |
 | Property editor | Editor for the selected workflow stage or CAD entity; scrolls on its own |
 | Drawing field | White geometry, mesh and result viewport with zoom / fit tools on the right |
-| Analysis actions | Below the assembly tree in every setup stage. Includes **Prepare input deck**, **Submit Abaqus analysis**, deck status, inspection and download, run name, CPU count, launcher status and the active-run link |
+| Analysis actions | At the top of the Results properties. Includes **Prepare input deck**, **Save model and run…** (or **Submit Abaqus analysis** once the model is saved), deck status, inspection and download, run name, CPU count, launcher status and the active-run link |
 | Footer | Save state, validation message, worker phase |
 
-The application opens on the **Dashboard**, which is the file entry point: **New model**, **Open
-model…**, **Open result…**, the recent-file list and **Close model**. Workspace opens the document
-this tab is working on; Materials is a detour that returns to it.
+The application opens on the **Dashboard**. Its top **File** card provides **New model**, **Open
+model…** and **Open result…**; below it are two independent lists: **File documents** (`.aqmodel` and
+`.aqresult`, unsaved drafts and historical models) and **Simulation runs**. Each list shows ten rows per
+page with its own filter and Previous/Next controls. The visible Projects card, project creation and the
+project filter were removed; internal group, model and revision identities and every historical result
+URL still work. Workspace opens the document this tab is working on; Materials is a detour that
+returns to it.
 
 On a narrow window or at high browser zoom the panes stack in the page flow and a **Workflow &
 properties** button collapses them, so the drawing field and the stage actions remain reachable. The
 empty drawing field is white and has no import button: the Import stage owns the file picker and its
-onboarding text. On the Dashboard, the run filters wrap inside the run card and a long run list scrolls
-with the page; at narrow widths each run becomes one compact labelled row (identity, state, submitted,
-elapsed, actions) instead of a wide table.
+onboarding text. On the Dashboard each list becomes one compact labelled row per document or run at
+narrow widths instead of a wide table.
 
 Each workflow step shows its configuration state:
 
@@ -50,6 +54,8 @@ Each workflow step shows its configuration state:
 
 Completion is derived from the automatically saved setup, not from whether you opened the step.
 
+Wheel or trackpad scrolling over the document or run list moves the Dashboard vertically. After returning to a selected run, you can scroll away while its status continues to update.
+
 ## 2. Basic workflow
 
 The 2D workflow is **Import -> Components -> Materials -> Mesh -> Mounting -> Contact -> Motion -> Results**. Mesh produces elements only; **Mounting** owns the fixed-node selection and **Contact** owns the contact law and friction, and neither blocks the other. **Prepare input deck** and **Submit Abaqus analysis** are not a stage: they live once, at the top of the **Results properties**, and Results opens before a mesh, deck or run exists. **Results** and historical submitted setups remain reachable.
@@ -57,14 +63,16 @@ The 2D workflow is **Import -> Components -> Materials -> Mesh -> Mounting -> Co
 The header shows one language button labelled with the destination language (`English` while the interface is Japanese, `日本語` while it is English). One click switches; the current model, step, camera, selection and unsaved values are kept.
 
 
-1. **Dashboard → Create project**. This creates a *project group* and its first model in one step. A
-   group is a container ("5q45"); a model is one analysed configuration inside it. Leave *Model name*
-   blank to reuse the project name. **Every new model starts empty**: it opens at Import with “No drawing
-   imported”. There is no example checkbox; synthetic example models created earlier or through the test
-   API stay readable. A clean installation therefore shows an empty dashboard, not a seeded model.
-2. **Add more models** with **New model** inside the group header. Each model keeps its own revision
-   history and runs; **Revisions** lists them and **Duplicate model** creates an independent copy in the
-   same group.
+1. **Dashboard → New model**. A new model starts empty and opens at Import with “No drawing
+   imported”. It appears in **File documents** as **Unsaved** until you save it or choose **Save
+   model and run…**. There is no example checkbox; synthetic example models created earlier or through
+   the test API stay readable. A clean installation therefore shows an empty dashboard, not a seeded
+   model.
+2. **Open an existing document** with **Open model…** or by clicking a row under **File documents**.
+   Historical models created before the file workflow appear as **Historical model** entries; they stay
+   editable and can be saved with **Save As…**. Archived entries appear when **Show archived** is
+   checked. A moved or missing file shows **File missing** and a **Locate…** action that re-binds the
+   document without rewriting it.
 3. **Import** a DXF/DWG directly — there is no unit checkbox or dialog. The drawing's own header decides
    and the decision is recorded on the revision: millimetres import directly; every other recognised CAD
    length unit (inches, feet, centimetres, metres, US survey units and the rest of the DXF/DWG
@@ -97,7 +105,7 @@ The header shows one language button labelled with the destination language (`En
    stage lists section regions and owns the projected partition: selecting a region highlights it and
    makes it the partition target without leaving Components; **Assign material to this region** is the
    explicit link to the Materials editor.
-5. **Materials** — assign a material card to every material region and edit card properties as needed. The
+5. **Materials** — select a registered library material for each filled region. Create or edit materials in the top-level Materials library. The
    library supports linear elastic, hyperfoam test data and a **compressible neo-Hookean** solid
    rubber card (C10 in MPa, D1 in MPa⁻¹).
 6. **Motion** — the step sequence is **derived from the assigned roles** and shown as a readable summary:
@@ -113,8 +121,7 @@ The header shows one language button labelled with the destination language (`En
    placed as drawn; a retained legacy offset is shown read-only. **Contact** sets hard normal behaviour
    and three independent dimensionless Coulomb coefficients — door ↔ seal, body ↔ seal and seal ↔ self —
    each 0–5 inclusive and default 0.7 for new models. Old revisions keep their single historical
-   coefficient, including zero and explicit non-defaults. Motion edits preserve contact settings. Press
-   **Save revision**; unsaved changes are flagged in the footer. The same Motion stage owns the small
+   coefficient, including zero and explicit non-defaults. Motion edits preserve contact settings. Commit the edit with Enter or by leaving the field and check the autosave status. The same Motion stage owns the small
    **Analysis settings** group: the represented reporting width **W** (default 100 mm), total/per-mm
    force reporting, the **solver thickness t** (1 mm for new setups) as a read-only fact, and
    **Door-panel contact pressure output**. W is a display basis only; it never enters the deck or
@@ -126,13 +133,22 @@ The header shows one language button labelled with the destination language (`En
 7. **Mesh → Generate mesh** meshes the section. A new model defaults to 0.5 mm. Rubber
    quadrilaterals always use reduced integration (CPS4R); the enforced setting and the CPS4R/CPS3/R2D2
    explanations are shown beside the controls. Mesh owns sizing, generation and regeneration only.
+   A weatherstrip whose CAD contour is one long run of very short straight chords (a dense imported
+   polyline) is meshed through **mesh-only boundary spans**: adjacent short chords are replaced by one
+   straight span while the drawing, its CAD IDs, its selections and any analytic arc or native spline
+   stay unchanged. A span is accepted only while it stays within a 0.005 mm deviation budget of the
+   source contour, keeps every real corner, and is at least 0.02 mm away from any other wall; a rejected
+   locality keeps its original chords. The FE boundary still has to satisfy the 0.02 mm criterion in both
+   directions, and the produced mesh reports the span count, the simplified edge count and the measured
+   deviation. Selections, local sizes and bonded material seams are never simplified; every source edge
+   still owns FE nodes for the node picker.
 8. **Mounting** — tick **Fixed-node box mode**, then drag a rectangle over the weatherstrip mesh nodes
    you want to hold. Left drag selects, **Shift + drag** pans and the wheel zooms. Choose
    **Replace / Add / Subtract** for the rectangle, use **Clear selection** to start over, and check
-   the node count. Press **Save fixed nodes**. Only the nodes you selected are fixed; a rectangle never
+   the saved node count. Selecting or clearing nodes saves the set automatically. Only the nodes you selected are fixed; a rectangle never
    expands to a whole CAD edge. Editable legacy models can use **Resolve N old mounting edges to
-   nodes**, inspect the highlighted result, and save it as the reviewed fixture.
-9. **Analysis actions → Prepare input deck** (first, blue) is always available in the left group and
+   nodes** to select and save the corresponding mesh nodes.
+9. **Results → Prepare input deck** appears at the top of the Results properties and
    writes an `.inp` from the reviewed mesh, fixed nodes, materials, contact and motion. It never
    enqueues a mesh job and never submits. The button is enabled only when the engineering inputs of the
    current setup are complete; a missing or stale deck never blocks preparation. When ready,
@@ -143,8 +159,7 @@ The header shows one language button labelled with the destination language (`En
    recorded fixture hash really differs from the saved one. If disabled, the reason beside the button
    names the issue and its owning stage; a branched, disconnected, self-intersecting or
    contact-side-ambiguous rigid profile is reported there before the worker is asked to prepare it.
-10. **Submit Abaqus analysis** (second) runs that exact prepared deck and reviewed fixture; preparation
-    and execution are separate. Set the run name and CPU count in the same group. If disabled, follow
+10. **Save model and run…** prompts for the first `.aqmodel` file before submission. For a saved model, **Submit Abaqus analysis** runs the exact prepared deck and reviewed fixture. Results are published beside the model file captured at submission. Set the run name and CPU count in the same group. If disabled, follow
     the displayed reason: correct invalid input, generate a compatible mesh, review fixed nodes,
     configure the Abaqus launcher or prepare a current deck. A motion-only or friction edit reuses the
     mesh but needs a new deck.
@@ -162,7 +177,7 @@ The header shows one language button labelled with the destination language (`En
 ### Automatic saving, branching and history
 
 The workspace edits **one current model**. Every valid committed setting is saved automatically: type a
-value and press Enter or leave the field, choose a role or card, or tick an option, and the compact
+value and press Enter or leave the field, choose a role or library material, or tick an option, and the compact
 **Saved automatically** status confirms the new current revision. There is no Save revision button and
 no separate Save contact action. While a write is in flight the status reads **Saving changes…** and
 Prepare pauses with that temporary reason; if persistence fails, **Save failed** appears with the cause
@@ -179,48 +194,71 @@ motion and run settings. If the file changed on disk since this session saved it
 overwriting, and Save As always leaves the original untouched. Opening a model file creates an
 independent head in this installation; it never overwrites the file another engineer has open.
 
-**Result files.** In the Results properties, set an optional **Result folder** before Submit. After a
-successful extraction the worker writes `<model>-<run>-<timestamp>-<short-id>.aqresult` there, even if
-the browser is closed. A failed solver with a validated partial generation writes a distinguishable
-`…-partial.aqresult` carrying the solver outcome, failure reason, extraction state and last saved
-frame. A failed save is reported separately from solver and extraction state; you can
-retry it without resubmitting the solver. Open a result file from Dashboard → File → **Open result…**;
-it is read-only evidence with its frames, history, index and provenance, and a partial file keeps its
-partial badge and last frame in a fresh installation.
+**A saved model is required before a new run.** With no model file, the ready action reads **Save model
+and run…**: choose the `.aqmodel` name and folder once, the save resumes the pending submit exactly
+once, and cancelling queues no run. The Results properties then show the derived, read-only **Results
+will be saved in** folder. With a saved model, **Submit Abaqus analysis** first writes the exact current
+setup to that file. A missing, stale, moved or externally changed file, a failed save or a folder that
+is not writable queues zero jobs and explains the required action.
 
-**Duplicate setup** (and Duplicate on the Dashboard) is the explicit way to branch into an independent
-model. New project and New model still start a fresh model. A submitted setup link
+**Fixed nodes with identical mesh bytes.** A saved file is identified by its setup, its embedded mesh and the fixed-node review of that exact mesh job. Two models can share mesh bytes and still be different inputs. Submitting an older file whose fixed nodes differ from the prepared deck is refused and queues no job; wait for the fixture autosave and save the intended model again. **Locate…** accepts only a file whose SHA-256 matches the recorded bytes and leaves the original entry and its references intact for anything else; use **Open model…** or **Open result…** for a different file. Replaying a submission token returns the same job only for the same saved file and destination, and conflicts for a different one.
+
+**Result files.** After a successful extraction the worker writes a unique
+`<model-file>-<run>-<timestamp>-<short-id>.aqresult` **beside the submitted `.aqmodel` file**, even if
+the browser is closed. Repeated runs produce distinct files, and Save As to another folder affects only
+later runs: an earlier run keeps the destination captured at submission. A failed solver with a
+validated partial generation writes a distinguishable `…-partial.aqresult` carrying the solver outcome,
+failure reason, extraction state and last saved frame. A failed save is reported separately from solver
+and extraction state; the Dashboard shows **Retry saving result** at 99% and retries the captured
+sibling folder without resubmitting the solver. Open a result from Dashboard → **Open result…** or a
+run row; it is read-only evidence with its frames, history, index and provenance, and a partial file
+keeps its partial badge and last frame in a fresh installation.
+
+**Duplicate setup** (and Duplicate on a run row) is the explicit way to branch into an independent
+model. **New model** still starts a fresh empty model. A submitted setup link
 (**Setup** on a run row) always opens exactly the revision that ran, read-only; later edits never change
 its setup, mesh, deck or results.
 
 
+### A path that stops just short
+
+A prescribed stroke can stop slightly short of the undeformed seal. That is a measured geometric
+warning, not a position error: **Prepare input deck** stays enabled, the requested stroke and the step
+order are preserved, and the Motion stage shows the exact closest approach over the whole path, the
+end-of-stroke clearance and, when the gap is inside the mesher's 0.02 mm boundary budget, the same gap
+measured on the canonical drawing geometry. The material-facing side of the rigid profile is resolved
+from that single closest pair (the whole moving element over its full translation), never from a nearby
+neighbourhood, so a curved return cannot flip the emitted SPOS side. Genuinely opposing sides and real
+initial penetration still block preparation. A contact at 10.1 mm body stroke is a separate positive
+control that changes the analysis, not a way to hide the 10 mm near miss.
+
 ### Operator workflows
 
-**Create an empty model and import its drawing.** Dashboard → New project → name the project and its
-first model → Create project. The model opens at Import with no
+**Create an empty model and import its drawing.** Dashboard → **New model**. The model opens at Import with no
 drawing. Choose the DXF or DWG directly (no unit confirmation); a unitless drawing is interpreted as
 mm and the basis is shown in the import summary. The viewport shows
 the returned geometry, and that revision's original drawing stays downloadable.
 
-**Archive or delete a model/project.** The dashboard has **Show archived** and an Archive/Restore
-action on every model and project. Archived models are hidden by default and open read-only; their
-revisions, runs and downloads remain available. Permanent deletion is offered directly from the ordinary listing:
-it shows the dependent model, revision and job counts, the artifacts to be removed, and any active or unresolved work, then requires typing
-the exact name. Cancel or Escape makes no change; a changed impact is re-confirmed. Deletion is refused while work is queued, running or unresolved. Shared drawings used
-by a duplicate and the material library are not removed.
+**Archive or delete a model.** Archiving remains an API/legacy operation: **Show archived** reveals
+archived documents, which open read-only with their revisions, runs and downloads available. The default
+dashboard has no project grid and therefore no per-card archive or delete button; permanent deletion
+remains available through the existing model/group API with its typed confirmation and impact checks.
+Nothing is deleted by the file-workflow change.
 
-**Reopen another model or an earlier revision.** Dashboard → open the model card for its saved head, or
-**Revisions** → choose an earlier revision. Reload, Back/Forward, the logo and the Workspace button
-resolve the same way. An invalid link names the missing revision and offers **Back to Projects** rather
-than opening a different model. The Workspace button restores the last model you explicitly opened.
+**Reopen another model or an earlier revision.** On Dashboard, use the Open action in the **File documents** row for the intended file or draft. Reload, Back/Forward, the logo and the Workspace button resolve the same way. An
+invalid link names the missing revision rather than opening a different model. The Workspace button
+restores the last model you explicitly opened.
 
-**Read live run progress.** Diagnostics starts with a status card: phase, solver and extraction
-states, the current step and increment, simulated step time, last update and a progress bar. Progress
-is the fraction of the configured simulated time reported by the solver — not wall-clock time, and no
-completion time is estimated. For two-step runs, Body seating and Closing are listed with the active
-step highlighted. 100% appears only after both the solver and result extraction succeed; while
-extraction is running or failed the bar stays below 100% and says why. A stale worker heartbeat and a
-license wait are shown explicitly.
+**Read live run progress.** Open a running entry from the workspace Results stage to see its
+percentage update. The same measurement appears in the workspace, Dashboard and Diagnostics.
+The plan comes from the immutable submitted step metadata and
+the sample comes from the last accepted Abaqus/Standard status row. Progress is the fraction of submitted
+simulated time — not increment count or wall-clock time, and no completion time is estimated. For
+two-step runs, Body seating and Closing are listed with the active step highlighted. Queued is 0%; a
+license wait or stale worker keeps its last trustworthy phase and measurement; 99% covers extraction,
+validation and sibling-file publication; 100% appears only when the validated result is openable and its
+`.aqresult` is published. A failed or cancelled solver ends explicitly at its last achieved percentage,
+a partial result stays below 100%, and a publication failure keeps **Retry saving result** visible.
 
 **Run a two-step body panel seating analysis.** Assign exactly one seal, one door panel and one body
 panel in Components; the step sequence is derived from those roles (Body seating, then Closing). In
@@ -233,8 +271,7 @@ chain in CAD topology, keeps every original R2D2 element and node identity, and 
 SPOS face from the locally measured first-contact neighborhood. A branched, disconnected,
 self-intersecting or contact-side-ambiguous profile is refused with a typed reason before Prepare.
 Results offer a curve-step selector so the body panel and door panel travel/force curves are read
-separately. This template is generated and integration-tested but has **not** been validated with a
-licensed solve yet; treat it as unqualified until that evidence exists.
+separately. The [validation record](engineering-validation.md) includes a licensed synthetic two-panel oblique case with measured reaction and displacement. Physical correlation and mesh/time sensitivity remain open.
 
 **Change travel or friction and rerun with the same mounting.** Open the model → Motion (or Contact) →
 change the value. The edit is saved automatically, the mesh stays compatible, Mounting stays visible
@@ -258,7 +295,7 @@ disabled; leaving the step is refused with the same explanation. Correct the val
 **Pan, zoom and rename components.** Drag with the middle mouse button (or Shift + left) to pan the
 viewport; the page does not scroll while you pan, and the wheel still zooms. In the assembly tree,
 choose the pencil next to a component to give it a display name: Enter saves, Escape cancels, and the
-name persists when you save the revision. The original drawing name and all geometry/FE identities
+name persists after the automatic save. The original drawing name and all geometry/FE identities
 stay unchanged, so a rename does not force a remesh. Component rows in the mesh review show the
 display name, role, inclusion, element type and count; an intentionally excluded body panel is marked
 “Excluded from analysis”, not “no elements”.
@@ -272,11 +309,11 @@ before you commit them.
 
 **When the browser and API do not match.** The header strip appears if this tab loaded a different
 browser release than the running API, or if the API generation changed. It gives one action: reload for
-a stale tab, or close Abaqus QOL and start it again for an API mismatch. Project creation, import, deck
+a stale tab, or close Abaqus QOL and start it again for an API mismatch. Model creation, import, deck
 preparation and submission are disabled until the pair matches. This is intentional: it prevents a
 half-matched pair from changing a project or queueing a solver.
 
-**Two tabs and the saved fixture.** Saving fixed nodes records the fixture version the tab loaded. If
+**Two tabs and the saved fixture.** Each selection automatically records the fixture version the tab loaded. If
 another tab saved a newer selection first, your save is rejected with the current node count instead of
 overwriting it; reopen Mounting and review the current selection. Preparing a deck also sends the exact
 fixture you reviewed, so a deck cannot silently capture somebody else's newer nodes.
@@ -292,6 +329,35 @@ reopening a model never remeshes; it restores the reviewed mesh and highlighted 
 replays the mesh and fixed nodes archived by its own deck, and the app explains when that archived mesh
 cannot be verified instead of drawing labels on a newer mesh.
 
+### Initial placement and motion diagnostics
+
+The **Motion** stage shows, separately for the door and the body:
+
+- the **initial placement**: separated from the rubber, touching it without material penetration,
+  inside a cavity, within the geometric tolerance, or intersecting rubber material;
+- the initial clearance and any retained initial Y offset;
+- the stroke magnitude, the motion angle and **both** displacement components ΔX and ΔY;
+- the motion status (moving or hold), the geometric motion result (contact predicted, gets closer but
+  stops short, moves away, tangential, hold) and the predicted first-contact travel or the minimum
+  clearance along the whole path;
+- the **assessment basis**. In a body-then-door analysis the door can only be predicted against the
+  undeformed reference shape: the actual contact after body seating is determined by Abaqus.
+
+A hold means a stroke of exactly zero, not a zero Y component. A horizontal 10 mm movement is shown as
+moving, with ΔX = +10 mm and ΔY = 0 mm. Keep/correct the CAD drawing only when a red blocker says the
+assembled panel genuinely intersects rubber material or its seal-facing side cannot be resolved. A
+warning (path does not reach the undeformed seal, moves away, tangential, cavity, conditional door
+prediction) does not disable **Prepare input deck**. A geometric contact prediction is not a solved
+contact pressure or reaction force.
+
+If the measured values belong to the previous saved configuration — because an edit is still being
+saved or validated — the panel says so and shows no current numbers. Wait for the new assessment; the
+display follows the newest saved revision even if an older response arrives late.
+
+On the 2D viewport in **Motion**, the measured clearance witness is marked, the prescribed movement is
+drawn as an arrow from that witness, and a predicted first-contact witness is marked when it exists.
+These overlays are display-only: they never change the geometry, motion, contact settings or picking.
+
 ## 3. Materials
 
 Open the top-level **Materials** tab to manage the shared, versioned library. The workspace
@@ -302,9 +368,6 @@ materials. Every card edit appends a version; the previous versions stay readabl
 or selected for comparison. **Version history** shows when each version was created and which saved
 model revisions pin it. Experimental stress–strain and lateral–axial charts plot the measured points
 of selected versions only (no fit or extrapolation).
-
-**Import model-local cards** creates new library entries from a model revision. Cards are never
-merged by name, so two distinct cards with the same name remain separate.
 
 **Import a CAE material library.** In the Materials page, **Import a CAE material library** reads an
 Abaqus/CAE `.lib` file without executing it and shows every record with its law, its engineering
@@ -342,29 +405,7 @@ field edit first and then write the exact revision the workspace just saved. A m
 archived group can be recovered with **Recover as an editable copy**, which creates a distinct
 editable model and leaves the original archived.
 
-In the workspace, choose a region and either pick an existing model-local card or **Assign from the
-material library**. The summary shows the pinned library version. If the library has a newer version,
-**Adopt vN** copies the new values into the model; geometry and mesh are reused, and a new revision
-and deck are required.
-
-**Material cards** lists the existing cards.
-
-- **New card** creates an empty linear elastic card.
-- **Duplicate** copies the selected card.
-- **Delete** is unavailable while any region references the card. Clear the assignments first.
-- **Material name** and **display colour** are free text/colour.
-- **Material model** selects linear elastic or hyperfoam test data.
-
-Linear elastic asks for density, Young's modulus and Poisson's ratio. Hyperfoam shows an editable
-uniaxial test-data table (nominal stress, axial nominal strain, lateral nominal strain). You can paste
-three columns from a spreadsheet; the paste is reviewed with source row numbers and rejected-row
-reasons before it replaces the card.
-
-Hard validation errors block saving and disable **Save revision**. Engineering warnings (for example
-non-monotonic axial strain) are shown but do not block saving.
-
-The card version increments only when the data actually changes. Historical revisions keep the
-material values they were saved with. A card that no region uses is not written to the input deck.
+In the workspace, choose a region and use **Assign from the material library**. A new drawing starts with empty assignments. Leave an air cavity unfilled. To define another material, open the library, create or import the material, then return to the region. Each assignment pins a library version in the model. **Adopt vN** updates a pin explicitly. Existing documents and historical results retain their original material values.
 
 ### Partition one seal region into materials
 
@@ -391,8 +432,7 @@ physical gap.
    required.
 4. **Apply partition** saves one revision atomically. Each child inherits the parent material and a
    stable CAD ID and keeps analytic line/arc/spline edges. The internal seam is excluded from exterior
-   contact and is shared by one element on each side. Assign a different card to either child and
-   **Save revision**.
+   contact and is shared by one element on each side. Choose a registered library material for either child. The assignment saves automatically.
 5. The topology change produces a new mesh digest. Regenerate the mesh and re-review the fixed nodes;
    a prepared deck and its FE-node fixture are not transferred by coincidence. A child can be
    partitioned again.
@@ -405,17 +445,19 @@ snapshots, 3D previews and revisions with unsaved edits; save first.
 
 ### Permanent deletion
 
-Every model card and project-group header in **Dashboard** has a destructive **Delete … permanently**
-action, available without archiving first; Archive / Restore remain separate. One accessible dialog
-shows the exact target, type, child-model count, revisions and jobs, the artifacts that will be
-removed, and any active or unresolved work. Type the current name to enable **Delete permanently**;
-Cancel or Escape makes no change and returns focus. If the impact changed after preview — for example
-someone added a model or queued work — the dialog shows the revised counts and asks for confirmation
-again. Shared drawing sources are removed only with their last reference; material-library cards,
-sibling models and unrelated groups are kept. If file cleanup cannot finish, the result says
-`cleanup pending` and the journal finishes it at the next startup.
+The default file-workflow Dashboard has no project grid or per-card delete control, so permanent
+deletion is not exposed there. The existing model/group API keeps its typed-confirmation dialog
+contract, impact counts, active-work refusal, shared-drawing rules and cleanup journal for callers that
+still use it. Nothing is deleted by navigating the new lists.
 
 ## 4. Reading results
+
+### Progress and deformed profile export
+
+The Results banner shows the fraction of the submitted step durations reached by accepted Abaqus increments. An unsuccessful attempt marked U leaves the percentage at the last accepted time. A completed solve reaches 99%. A complete published result reaches 100%.
+
+Select a measured frame, enable **Deformed geometry**, set the deformation scale, then choose **Export displayed profile (DWG)**. The drawing uses model XY coordinates in mm and includes the outer seal, cavity boundaries and rigid panel profiles. The frame and display scale appear in the filename. A profile with missing nodal displacement uses the viewport's reference-position fallback and carries the layer suffix INCOMPLETE-U. Zoom, contour colours and pressure arrows do not change the exported profile.
+
 
 - **Variable** is U (displacement). **Component** selects the magnitude or |U1| / |U2| / |U3|. Component
   contours use the absolute value; the probe field reports the signed value.
@@ -611,18 +653,18 @@ output for design decisions or material-model validation.
 | Every seal edge must belong to a material region | Fix the drawing so every edge belongs to a region. |
 | Assign the seal role and a material to every section region | Resolve unassigned regions in Materials. |
 | Requested mesh exceeds the pilot mesh budget | Increase the global element size. |
-| The active mesh file is missing or unreadable | Generate the mesh again in Mesh, then review and save the fixed nodes; Review never remeshes automatically. Completed runs stay readable. |
+| The active mesh file is missing or unreadable | Generate the mesh again in Mesh, then select the fixed nodes again in Mounting. Completed runs stay readable. |
 | Degenerate or inverted element | Change the element size or repair the boundary. |
 | A guide does not cross the target material | Draw the stroke across a wall of the selected region; the preview names the unused guide. |
 | The cut crosses a cavity | Use separate cuts that stay inside the material. |
-| This boundary curve cannot be split safely | Use a line or circular-arc boundary; other spline variants are not approximated. |
-| The deletion impact changed after it was previewed | Review the revised counts in the dialog and type the name again. |
+| This boundary curve cannot be split safely | Check whether the spline is periodic or unclamped. Lines, circular arcs and supported clamped splines can be split. |
+| The deletion impact changed after it was previewed | Refresh the deletion impact using the management API before confirming the archived item. |
 | Unknown / worker disconnected | Inspect the run directory logs and processes; see the recovery document. |
 
 ## 7. Known limitations
 
 - Analysis is 2D plane stress only. 3D is preview only.
-- Supported elements are CPS3 / CPS4R with a single R2D2 rigid panel.
+- Deformable regions use CPS3 / CPS4R. The door and, in two-step analyses, the body use R2D2 rigid elements.
 - Contact is hard. Door ↔ seal, body ↔ seal and seal ↔ self coefficients are independent; the interior
   bonded partition seam is not exposed and rigid-to-rigid contact is excluded.
 - Partitioning accepts one projected operation with one or more straight guides on one
@@ -640,9 +682,7 @@ output for design decisions or material-model validation.
   cannot take the exact B-spline (closed or periodic curves). The default tolerance is 0.02 mm.
 - A DWG is read by the packaged native reader. If the helper is incomplete the import names the missing
   packaged component and asks you to restore `integrations/dwg/bin`; no ODA installation is required.
-- Physical validity (contact onset, reaction magnitude, mesh convergence) is **not validated** against a
-  trusted reference. One licensed door-panel-only closing case has been executed and is recorded in
-  [engineering-validation.md](engineering-validation.md).
+- Licensed synthetic door-only, oblique two-panel and partition cases have run. Check the model, warnings and measured quantities for each case. Mesh/time sensitivity and physical correlation require separate evidence. [Engineering validation](engineering-validation.md)
 
 ## 8. Where data lives
 

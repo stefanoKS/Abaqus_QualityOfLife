@@ -13,6 +13,7 @@ import {
   type RevisionSummary,
 } from '../../api'
 import { useI18n } from '../../i18n'
+import { useCompatibility } from '../../Compat'
 
 /**
  * The File entry point. A model and a result are portable documents opened from
@@ -27,6 +28,7 @@ export function FileBar({
   onChanged?: () => void
 }) {
   const { t } = useI18n()
+  const compat = useCompatibility()
   const [mode, setMode] = useState<'model' | 'result' | null>(null)
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
@@ -150,8 +152,27 @@ export function FileBar({
 
   async function browse(next: 'model' | 'result') {
     try {
+      const active = activeDocument()
+      let initial = active?.path ? active.path.replace(/[\\/][^\\/]*$/, '') : ''
+      if (next === 'result') {
+        try {
+          const focused = sessionStorage.getItem('abaqus-qol.dashboard-focus-run-folder')
+          if (focused) initial = focused
+        } catch {
+          // Fall back to the active document or the last result folder.
+        }
+        if (!initial) {
+          const recent = recentFiles().find((row) => row.kind === 'result')
+          if (recent) initial = recent.path.replace(/[\\/][^\\/]*$/, '')
+        }
+      }
+      const suffix = next === 'model' ? '.aqmodel' : '.aqresult'
       const picked = await request<{ path: string }>(
-        '/api/files/pick?mode=file&title=' +
+        '/api/files/pick?mode=file&suffix=' +
+          encodeURIComponent(suffix) +
+          '&initial=' +
+          encodeURIComponent(initial) +
+          '&title=' +
           encodeURIComponent(
             next === 'model' ? t('file.chooseModel') : t('file.chooseResult'),
           ),
@@ -167,16 +188,22 @@ export function FileBar({
     setBusy(true)
     try {
       if (next === 'model') {
-        const opened = await request<{ revision: Revision; path: string; sha256: string }>(
-          '/api/files/model/open-info',
-          'POST',
-          { path: path.trim() },
-        )
+        const opened = await request<{
+          revision: Revision
+          path: string
+          sha256: string
+          document: string
+        }>('/api/files/model/open-info', 'POST', { path: path.trim() })
         remember({ path: path.trim(), kind: 'model' })
         try {
           localStorage.setItem(
             'model-file:' + opened.revision.project,
-            JSON.stringify({ path: opened.path, sha: opened.sha256 }),
+            JSON.stringify({
+              path: opened.path,
+              sha: opened.sha256,
+              revision: opened.revision.id,
+              document: opened.document,
+            }),
           )
         } catch {
           // The pathname is still shown for this session.
@@ -217,7 +244,12 @@ export function FileBar({
         <FileInput />
         {t('file.title')}
         <div className="spacer" />
-        <button className="primary" onClick={newModel} disabled={busy} data-testid="file-new">
+        <button
+          className="primary"
+          onClick={newModel}
+          disabled={busy || !compat.ok}
+          data-testid="file-new"
+        >
           <Plus />
           {t('file.new')}
         </button>

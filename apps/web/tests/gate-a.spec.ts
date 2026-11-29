@@ -79,46 +79,32 @@ test('200% desktop zoom keeps every field reachable without horizontal overflow'
   // 200% browser zoom on a 1440 x 900 window is 720 x 450 CSS pixels.
   await page.setViewportSize({ width: 720, height: 450 })
   await page.goto('/#dashboard')
-  await page.getByRole('button', { name: 'New project' }).click()
+  const newModel = page.getByTestId('file-new')
+  await newModel.scrollIntoViewIfNeeded()
+  await expect(newModel).toBeVisible()
   const metrics = await page.evaluate(() => ({
     scrollWidth: document.documentElement.scrollWidth,
     clientWidth: document.documentElement.clientWidth,
   }))
   expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth + 1)
-  const create = page.getByRole('button', { name: 'Create project' })
-  await create.scrollIntoViewIfNeeded()
-  await expect(create).toBeVisible()
-  // Keyboard: the form is reachable with Tab and can be cancelled with Escape.
-  await page.getByLabel('Project name').focus()
-  await page.keyboard.type('Keyboard create')
-  await page.getByRole('button', { name: 'Cancel' }).focus()
+  // Keyboard: the top file action is reachable and activates with Enter.
+  await newModel.focus()
   await page.keyboard.press('Enter')
-  await expect(page.getByLabel('Project name')).toHaveCount(0)
+  await expect(page.locator('.subtitle')).toBeVisible({ timeout: 30000 })
 })
 
-test('both create flows start empty and never offer the public example', async ({
-  page,
-  request,
-}) => {
-  const group = await (
-    await request.post('/api/groups', { data: { name: 'Empty flow group' } })
-  ).json()
+test('new models start empty and appear as an unsaved file document', async ({ page }) => {
   await page.goto('/#dashboard')
-  await page.getByRole('button', { name: 'New project' }).click()
-  await expect(page.getByLabel('Start from the public example section')).toHaveCount(0)
-  await expect(page.getByText('A new model starts empty and opens at Import.')).toBeVisible()
-  await page.getByLabel('Project name').fill('Empty project flow')
-  await page.getByRole('button', { name: 'Create project' }).click()
-  await expect(page.locator('.subtitle')).toBeVisible()
+  await page.getByTestId('file-new').click()
   // The created model opens at Import with no geometry.
   await expect(page.getByTestId('vtk-viewport')).toBeVisible()
   await expect(page.locator('.crumb')).toContainText('Revision 01')
+  await expect(page.getByLabel('Start from the public example section')).toHaveCount(0)
 
   await page.goto('/#dashboard')
-  const card = page.locator('.group-card', { hasText: group.name })
-  await card.getByRole('button', { name: 'New model' }).click()
-  await expect(page.getByLabel('Start from the public example section')).toHaveCount(0)
-  await expect(card.getByText('A new model starts empty and opens at Import.')).toBeVisible()
+  const documents = page.getByTestId('document-list')
+  await expect(documents).toContainText('Unsaved')
+  await expect(documents.getByTestId('open-document').first()).toBeVisible()
 })
 
 test('the viewport exposes exactly three comfortably sized icon tools', async ({
@@ -178,22 +164,14 @@ test('the viewport exposes exactly three comfortably sized icon tools', async ({
   expect(outline).not.toBe('none')
 })
 
-test('the inline new-model flow is operable by keyboard', async ({ page, request }) => {
-  const group = await (
-    await request.post('/api/groups', { data: { name: 'Keyboard group' } })
-  ).json()
+test('the top new-model action is operable by keyboard', async ({ page }) => {
   await page.goto('/#dashboard')
-  const card = page.locator('.group-card', { hasText: group.name })
-  const open = card.getByRole('button', { name: 'New model' })
+  const open = page.getByTestId('file-new')
   await open.focus()
   await page.keyboard.press('Enter')
-  const form = card.locator('form.create-form')
-  await expect(form).toBeVisible()
-  // The model-name input receives focus, so typing is a keyboard-only path.
-  await page.keyboard.type('Keyboard model')
-  await expect(form.getByLabel('Model name')).toHaveValue('Keyboard model')
-  await form.getByRole('button', { name: 'Cancel' }).focus()
-  await page.keyboard.press('Enter')
-  await expect(form).toHaveCount(0)
-  await expect(open).toBeVisible()
+  // A new model opens its workspace directly; the unsaved draft is listed
+  // under File documents when the engineer returns to the dashboard.
+  await expect(page.locator('.subtitle')).toBeVisible({ timeout: 30000 })
+  await page.goto('/#dashboard')
+  await expect(page.getByTestId('document-list')).toContainText('Unsaved')
 })

@@ -50,10 +50,12 @@ ACTION_STAGES = {"import", "components", "materials", "mesh", "mounting", "conta
 
 # A clearance rejection is a motion defect: the deck writer refuses the same
 # condition, so readiness names it before the engineer tries to prepare a deck.
+# ``panel.contact_side_ambiguous`` keeps its own identity: an unresolvable
+# seal-facing side is a contact-surface defect, not a vertical position guess.
 CLEARANCE_FINDINGS = {
     "no_x_overlap": "motion.no_x_overlap",
     "side_ambiguous": "motion.side_ambiguous",
-    "panel.contact_side_ambiguous": "motion.side_ambiguous",
+    "panel.contact_side_ambiguous": "panel.contact_side_ambiguous",
     "initial_penetration": "motion.initial_penetration",
     "motion_away": "motion.direction_away",
     "unsupported_geometry": "motion.unsupported_geometry",
@@ -145,14 +147,15 @@ def _motion_issues(setup):
 
 
 def _assembly(active, setup, findings):
-    """Measured door/body clearance for the Motion diagnosis.
+    """Measured door/body placement, motion and contact side for one revision.
 
-    Returns ``None`` before a compatible mesh exists. A preparation rejection
-    becomes a blocker carrying the same stable code, stage and role the deck
-    writer raises, so the browser explains the condition before an engineer
-    tries to prepare a deck that would be refused. A rejection without a typed
-    code (an unexpected reader failure) also blocks: readiness must never claim
-    the writer will accept geometry it has not measured.
+    Returns ``None`` before a compatible mesh exists. Every independent role
+    finding is retained: a door rejection no longer hides a valid body
+    measurement, and several blockers are shown instead of one at a time. Genuine
+    physical blockers (confirmed initial penetration, unresolvable seal-facing
+    side, unreadable geometry) keep their typed code and disable Prepare. A path
+    that stops short, moves away, is tangential, or a stationary/touching panel
+    is an engineering warning or information, never a fake position error.
     """
     if active is None:
         return None
@@ -160,32 +163,194 @@ def _assembly(active, setup, findings):
 
     from integrations.abaqus.deck import PreparationError, assembly_assessment
 
+    artifact = "mesh:" + active["id"]
     try:
         mesh = json.loads(
             (store.job_dir(active["id"]) / "mesh.json").read_text(encoding="utf-8")
         )
         result = assembly_assessment(setup, mesh)
-        # A prescribed path that never meets the seal is a legitimate setup but
-        # worth an explicit, non-blocking explanation: it must not be mistaken
-        # for measured contact.
+        for issue in result.get("issues", []):
+            code = CLEARANCE_FINDINGS.get(issue["code"], issue["code"])
+            stage = issue["stage"] if issue["stage"] in STAGE_ACTION else "motion"
+            params = dict(issue.get("details") or {})
+            params.setdefault("role", issue.get("role"))
+            params.setdefault("label", issue.get("label"))
+            findings.append(
+                finding(code, stage, BLOCKER, params, artifact=artifact)
+            )
+        two_step = setup.analysis.mode == "body_then_door"
         for role in ("door", "body"):
             part = result.get(role)
+            if not part:
+                continue
+            label = role
+            basis = part.get("assessment_basis")
+            common = {
+                "role": role,
+                "label": label,
+                "basis": basis,
+                "stroke_mm": part.get("stroke_mm"),
+                "angle_deg": part.get("angle_deg"),
+            }
             if (
-                part
-                and not part.get("reaches_initial_gap")
-                and part.get("path") in {"missed", "approaching"}
+                role == "door"
+                and two_step
+                and basis == "undeformed_reference_conditional"
             ):
+                # Step 1 can deform the seal before the door moves; the door
+                # prediction is against the undeformed reference only.
+                findings.append(
+                    finding(
+                        "motion.door_contact_conditional",
+                        "motion",
+                        WARNING,
+                        {
+                            "role": role,
+                            "basis": basis,
+                            "contact_predicted": bool(part.get("reaches_initial_gap")),
+                        },
+                        artifact=artifact,
+                    )
+                )
+            kind = part.get("placement_kind")
+            if kind == "touching":
+                findings.append(
+                    finding(
+                        "motion.initial_touching",
+                        "motion",
+                        INFO,
+                        {
+                            "role": role,
+                            "clearance_mm": part.get("initial_clearance_mm"),
+                            "geometry_is_contact_pressure": False,
+                        },
+                        artifact=artifact,
+                    )
+                )
+            elif kind == "cavity":
+                findings.append(
+                    finding(
+                        "motion.placement_in_cavity",
+                        "motion",
+                        WARNING,
+                        common,
+                        artifact=artifact,
+                    )
+                )
+            elif kind == "uncertain":
+                findings.append(
+                    finding(
+                        "motion.placement_uncertain",
+                        "motion",
+                        WARNING,
+                        {
+                            **common,
+                            "clearance_mm": part.get("initial_clearance_mm"),
+                            "uncertainty_mm": part.get("uncertainty_mm"),
+                        },
+                        artifact=artifact,
+                    )
+                )
+            path = part.get("path")
+            if path == "approaching":
+                pair = part.get("closest_pair") or {}
+                reference = part.get("reference_near_contact") or {}
+                witness = pair.get("on_seal_mm") or [None, None]
                 findings.append(
                     finding(
                         "motion.path_misses_seal",
                         "motion",
                         WARNING,
                         {
-                            "role": role,
-                            "closest_mm": part.get("closest_after_mm"),
-                            "stroke_mm": part.get("stroke_mm"),
+                            **common,
+                            "closest_mm": part.get("minimum_clearance_mm"),
+                            "final_mm": part.get("final_clearance_mm"),
+                            "initial_clearance_mm": part.get("initial_clearance_mm"),
+                            "reference_clearance_mm": reference.get(
+                                "minimum_clearance_mm"
+                            ),
+                            "uncertainty_mm": part.get("reference_uncertainty_mm"),
+                            "element": pair.get("element"),
+                            "witness_x_mm": witness[0],
+                            "witness_y_mm": witness[1],
                         },
-                        artifact="mesh:" + active["id"],
+                        artifact=artifact,
+                    )
+                )
+            elif path == "away":
+                findings.append(
+                    finding(
+                        "motion.direction_away",
+                        "motion",
+                        WARNING,
+                        {
+                            **common,
+                            "side": part.get("side"),
+                            "initial_clearance_mm": part.get("initial_clearance_mm"),
+                            "final_clearance_mm": part.get("final_clearance_mm"),
+                        },
+                        artifact=artifact,
+                    )
+                )
+            elif path == "tangential":
+                findings.append(
+                    finding(
+                        "motion.tangential_motion",
+                        "motion",
+                        WARNING,
+                        {
+                            **common,
+                            "clearance_mm": part.get("initial_clearance_mm"),
+                            "minimum_clearance_mm": part.get("minimum_clearance_mm"),
+                        },
+                        artifact=artifact,
+                    )
+                )
+            if part.get("first_contact_fraction") is not None:
+                findings.append(
+                    finding(
+                        "motion.predicted_first_contact",
+                        "motion",
+                        INFO,
+                        {
+                            "role": role,
+                            "fraction": part.get("first_contact_fraction"),
+                            "travel_mm": (part.get("contact_target") or {}).get(
+                                "travel_mm"
+                            ),
+                            "elements": len(
+                                (part.get("contact_target") or {}).get("element_ids")
+                                or []
+                            ),
+                            "basis": basis,
+                        },
+                        artifact=artifact,
+                    )
+                )
+            elif part.get("hold"):
+                findings.append(
+                    finding(
+                        "motion.stationary_panel",
+                        "motion",
+                        INFO,
+                        {
+                            "role": role,
+                            "initial_clearance_mm": part.get("initial_clearance_mm"),
+                        },
+                        artifact=artifact,
+                    )
+                )
+            if part.get("initial_offset_mm"):
+                findings.append(
+                    finding(
+                        "motion.legacy_placement_offset",
+                        "motion",
+                        INFO,
+                        {
+                            "role": role,
+                            "offset_mm": part.get("initial_offset_mm"),
+                        },
+                        artifact=artifact,
                     )
                 )
         return result
@@ -201,12 +366,13 @@ def _assembly(active, setup, findings):
                 stage,
                 BLOCKER,
                 params,
-                artifact="mesh:" + active["id"],
+                artifact=artifact,
             )
         )
         return {
             "door": None,
             "body": None,
+            "issues": [],
             "code": exc.code,
             "stage": stage,
             "role": exc.role,
@@ -223,12 +389,13 @@ def _assembly(active, setup, findings):
                 "motion",
                 BLOCKER,
                 {"reason": str(exc) or type(exc).__name__},
-                artifact="mesh:" + active["id"],
+                artifact=artifact,
             )
         )
         return {
             "door": None,
             "body": None,
+            "issues": [],
             "code": "unsupported_geometry",
             "error": str(exc),
         }
@@ -239,12 +406,10 @@ def evaluate(rid):
     revision = store.revision(rid)
     setup = Project.model_validate(revision["setup"])
     project = revision["project"]
-    heads = store.projects()
-    head_row = next((p for p in heads if p["id"] == project), None)
-    head_id = head_row["revision"] if head_row else str(rid)
+    head_id = store.head_revision(project)
     is_head = head_id == str(rid)
     archived = bool(revision.get("archived") or revision.get("group_archived"))
-    jobs = [j for j in store.jobs(("MESH", "DECK", "ABAQUS")) if j["project"] == project]
+    jobs = store.jobs(("MESH", "DECK", "ABAQUS"), project=project)
     mesh_jobs = [j for j in jobs if j["mode"] == "MESH"]
     deck_jobs = [j for j in jobs if j["mode"] == "DECK" and j["revision"] == str(rid)]
     run_jobs = [j for j in jobs if j["mode"] == "ABAQUS" and j["revision"] == str(rid)]
@@ -349,9 +514,11 @@ def evaluate(rid):
     # A registered CAE record may legitimately omit its density or describe only
     # thermal behaviour. Registration keeps it; a *new run* needs both, and the
     # missing input is named instead of being guessed.
+    assigned_ids = {face.material for face in setup.faces if face.material}
+    assigned_materials = [material for material in setup.materials if material.id in assigned_ids]
     missing_density = [
         material.name
-        for material in setup.materials
+        for material in assigned_materials
         if material.density is None or material.density <= 0
     ]
     if missing_density:
@@ -364,7 +531,7 @@ def evaluate(rid):
                 artifact="revision:" + str(rid),
             )
         )
-    no_law = [material.name for material in setup.materials if not material.structural_law]
+    no_law = [material.name for material in assigned_materials if not material.structural_law]
     if no_law:
         findings.append(
             finding(
@@ -376,7 +543,7 @@ def evaluate(rid):
             )
         )
     unregistered = [
-        material.name for material in setup.materials if not material.library_id
+        material.name for material in assigned_materials if not material.library_id
     ]
     if unregistered:
         # Legacy model-local cards stay usable in this phase; the finding is a

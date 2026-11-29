@@ -9,7 +9,6 @@ import math
 import pytest
 
 from integrations.abaqus import deck, interchange, results
-from integrations.abaqus.deck import ClearanceError
 from packages import engineering
 from packages.engineering import motion as motion_policy
 from packages.engineering.mesh import generate_mesh
@@ -162,9 +161,15 @@ def test_oblique_path_that_misses_is_reported_not_invented(rigid):
     # Aim the door sideways so its swept path never meets the seal.
     project.motion.angle = 0.0
     project.motion.stroke = 5.0
-    with pytest.raises(ClearanceError) as error:
-        deck.write_inp(project, mesh, labels)
-    assert error.value.code in {"no_x_overlap", "motion_away"}
+    assessment = deck.assembly_assessment(project, mesh)
+    door = assessment["door"]
+    assert door["first_contact_fraction"] is None
+    assert door["reaches_initial_gap"] is False
+    assert door["path"] in {"away", "tangential", "approaching"}
+    # The miss is reported, not turned into a fabricated contact or a refusal.
+    write_inp = deck.write_inp(project, mesh, labels)
+    assert "No first contact on the prescribed path." in write_inp
+    assert "PANEL_RP, 1, 1, 5" in write_inp
 
 
 def test_reporting_width_scales_force_once():

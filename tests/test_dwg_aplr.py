@@ -17,7 +17,23 @@ from packages.engineering.geometry import sample_edges
 
 ROOT = Path(__file__).resolve().parents[1]
 APLR = ROOT / "examples" / "APLR.dwg"
-APLR_SHA256 = "18ef6c7a12f558dd882ddeba21f2e0e25a1ddea03465ce2ca50d43f1e97434fa"
+APLR_BACKUP = ROOT / "examples" / "APLR.bak"
+EDITED_SHA256 = "d4f4d58e7ef8982b7ff35830dfae8fb6e07c922aa8921373f8af4c0307f20169"
+ARCHIVED_SHA256 = "18ef6c7a12f558dd882ddeba21f2e0e25a1ddea03465ce2ca50d43f1e97434fa"
+
+
+def resolve_fixture(prefix):
+    """The local file whose bytes have ``prefix``; the filename is not identity."""
+    from hashlib import sha256
+
+    for candidate in (APLR, APLR_BACKUP):
+        if candidate.is_file() and sha256(candidate.read_bytes()).hexdigest().startswith(prefix):
+            return candidate
+    return None
+
+
+EDITED = resolve_fixture(EDITED_SHA256[:8])
+ARCHIVED = resolve_fixture(ARCHIVED_SHA256[:8])
 
 # Native properties measured directly from ACadSharp on the original bytes.
 NEGATIVE_NORMAL_ARCS = {"FA", "FC", "FE", "FF", "101"}
@@ -158,12 +174,12 @@ def test_nonplanar_extrusion_is_a_typed_skip():
     assert any("unsupported-nonplanar" in warning for warning in report["warnings"])
 
 
-@pytest.mark.skipif(not APLR.is_file(), reason="original APLR drawing is not present locally")
-def test_aplr_imports_one_door_one_body_and_two_cavities():
+@pytest.mark.skipif(ARCHIVED is None, reason="archived APLR bytes are not present locally")
+def test_archived_aplr_imports_one_door_one_body_and_two_cavities():
     from hashlib import sha256
 
-    assert sha256(APLR.read_bytes()).hexdigest() == APLR_SHA256
-    native = dwg.read(APLR)
+    assert sha256(ARCHIVED.read_bytes()).hexdigest() == ARCHIVED_SHA256
+    native = dwg.read(ARCHIVED)
     assert native["source"]["bytes"] == 18946
     assert native["source"]["version"] == "AC1032"
     assert native["counts"] == {"ARC": 48, "LINE": 31}
@@ -171,7 +187,7 @@ def test_aplr_imports_one_door_one_body_and_two_cavities():
     assert {entity["handle"] for entity in arcs if entity["normal"][2] < 0} == NEGATIVE_NORMAL_ARCS
     assert all(abs(entity["normal"][2]) > 0.999999 for entity in arcs)
 
-    project, report = import_inventory(native, "APLR", digest=APLR_SHA256)
+    project, report = import_inventory(native, "APLR", digest=ARCHIVED_SHA256)
     assert len(project.components) == 3
     assert {component.id for component in project.components} == {"section", "section2", "section3"}
     assert report["openChains"] == 2
@@ -223,10 +239,10 @@ def test_aplr_imports_one_door_one_body_and_two_cavities():
         assert math.dist(entity["mid"], expected) < 1e-6, entity["handle"]
 
 
-@pytest.mark.skipif(not APLR.is_file(), reason="original APLR drawing is not present locally")
+@pytest.mark.skipif(EDITED is None, reason="edited APLR drawing is not present locally")
 def test_shipped_helper_reports_planar_wcs_for_every_supported_primitive():
     completed = subprocess.run(
-        [str(dwg.helper()), str(APLR)], capture_output=True, check=True, timeout=120
+        [str(dwg.helper()), str(EDITED)], capture_output=True, check=True, timeout=120
     )
     import json
 
@@ -239,3 +255,152 @@ def test_shipped_helper_reports_planar_wcs_for_every_supported_primitive():
         if entity["type"] == "ARC":
             assert "sweep" in entity and "mid" in entity
             assert abs(entity["sweep"]) > 0
+
+# ---------------------------------------------------------------------------
+# Edited dense APLR: mesh-only spans and both 10 mm Prepare cases
+# ---------------------------------------------------------------------------
+
+
+def configured_aplr(path, body_stroke=10.0):
+    """Import a native APLR drawing and assign the operator's 10 mm setup."""
+    from hashlib import sha256
+
+    from packages.engineering.model import Project
+
+    digest = sha256(path.read_bytes()).hexdigest()
+    native = dwg.read(path)
+    project, _report = import_inventory(native, path.name, digest=digest)
+    seal_component = next(face.component for face in project.faces if not face.cavity)
+    panels = sorted({edge.component for edge in project.edges} - {seal_component})
+    vertices = {vertex.id: vertex.xyz for vertex in project.vertices}
+    means = {
+        component: sum(
+            vertices[edge.start][1]
+            for edge in project.edges
+            if edge.component == component
+        )
+        / len([edge for edge in project.edges if edge.component == component])
+        for component in panels
+    }
+    door = max(panels, key=lambda component: means[component])
+    body = next(component for component in panels if component != door)
+    for component in project.components:
+        component.role = (
+            "seal"
+            if component.id == seal_component
+            else "moving_panel"
+            if component.id == door
+            else "vehicle_body"
+        )
+    from packages.engineering.geometry import example_materials
+    project.materials = example_materials()
+    for face in project.faces:
+        face.material = "bulb_foam" if not face.cavity else None
+    project.motion.stroke = 10.0
+    project.motion.angle = -90.0
+    project.motion.body.stroke = body_stroke
+    project.motion.body.angle = 90.0
+    project.analysis.mode = "body_then_door"
+    return Project.model_validate(project.model_dump()), seal_component
+
+
+def lowest_band_fixture(project, mesh, seal_component, band=0.5):
+    seal_edges = {edge.id for edge in project.edges if edge.component == seal_component}
+    coordinates = {node["id"]: node["xyz"] for node in mesh["nodes"]}
+    candidates = sorted(
+        {
+            node
+            for edge_id, nodes in mesh["edge_nodes"].items()
+            if edge_id in seal_edges
+            for node in nodes
+        }
+    )
+    lowest = min(coordinates[node][1] for node in candidates)
+    return [
+        f"WS-1:{node}"
+        for node in candidates
+        if coordinates[node][1] <= lowest + band
+    ]
+
+
+@pytest.mark.skipif(EDITED is None, reason="edited APLR drawing is not present locally")
+def test_edited_aplr_imports_dense_seal_without_splines():
+    from hashlib import sha256
+
+    assert sha256(EDITED.read_bytes()).hexdigest() == EDITED_SHA256
+    native = dwg.read(EDITED)
+    project, report = import_inventory(native, EDITED.name, digest=EDITED_SHA256)
+    assert len(project.components) == 3
+    assert [face.cavity for face in project.faces] == [False, True, True]
+    seal_component = project.faces[0].component
+    seal_edges = [edge for edge in project.edges if edge.component == seal_component]
+    assert len(seal_edges) == 2820
+    assert all(edge.kind == "line" for edge in seal_edges)
+    assert not any(edge.kind == "spline" for edge in project.edges)
+    assert report["filledArea"] == pytest.approx(119.59967, abs=1e-4)
+    assert report["cavities"] == 2
+
+
+@pytest.mark.skipif(EDITED is None, reason="edited APLR drawing is not present locally")
+def test_edited_aplr_mesh_is_fast_and_10mm_prepares_with_a_short_gap():
+    from integrations.abaqus import deck
+    from packages.engineering import generate_mesh, simplify
+
+    project, seal_component = configured_aplr(EDITED)
+    plan = simplify.plan(project)
+    assert plan.spans
+    assert plan.max_deviation <= simplify.TOLERANCE_MM + 1e-9
+    mesh = generate_mesh(project)
+    deformable = mesh["counts"].get("CPS4R", 0) + mesh["counts"].get("CPS3", 0)
+    assert deformable < 20000  # 78,201 for the unsimplified dense drawing
+    assert mesh["boundary"]["worst"] <= 0.02
+    assert mesh["meshing"]["span_count"] == len(plan.spans)
+    labels = lowest_band_fixture(project, mesh, seal_component)
+    assert len(labels) >= 2
+
+    assessment = deck.assembly_assessment(project, mesh)
+    assert assessment["issues"] == []
+    body = assessment["body"]
+    assert body["path"] == "approaching"
+    assert body["first_contact_fraction"] is None
+    # The source reference clearance is unchanged by meshing. The FE witness is
+    # the same closest pair on the mesh-only boundary, which may move it by less
+    # than the 0.005 mm simplification budget.
+    assert body["reference_near_contact"]["minimum_clearance_mm"] == pytest.approx(
+        0.0076203, abs=2e-4
+    )
+    assert body["minimum_clearance_mm"] == pytest.approx(
+        body["reference_near_contact"]["minimum_clearance_mm"], abs=5e-3
+    )
+    assert body["closest_pair"]["element"] is not None
+    assert deck.write_inp(project, mesh, labels).count("*Step, name=Body seating") == 1
+
+    # The 10.1 mm control is a separate positive case: the same mesh reaches the
+    # seal and the first contact is at the measured 10.00857 mm travel.
+    control, _seal = configured_aplr(EDITED, body_stroke=10.1)
+    reached = deck.assembly_assessment(control, mesh)
+    assert reached["issues"] == []
+    fraction = reached["body"]["first_contact_fraction"]
+    assert fraction is not None
+    assert fraction * 10.1 == pytest.approx(10.00857, abs=2e-3)
+    text = deck.write_inp(control, mesh, labels)
+    assert "BODY_RP, 2, 2, 10.1" in text
+
+
+@pytest.mark.skipif(ARCHIVED is None, reason="archived APLR bytes are not present locally")
+def test_archived_aplr_10mm_prepares_with_its_measured_short_gap():
+    from integrations.abaqus import deck
+    from packages.engineering import generate_mesh
+
+    project, seal_component = configured_aplr(ARCHIVED)
+    mesh = generate_mesh(project)
+    labels = lowest_band_fixture(project, mesh, seal_component)
+    assessment = deck.assembly_assessment(project, mesh)
+    assert assessment["issues"] == []
+    body = assessment["body"]
+    assert body["first_contact_fraction"] is None
+    assert body["minimum_clearance_mm"] == pytest.approx(0.0033028, abs=2e-4)
+    assert body["closest_pair"]["element"] is not None
+    text = deck.write_inp(project, mesh, labels)
+    assert "*Step, name=Body seating" in text
+    assert "*Step, name=Closing" in text

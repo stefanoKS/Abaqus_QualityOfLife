@@ -4,15 +4,29 @@ from collections import defaultdict
 from math import hypot, isfinite
 
 from packages.engineering import fixture as fixtures
-from shapely.affinity import translate
+from packages.engineering.assembly import (
+    COINCIDENCE_TOLERANCE_MM,
+    CONTACT_UNCERTAINTY_MM,
+    classify_placement,
+    combine_directions,
+    element_static_approach,
+    initial_direction,
+    material_domain,
+    probe_step,
+    swept_clearance,
+)
+from shapely.geometry import Point
 
 from packages.engineering import motion as motion_policy
 
 ELEMENT_SIZES = {"CPS3": 3, "CPS4": 4, "CPS4R": 4, "R2D2": 2}
 
 # mm. A profile closer than this counts as touching. Anything deeper into the
-# seal is a genuine initial penetration and is rejected, never clamped.
-CLEARANCE_TOLERANCE = 1e-7
+# seal is a genuine initial penetration and is rejected, never clamped. The
+# shared policy (and its uncertainty and mesh-boundary tiers) lives in
+# ``packages.engineering.assembly`` so readiness, the writer and diagnostics use
+# one value.
+CLEARANCE_TOLERANCE = COINCIDENCE_TOLERANCE_MM
 
 
 class PreparationError(ValueError):
@@ -516,7 +530,12 @@ def _separation(profile, seal, label):
 
 
 def _profile_points(profile):
-    """Sample points along the assembled profile, including segment midpoints."""
+    """Sample points along the assembled profile, including segment midpoints.
+
+    Retained for legacy vertical checks. Modern placement classification uses the
+    exact material region in ``packages.engineering.assembly`` instead of sampled
+    points, so a thin lip between samples can no longer be missed.
+    """
     points = []
     for x0, y0, x1, y1 in profile:
         points.append((x0, y0))
@@ -526,25 +545,19 @@ def _profile_points(profile):
     return points
 
 
-def _inside_material(points, seal):
-    """Even-odd point-in-region test against the seal's exterior sides.
+def _inside_material(points, seal, material=None):
+    """True when any point lies strictly inside the rubber material region.
 
-    The exterior set includes the cavity boundary, so a point inside a hole is
-    outside the material. This is what separates a real intersection from a
-    profile that merely sits between the upper and lower exterior surfaces. A
-    point lying exactly on the boundary is touching, not penetrating: the
-    half-open ray test alone would depend on which endpoint the ray crosses.
+    ``seal`` is the exterior boundary linework; it is converted to a cached
+    material region (outer boundaries minus cavities). A point exactly on the
+    boundary is touching, not penetrating.
     """
+    if material is None:
+        material = material_domain(seal)
     for x, y in points:
         if _point_on_boundary(x, y, seal):
             continue
-        inside = False
-        for x0, y0, x1, y1 in seal:
-            if (y0 > y) != (y1 > y):
-                crossing = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
-                if crossing > x:
-                    inside = not inside
-        if inside:
+        if material.domain.contains(Point(x, y)):
             return True
     return False
 
@@ -720,8 +733,8 @@ def _segment_toi(segment, delta, seal_segment):
 
     The prescribed translation is linear, so the earliest intersection is solved
     exactly instead of sampled. Parallel and non-parallel pairs are separate
-    cases: a parallel segment can only touch when its supporting line becomes
-    collinear with the seal segment, and the projections must overlap.
+    cases. The returned witnesses are the *actual* intersection point on both
+    segments at that time; a witness is never the un-intersected start point.
     """
     ax, ay, bx, by = segment
     cx, cy, ex, ey = seal_segment
@@ -730,13 +743,13 @@ def _segment_toi(segment, delta, seal_segment):
     len1, len2 = hypot(e1x, e1y), hypot(e2x, e2y)
     if len1 <= CLEARANCE_TOLERANCE or len2 <= CLEARANCE_TOLERANCE:
         return None
-    wx, wy = cx - ax, cy - ay
+    dx, dy = float(delta[0]), float(delta[1])
     den = _cross(e1x, e1y, e2x, e2y)
     if abs(den) > 1e-12 * max(1.0, len1 * len2):
-        s0 = _cross(wx, wy, e2x, e2y)
-        s1 = -_cross(delta[0], delta[1], e2x, e2y)
-        u0 = _cross(wx, wy, e1x, e1y)
-        u1 = -_cross(delta[0], delta[1], e1x, e1y)
+        s0 = _cross(cx - ax, cy - ay, e2x, e2y)
+        s1 = -_cross(dx, dy, e2x, e2y)
+        u0 = _cross(cx - ax, cy - ay, e1x, e1y)
+        u1 = -_cross(dx, dy, e1x, e1y)
         low, high = 0.0, 1.0
         low_value, high_value = (0.0, den) if den > 0 else (den, 0.0)
         for c0, c1 in ((s0, s1), (u0, u1)):
@@ -752,61 +765,123 @@ def _segment_toi(segment, delta, seal_segment):
             high = min(high, max(first_t, last_t))
         if high < low - 1e-9:
             return None
-        t = max(0.0, low)
+        t = min(1.0, max(0.0, low))
         if t > 1.0 + 1e-9:
             return None
-        t = min(1.0, t)
-        mx, my = ax + t * delta[0], ay + t * delta[1]
-        scale = e2x * e2x + e2y * e2y
-        u = max(0.0, min(1.0, ((mx - cx) * e2x + (my - cy) * e2y) / scale))
-        return {
+        # Solve the intersection point at that time on both segments.
+        wx = ax + t * dx - cx
+        wy = ay + t * dy - cy
+        u = -_cross(wx, wy, e1x, e1y) / den
+        s = -_cross(wx, wy, e2x, e2y) / den
+        result = {
             "fraction": t,
-            "moving": (mx, my),
+            "moving": (ax + s * e1x + t * dx, ay + s * e1y + t * dy),
             "static": (cx + u * e2x, cy + u * e2y),
             "method": "nonparallel",
         }
-    # Parallel segments: only a collinearity crossing can produce a hit.
-    de = _cross(delta[0], delta[1], e2x, e2y)
-    if abs(de) <= 1e-12 * max(1.0, hypot(delta[0], delta[1]) * len2):
-        if abs(_cross(wx, wy, e2x, e2y)) > CLEARANCE_TOLERANCE * len2:
+        # Nearly parallel segments make the line intersection ill-conditioned:
+        # the two witnesses are then clamped to unrelated endpoints. A genuine
+        # intersection has one point on both segments, so the witnesses coincide.
+        if hypot(
+            result["moving"][0] - result["static"][0],
+            result["moving"][1] - result["static"][1],
+        ) > CLEARANCE_TOLERANCE:
             return None
-        t = 0.0
-    else:
-        t = _cross(wx, wy, e2x, e2y) / de
+        return result
+    # Parallel segments. Translation along the common direction closes a gap;
+    # translation across it can only touch when the supporting lines coincide.
+    dirx, diry = e2x / len2, e2y / len2
+    nx, ny = -diry, dirx
+    perp = (ax - cx) * nx + (ay - cy) * ny
+    dperp = dx * nx + dy * ny
+    ua = (ax - cx) * dirx + (ay - cy) * diry
+    ub = (bx - cx) * dirx + (by - cy) * diry
+    low_move, high_move = min(ua, ub), max(ua, ub)
+    move = dx * dirx + dy * diry
+    if abs(dperp) > 1e-12 * max(1.0, hypot(dx, dy)):
+        t = -perp / dperp
         if t < -1e-9 or t > 1.0 + 1e-9:
             return None
         t = max(0.0, min(1.0, t))
-    ax_t = ax + t * delta[0] - cx
-    ay_t = ay + t * delta[1] - cy
-    bx_t = bx + t * delta[0] - cx
-    by_t = by + t * delta[1] - cy
-    scale = e2x * e2x + e2y * e2y
-    ua = (ax_t * e2x + ay_t * e2y) / scale
-    ub = (bx_t * e2x + by_t * e2y) / scale
-    low, high = min(ua, ub), max(ua, ub)
-    if high < -1e-9 or low > 1.0 + 1e-9:
+    else:
+        if abs(perp) > CLEARANCE_TOLERANCE:
+            return None
+        if abs(move) <= CLEARANCE_TOLERANCE:
+            t = 0.0
+        elif move > 0:
+            t = (0.0 - high_move) / move
+        else:
+            t = (len2 - low_move) / move
+        if t < -1e-9 or t > 1.0 + 1e-9:
+            return None
+        t = max(0.0, min(1.0, t))
+    lo = low_move + t * move
+    hi = high_move + t * move
+    if hi < -CLEARANCE_TOLERANCE or lo > len2 + CLEARANCE_TOLERANCE:
         return None
-    u = max(0.0, min(1.0, low))
-    span = ub - ua
-    s = 0.0 if abs(span) <= 1e-15 else max(0.0, min(1.0, (u - ua) / span))
-    mx = ax + s * e1x + t * delta[0]
-    my = ay + s * e1y + t * delta[1]
+    overlap_low = max(lo, 0.0)
+    overlap_high = min(hi, len2)
+    location = (overlap_low + overlap_high) / 2.0
+    span = hi - lo
+    if abs(span) <= 1e-15:
+        s = 0.0
+    else:
+        fraction = (location - lo) / span
+        # The projection along the seal direction may decrease with the moving
+        # segment's own parameter. Its direction, not an assumed order, decides
+        # which end of the overlap the parameter belongs to.
+        if e1x * dirx + e1y * diry < 0:
+            fraction = 1.0 - fraction
+        s = max(0.0, min(1.0, fraction))
+    moving = (ax + s * e1x + t * dx, ay + s * e1y + t * dy)
+    static = (cx + location * dirx, cy + location * diry)
+    if hypot(moving[0] - static[0], moving[1] - static[1]) > CLEARANCE_TOLERANCE:
+        return None
     return {
         "fraction": t,
-        "moving": (mx, my),
-        "static": (cx + u * e2x, cy + u * e2y),
+        "moving": moving,
+        "static": static,
         "method": "parallel",
     }
 
 
-def _surface_approach(element_segment, delta, seal_segment, seal, hit_point=None):
+def _swept_element_gap(element_segment, seal, delta, material=None):
+    """Closest pair on the full moving element over its prescribed translation.
+
+    The swept element is the convex hull of the element and its translated pose,
+    exactly the region the R2D2 segment covers during the step. The returned
+    direction points from that region toward the seal and is therefore the side
+    SPOS must face for a near miss, without inventing contact.
+    """
+    from shapely.geometry import MultiPoint
+    from shapely.ops import nearest_points
+
+    x0, y0, x1, y1 = element_segment
+    dx, dy = float(delta[0]), float(delta[1])
+    swept = MultiPoint(
+        [(x0, y0), (x1, y1), (x0 + dx, y0 + dy), (x1 + dx, y1 + dy)]
+    ).convex_hull
+    boundary = material.boundary if material is not None else _polyline(seal)
+    on_swept, on_seal = nearest_points(swept, boundary)
+    distance = on_swept.distance(on_seal)
+    direction = _unit(on_seal.x - on_swept.x, on_seal.y - on_swept.y)
+    return {
+        "distance": float(distance),
+        "on_swept": (float(on_swept.x), float(on_swept.y)),
+        "on_seal": (float(on_seal.x), float(on_seal.y)),
+        "direction": direction,
+    }
+
+
+def _surface_approach(element_segment, delta, seal_segment, seal, hit_point=None, material=None):
     """Direction from the element to the hit seal surface.
 
     The hit segment's tangent normal is the stable contact side at a face, a
     corner or an endpoint-only hit. A material probe on either side of the hit
     point decides which normal points out of the seal; the returned direction
     points from the element toward the seal (the direction SPOS must face).
-    The witness vector is only a fallback for a degenerate probe.
+    The witness vector is only a fallback for a degenerate probe or a wall so
+    thin that both probes land inside the same material.
     """
     normal = _segment_normal(seal_segment)
     if normal is None:
@@ -818,7 +893,7 @@ def _surface_approach(element_segment, delta, seal_segment, seal, hit_point=None
     hx, hy = float(hit_point[0]), float(hit_point[1])
     cx, cy, dx, dy = seal_segment
     seal_length = hypot(dx - cx, dy - cy)
-    step = min(1e-3, max(1e-7, 1e-4 * max(seal_length, 1.0)))
+    step = probe_step(seal_length)
     # At a segment endpoint the normal probe can land on the adjacent boundary
     # and be skipped as "on the boundary". Move the probe base a small distance
     # along this *seal* segment so the material side is well defined. Using the
@@ -833,10 +908,12 @@ def _surface_approach(element_segment, delta, seal_segment, seal, hit_point=None
         elif parameter > 1.0 - margin:
             parameter = 1.0 - margin
         hx, hy = cx + parameter * ex, cy + parameter * ey
+    if material is None:
+        material = material_domain(seal)
     plus = (hx + normal[0] * step, hy + normal[1] * step)
     minus = (hx - normal[0] * step, hy - normal[1] * step)
-    inside_plus = _inside_material([plus], seal)
-    inside_minus = _inside_material([minus], seal)
+    inside_plus = material.domain.contains(Point(*plus))
+    inside_minus = material.domain.contains(Point(*minus))
     if inside_plus and not inside_minus:
         return normal
     if inside_minus and not inside_plus:
@@ -851,14 +928,18 @@ def _surface_approach(element_segment, delta, seal_segment, seal, hit_point=None
     return normal if along > 0 else [-normal[0], -normal[1]]
 
 
-def _initial_touch_approach(element_segment, delta, seal_segment, seal):
+def _initial_touch_approach(element_segment, delta, seal_segment, seal, material=None):
     """Approach direction for a segment already touching the seal at t = 0."""
     x0, y0, x1, y1 = element_segment
     cx, cy = _closest_on_segment((x0 + x1) / 2.0, (y0 + y1) / 2.0, seal_segment)
-    return _surface_approach(element_segment, delta, seal_segment, seal, (cx, cy))
+    return _surface_approach(
+        element_segment, delta, seal_segment, seal, (cx, cy), material
+    )
 
 
-def _approach_at_contact(element_segment, delta, fraction, seal_segment, seal, hit_point=None):
+def _approach_at_contact(
+    element_segment, delta, fraction, seal_segment, seal, hit_point=None, material=None
+):
     """Direction from the element to the hit seal surface just before contact."""
     backoff = min(CONTACT_BACKOFF_FRACTION, fraction / 2.0 if fraction > 0 else 0.0)
     before = _translate_segment(element_segment, delta, max(0.0, fraction - backoff))
@@ -867,25 +948,16 @@ def _approach_at_contact(element_segment, delta, fraction, seal_segment, seal, h
         hit_point = _closest_on_segment(
             (x0 + x1) / 2.0, (y0 + y1) / 2.0, seal_segment
         )
-    return _surface_approach(before, delta, seal_segment, seal, hit_point)
+    return _surface_approach(before, delta, seal_segment, seal, hit_point, material)
 
 
 def _combine_directions(directions):
-    """One deterministic direction, or an ambiguity when the hits oppose."""
-    vectors = [direction for direction in directions if direction is not None]
-    if not vectors:
-        return None, True
-    for index, first in enumerate(vectors):
-        for second in vectors[index + 1 :]:
-            if first[0] * second[0] + first[1] * second[1] < -1e-6:
-                return None, True
-    total = [sum(direction[0] for direction in vectors), sum(direction[1] for direction in vectors)]
-    combined = _unit(total[0], total[1])
-    if combined is None:
-        return None, True
-    if any(first[0] * combined[0] + first[1] * combined[1] <= 1e-6 for first in vectors):
-        return None, True
-    return combined, False
+    """One deterministic direction, or an ambiguity when the hits oppose.
+
+    The implementation is shared with the assembly module so contact-side
+    combination never diverges between readiness, orientation and the deck.
+    """
+    return combine_directions(directions)
 
 
 def _select_dominant_hits(hits, delta):
@@ -927,18 +999,42 @@ def _select_dominant_hits(hits, delta):
     return selected, False
 
 
-def _segment_first_contact(profile_segments, seal_segments, delta):
+def _segment_first_contact(profile_segments, seal_segments, delta, material=None):
     """Exact first contact of a translating segment list with the seal.
 
     Initial hits that move *into* the touched surface are a t = 0 contact.
     Initial hits that move away are ignored; the first new hit at t > 0 is the
     target (the lower-lip case). If there is no new hit, the path has no contact.
+    Candidate pairs are prefiltered by the swept bounding box, so a large seal
+    boundary does not multiply the exact segment solve by its full size.
     """
     if hypot(delta[0], delta[1]) <= CLEARANCE_TOLERANCE:
         return {"kind": "none", "fraction": None, "hits": [], "all": []}
+    if material is None:
+        material = material_domain(seal_segments)
+    from shapely import STRtree
+    from shapely.geometry import box
+
+    seal_boxes = [
+        box(min(s[0], s[2]), min(s[1], s[3]), max(s[0], s[2]), max(s[1], s[3]))
+        for s in seal_segments
+    ]
+    tree = STRtree(seal_boxes) if seal_boxes else None
     all_hits = []
     for profile_index, profile_segment in enumerate(profile_segments):
+        x0, y0, x1, y1 = profile_segment
+        candidates = None
+        if tree is not None:
+            swept_box = box(
+                min(x0, x1, x0 + delta[0], x1 + delta[0]),
+                min(y0, y1, y0 + delta[1], y1 + delta[1]),
+                max(x0, x1, x0 + delta[0], x1 + delta[0]),
+                max(y0, y1, y0 + delta[1], y1 + delta[1]),
+            )
+            candidates = tree.query(swept_box)
         for seal_index, seal_segment in enumerate(seal_segments):
+            if candidates is not None and seal_index not in candidates:
+                continue
             result = _segment_toi(profile_segment, delta, seal_segment)
             if result is not None:
                 all_hits.append((profile_index, seal_index, result))
@@ -949,7 +1045,11 @@ def _segment_first_contact(profile_segments, seal_segments, delta):
     initial_into = []
     for profile_index, seal_index, result in initial:
         approach = _initial_touch_approach(
-            profile_segments[profile_index], delta, seal_segments[seal_index], seal_segments
+            profile_segments[profile_index],
+            delta,
+            seal_segments[seal_index],
+            seal_segments,
+            material,
         )
         if approach is not None and (
             delta[0] * approach[0] + delta[1] * approach[1] > CLEARANCE_TOLERANCE
@@ -966,13 +1066,15 @@ def _segment_first_contact(profile_segments, seal_segments, delta):
     return {"kind": "none", "fraction": None, "hits": [], "all": all_hits}
 
 
-def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0)):
+def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0), material=None):
     """First-contact target keyed by element, with the approach at contact time.
 
     ``element_approaches`` is per element's own first non-initial contact. For an
     element that belongs to the global first-contact set the global hit is used
     (so an initial touch that moves away does not win over the new contact).
     """
+    if material is None:
+        material = material_domain(seal)
     segments = []
     for element in elements:
         first = nodes[element["nodes"][0]]
@@ -985,7 +1087,7 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
                 float(second[1]) + offset,
             )
         )
-    first = _segment_first_contact(segments, seal, delta)
+    first = _segment_first_contact(segments, seal, delta, material)
     by_element = defaultdict(list)
     for profile_index, seal_index, result in first["all"]:
         by_element[profile_index].append((seal_index, result))
@@ -1012,7 +1114,11 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
                             seal_index,
                             _result,
                             _initial_touch_approach(
-                                segments[profile_index], delta, seal[seal_index], seal
+                                segments[profile_index],
+                                delta,
+                                seal[seal_index],
+                                seal,
+                                material,
                             ),
                         )
                     )
@@ -1030,6 +1136,7 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
                                 seal[seal_index],
                                 seal,
                                 result["static"],
+                                material,
                             ),
                         )
                     )
@@ -1063,6 +1170,7 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
                         seal[seal_index],
                         seal,
                         result["static"],
+                        material,
                     ),
                 )
                 for seal_index, result in tied
@@ -1085,7 +1193,7 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
                     seal_index,
                     _result,
                     _initial_touch_approach(
-                        segments[profile_index], delta, seal[seal_index], seal
+                        segments[profile_index], delta, seal[seal_index], seal, material
                     ),
                 )
                 for seal_index, _result in hits
@@ -1105,8 +1213,27 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
     target_directions = [
         approaches[element_id]["direction"]
         for element_id in target_ids
-        if element_id in approaches
+        if element_id in approaches and approaches[element_id]["direction"] is not None
     ]
+    if target_directions:
+        # A flat-face tie also touches an end/corner element whose local normal
+        # is tangential to the motion. Keep only the contact face most aligned
+        # with the prescribed motion; genuinely opposing faces at the same
+        # alignment remain ambiguous.
+        length = hypot(float(delta[0]), float(delta[1]))
+        if length > CLEARANCE_TOLERANCE:
+            ux, uy = delta[0] / length, delta[1] / length
+            scored = [
+                (abs(direction[0] * ux + direction[1] * uy), direction)
+                for direction in target_directions
+            ]
+            best = max(item[0] for item in scored)
+            if best > 1e-9:
+                target_directions = [
+                    direction
+                    for alignment, direction in scored
+                    if alignment >= best - CONTACT_ALIGNMENT_TOLERANCE
+                ]
     target_direction, target_ambiguous = _combine_directions(target_directions)
     ambiguous = target_ambiguous or any(
         approaches[element_id]["ambiguous"]
@@ -1125,58 +1252,11 @@ def _element_contact_target(nodes, elements, seal, offset=0.0, delta=(0.0, 0.0))
     }
 
 
-def _geometry_segments(geometry):
-    """LineString/MultiLineString -> (x0, y0, x1, y1) segments."""
-    lines = list(geometry.geoms) if hasattr(geometry, "geoms") else [geometry]
-    segments = []
-    for line in lines:
-        coordinates = list(line.coords)
-        for first, second in zip(coordinates, coordinates[1:]):
-            segments.append((first[0], first[1], second[0], second[1]))
-    return segments
-
-
 def _polyline(segments):
     """A multi-segment polyline for geometric distance and nearest-point work."""
     from shapely.geometry import MultiLineString
 
     return MultiLineString([[(s[0], s[1]), (s[2], s[3])] for s in segments])
-
-
-def _swept_contact(profile_geom, seal_geom, delta, samples=200):
-    """First fraction of the prescribed path that touches the seal, if any.
-
-    First contact is solved exactly from the segment sweep. The sampled distance
-    remains only as the closest-approach value for a genuine miss; it never
-    decides orientation or the first-contact fraction.
-    """
-    dx, dy = delta
-    if hypot(dx, dy) <= CLEARANCE_TOLERANCE:
-        return None, 0.0
-    first = _segment_first_contact(
-        _geometry_segments(profile_geom), _geometry_segments(seal_geom), delta
-    )
-    if first["kind"] in ("contact", "touching"):
-        return first["fraction"], 0.0
-    closest = (profile_geom.distance(seal_geom), 0.0)
-    for index in range(1, samples + 1):
-        t = index / samples
-        distance = translate(profile_geom, dx * t, dy * t).distance(seal_geom)
-        if distance < closest[0]:
-            closest = (distance, t)
-    return None, closest[0]
-
-
-def _direction_to_seal(profile_geom, seal_geom):
-    """Unit vector from the assembled profile toward its nearest seal surface."""
-    from shapely.ops import nearest_points
-
-    on_profile, on_seal = nearest_points(profile_geom, seal_geom)
-    dx, dy = on_seal.x - on_profile.x, on_seal.y - on_profile.y
-    length = hypot(dx, dy)
-    if length <= CLEARANCE_TOLERANCE:
-        return None
-    return [dx / length, dy / length]
 
 
 def _side_from_direction(direction):
@@ -1199,15 +1279,43 @@ def side_phrase(side):
     }.get(side, str(side))
 
 
-def directional_motion_assessment(nodes, boundary, elements, motion, role, instance, label):
-    """Geometric assessment along the swept segment for an arbitrary angle.
+def _initial_penetration_error(placement, label):
+    """Typed initial material intersection with measured, non-fabricated details.
 
-    Works in model coordinates for any in-plane direction: the prescribed path,
-    its first geometric intersection with the seal and the closest approach are
-    distinct quantities. Nothing is inferred from a solver status.
+    The reported quantities are the intersecting panel length, the number of
+    affected R2D2 elements and the deepest measured interior witness. No vertical
+    "penetration depth" is invented for an arbitrary panel direction.
+    """
+    witness = placement.get("witness_mm") or [None, None]
+    return ClearanceError(
+        "initial_penetration",
+        f"The {label} panel intersects the rubber material at its initial assembled "
+        "position. Review the imported geometry or retained placement offset.",
+        label=label,
+        placement=placement.get("kind"),
+        intersection_length_mm=round(float(placement.get("intersection_length_mm", 0.0)), 9),
+        interior_depth_mm=round(float(placement.get("interior_depth_mm", 0.0)), 9),
+        affected_elements=int(placement.get("affected_elements", 0)),
+        witness_x_mm=witness[0],
+        witness_y_mm=witness[1],
+        tolerance_mm=placement.get("tolerance_mm"),
+    )
+
+
+def directional_motion_assessment(
+    nodes, boundary, elements, motion, role, instance, label, reference=None
+):
+    """Stage B/C geometry for an arbitrary in-plane prescribed translation.
+
+    Initial placement, the complete swept path and the first geometric contact
+    are separate results. A profile beside the seal, a path that stops short, a
+    tangential move or a move away from the seal is *reported*, never rejected:
+    the deck writer can emit the prescribed motion, and readiness explains it as
+    a non-blocking engineering warning. Genuine initial material penetration and
+    an unresolvable seal-facing side remain typed blockers.
     """
     profile = _profile_segments(nodes, elements)
-    offset = motion.offset
+    offset = float(motion.offset)
     if offset:
         profile = [(x0, y0 + offset, x1, y1 + offset) for x0, y0, x1, y1 in profile]
     seal = _boundary_segments(nodes, boundary)
@@ -1217,91 +1325,91 @@ def directional_motion_assessment(nodes, boundary, elements, motion, role, insta
             f"The {label} profile or the seal boundary has no measurable surface.",
             label=label,
         )
+    material = material_domain(seal)
     resolved = motion_policy.resolve(motion, 4)
     delta = resolved["delta"]
-    profile_geom = _polyline(profile)
-    seal_geom = _polyline(seal)
-    if _inside_material(_profile_points(profile), seal):
-        minimum, maximum = _separation(profile, seal, label)
-        depth = min(-minimum, maximum)
-        raise ClearanceError(
-            "initial_penetration",
-            f"The {label} intersects the seal: {format(depth, '.6g')} mm initial penetration. "
-            "Review its initial placement.",
-            label=label,
-            depth=round(depth, 9),
+    stroke = resolved["stroke"]
+
+    # Stage B: the assembled initial placement against undeformed rubber.
+    placement = classify_placement(profile, material)
+    if placement["kind"] == "penetrating":
+        raise _initial_penetration_error(placement, label)
+
+    # Stage D evidence: a touching panel has no nearest-point vector, so the
+    # local material-facing boundary normal supplies the intended contact side.
+    direction, direction_ambiguous, initial_witness = initial_direction(profile, material)
+    if direction is None or direction_ambiguous:
+        raise _ambiguous_error(
+            None,
+            role,
+            label,
+            placement=placement["kind"],
+            witness_mm=initial_witness,
+            initial_clearance_mm=placement.get("clearance_mm"),
         )
-    initial_direction = _direction_to_seal(profile_geom, seal_geom)
-    initial_side = _side_from_direction(initial_direction)
-    initial = profile_geom.distance(seal_geom)
-    target = _element_contact_target(nodes, elements, seal, offset, delta)
+    initial_side = _side_from_direction(direction)
+    initial_vector = direction
+
+    # Stage C: exact first contact along the prescribed translation.
+    target = _element_contact_target(
+        nodes, elements, seal, offset, delta, material=material
+    )
     contact = target["kind"] in ("contact", "touching")
     first_t = target["fraction"] if contact else None
     contact_direction = target["direction"] if contact else None
-    contact_side = _side_from_direction(contact_direction)
     if contact and (target["ambiguous"] or contact_direction is None):
-        raise ClearanceError(
-            "panel.contact_side_ambiguous",
-            f"The {label} first-contact neighborhood does not have one unambiguous "
-            "seal-facing side. Review the drawing or its placement.",
-            label=label,
-            fraction=target["fraction"],
-            elements=target["element_ids"],
-            attempts=[
-                {
-                    "element": element_id,
-                    "fraction": info["fraction"],
-                    "direction": info["direction"],
-                }
-                for element_id, info in target["element_approaches"].items()
-                if element_id in target["element_ids"]
-            ],
-        )
+        raise _ambiguous_error(target, role, label, placement=placement["kind"])
+    contact_side = _side_from_direction(contact_direction)
     if contact:
         direction = contact_direction
+
+    # Complete-path minimum separation, not an endpoint comparison: the closest
+    # approach can occur midway and then separate again.
+    sweep = swept_clearance(profile, material, delta)
+    initial_clearance = float(placement["clearance_mm"])
+    minimum_clearance = 0.0 if contact else float(sweep["minimum_mm"])
+    # The final gap is a real measurement even when the path touched earlier: a
+    # through-crossing can end clear on the other side, and reporting 0 would
+    # invent a contact that no longer exists at the end of the stroke.
+    final_clearance = float(sweep["final_mm"])
+    reference_contact = None
+    if (
+        not contact
+        and reference is not None
+        and minimum_clearance <= NEAR_CONTACT_REFERENCE_MM
+    ):
+        # The FE boundary may differ from the drawing by the mesher's documented
+        # bound. Re-measure this near miss on the canonical source geometry and
+        # keep both values; the stroke and the step order are never changed.
+        reference_contact = reference_near_contact(reference, label, delta)
+    closest_pair = None
+    if not contact:
+        index = sweep.get("segment_index")
+        closest_pair = {
+            "distance_mm": minimum_clearance,
+            "on_seal_mm": sweep["witness_mm"],
+            "on_profile_mm": sweep.get("on_profile_mm"),
+            "element": elements[index]["id"] if index is not None else None,
+            "fraction": sweep["fraction"],
+        }
+    if stroke == 0:
+        path = "hold"
+    elif contact:
+        path = "touching" if first_t == 0.0 else "contact"
+    elif minimum_clearance < initial_clearance - CLEARANCE_TOLERANCE:
+        path = "approaching"
+    elif final_clearance > initial_clearance + max(
+        CONTACT_UNCERTAINTY_MM, CLEARANCE_TOLERANCE
+    ):
+        path = "away"
     else:
-        direction = initial_direction
-        if direction is None and target["all_hits"]:
-            direction, _ = _combine_directions(
-                [
-                    info["direction"]
-                    for info in target["element_approaches"].values()
-                    if info["direction"] is not None
-                ]
-            )
+        path = "tangential"
+
     side = initial_side if initial_side is not None else contact_side
-    if side is None:
-        side = _side_from_direction(direction)
-    if direction is None:
-        raise ClearanceError(
-            "side_ambiguous",
-            f"The {label} profile touches or crosses the nearest seal surface, so its "
-            "contact normal is ambiguous. Review its initial placement.",
-            label=label,
-        )
-    final = translate(profile_geom, delta[0], delta[1]).distance(seal_geom)
-    approaching = final < initial - CLEARANCE_TOLERANCE
     left = max(min(s[0] for s in profile), min(s[0] for s in seal))
     right = min(max(s[2] for s in profile), max(s[2] for s in seal))
-    x_overlap = right - left > CLEARANCE_TOLERANCE
-    if first_t is None and not x_overlap:
-        raise ClearanceError(
-            "no_x_overlap",
-            f"The {label} profile does not overlap the seal in X and its prescribed path "
-            "never reaches it.",
-            label=label,
-            overlap=round(max(0.0, right - left), 9),
-        )
-    if resolved["stroke"] > 0 and first_t is None and not approaching:
-        raise ClearanceError(
-            "motion_away",
-            f"The {label} prescribed motion at {resolved['angle']:g} deg does not approach "
-            f"the seal: the closest approach grows from {initial:.6g} mm to {final:.6g} mm.",
-            label=label,
-            side=side,
-            angle=resolved["angle"],
-            stroke=resolved["stroke"],
-        )
+    x_overlap = round(max(0.0, right - left), 9)
+
     contact_target = None
     nearest_surface_is_target = None
     if contact:
@@ -1348,35 +1456,25 @@ def directional_motion_assessment(nodes, boundary, elements, motion, role, insta
             "initial_gap_mm": min(gaps) if gaps else None,
             "witness_mm": witness,
         }
-        same_distance = abs(initial - contact_target["initial_gap_mm"]) <= max(
-            1e-6, 1e-3 * max(initial, contact_target["initial_gap_mm"])
+        same_distance = (
+            contact_target["initial_gap_mm"] is not None
+            and abs(initial_clearance - contact_target["initial_gap_mm"])
+            <= max(1e-6, 1e-3 * max(initial_clearance, contact_target["initial_gap_mm"]))
         )
         same_direction = (
-            initial_direction is None
+            initial_witness is None
             or contact_direction is None
             or (
-                initial_direction[0] * contact_direction[0]
-                + initial_direction[1] * contact_direction[1]
+                initial_vector[0] * contact_direction[0]
+                + initial_vector[1] * contact_direction[1]
                 > 0.99
             )
         )
         nearest_surface_is_target = bool(same_distance and same_direction)
-    path = (
-        "hold"
-        if resolved["stroke"] == 0
-        else (
-            "touching"
-            if first_t == 0.0
-            else ("contact" if first_t is not None else ("approaching" if approaching else "missed"))
-        )
-    )
-    if first_t is not None:
-        closest = 0.0
-    else:
-        _first_t, closest = _swept_contact(profile_geom, seal_geom, delta)
+
     # A zero stroke is a hold: report the assembled role direction (the way the
     # panel faces the seal) rather than an arbitrary draft angle.
-    if resolved["stroke"] == 0:
+    if stroke == 0:
         shown_direction = direction
         shown_angle = motion_policy.angle_of(direction)
     else:
@@ -1389,31 +1487,52 @@ def directional_motion_assessment(nodes, boundary, elements, motion, role, insta
         "direction": shown_direction,
         "direction_to_seal": direction,
         "angle_deg": shown_angle,
-        "stroke_mm": resolved["stroke"],
+        "stroke_mm": stroke,
         "delta_mm": delta,
         "initial_offset_mm": offset,
-        "clearance_mm": max(0.0, initial),
-        "travel_mm": resolved["delta"][1],
+        "clearance_mm": max(0.0, initial_clearance),
+        "travel_mm": delta[1],
         "duration_s": motion.duration,
-        "hold": resolved["stroke"] == 0,
+        "hold": stroke == 0,
         "first_contact_fraction": first_t,
-        "closest_after_mm": closest,
-        "reaches_initial_gap": first_t is not None,
+        "closest_after_mm": minimum_clearance,
+        # True when the prescribed path reaches the seal, including a panel that
+        # is already touching at t = 0 (a hold with zero initial clearance).
+        "reaches_initial_gap": first_t is not None
+        or initial_clearance <= CLEARANCE_TOLERANCE,
         "path": path,
         "legacy": False,
+        # Structured Stage B/C results consumed by readiness and diagnostics.
+        "placement_kind": placement["kind"],
+        "initial_clearance_mm": initial_clearance,
+        "minimum_clearance_mm": minimum_clearance,
+        "final_clearance_mm": final_clearance,
+        "minimum_clearance_fraction": None if contact else sweep["fraction"],
+        "clearance_witness_mm": initial_witness or placement.get("witness_mm"),
+        "x_overlap_mm": x_overlap,
+        "tangential": path == "tangential",
+        "uncertainty_mm": CONTACT_UNCERTAINTY_MM,
+        "assessment_basis": "undeformed_reference",
         "contact_side": contact_side,
         "initial_side": initial_side,
-        "initial_direction_to_seal": initial_direction,
+        "initial_direction_to_seal": initial_vector,
         "contact_target": contact_target,
         "nearest_surface_is_target": nearest_surface_is_target,
+        # A separated path's exact closest pair over the full motion, in model
+        # coordinates. It is the measured gap the warning and marker report.
+        "closest_pair": closest_pair,
+        "reference_near_contact": reference_contact,
+        "reference_uncertainty_mm": NEAR_CONTACT_REFERENCE_MM,
     }
 
 
-def motion_assessment(nodes, boundary, elements, motion, role, instance, label, schema_version=3):
+def motion_assessment(
+    nodes, boundary, elements, motion, role, instance, label, schema_version=3, reference=None
+):
     """Clearance, assembled side, direction and hold/gap reach for one profile."""
     if schema_version >= 4:
         return directional_motion_assessment(
-            nodes, boundary, elements, motion, role, instance, label
+            nodes, boundary, elements, motion, role, instance, label, reference=reference
         )
     # Zero travel is a hold and has no direction check; measuring it here must
     # not be reported as motion away from the seal.
@@ -1439,6 +1558,20 @@ def motion_assessment(nodes, boundary, elements, motion, role, instance, label, 
         "first_contact_fraction": None,
         "path": "hold" if motion.travel == 0 else "prescribed",
         "legacy": True,
+        # Legacy signed-Y motion keeps its vertical assessment. The complete-path
+        # and arbitrary-direction quantities only exist for schema 4 and later.
+        "placement_kind": "separated" if report["clearance"] > CLEARANCE_TOLERANCE else "touching",
+        "initial_clearance_mm": report["clearance"],
+        "minimum_clearance_mm": None,
+        "final_clearance_mm": None,
+        "minimum_clearance_fraction": None,
+        "clearance_witness_mm": None,
+        "x_overlap_mm": None,
+        "tangential": False,
+        "contact_side": report["side"],
+        "initial_side": report["side"],
+        "assessment_basis": "legacy_vertical_reference",
+        "conditional_on_previous_deformation": False,
     }
 
 
@@ -1451,44 +1584,91 @@ def assembly_assessment(project, mesh):
     """
     nodes, ws, panel, body = _mesh_parts(project, mesh)
     boundary = exterior(ws)
+    two_step = project.analysis.mode == "body_then_door"
+    basis = (
+        "two_step_undeformed_reference" if two_step else "door_only_undeformed_reference"
+    )
+    seal_segments = _boundary_segments(nodes, boundary) if project.schema_version >= 4 else None
+    source = reference_surfaces(project) if seal_segments is not None else None
     result = {
-        "door": motion_assessment(
-            nodes, boundary, panel, project.motion, role="door", instance="PANEL-1",
-            label="door", schema_version=project.schema_version,
-        ),
+        "door": None,
         "body": None,
+        "issues": [],
+        "basis": basis,
+        "mode": project.analysis.mode,
+        "schema_version": project.schema_version,
+        "reference_uncertainty_mm": NEAR_CONTACT_REFERENCE_MM,
     }
+    roles = [("door", panel, project.motion, "PANEL-1", "door")]
     if body:
-        result["body"] = motion_assessment(
-            nodes, boundary, body, project.motion.body, role="body", instance="BODY-1",
-            label="body", schema_version=project.schema_version,
-        )
-    if project.schema_version >= 4:
-        # The deck writer refuses an ambiguous first-contact neighborhood with a
-        # typed code. Readiness runs the same check, so it can never show
-        # "ready" for geometry the writer rejects.
-        seal_segments = _boundary_segments(nodes, boundary)
-        orient_toward(
-            panel,
-            nodes,
-            result["door"]["direction_to_seal"],
-            seal=seal_segments,
-            role="door",
-            label="door",
-            offset=project.motion.offset,
-            delta=result["door"]["delta_mm"],
-        )
-        if body:
-            orient_toward(
-                body,
+        roles.append(("body", body, project.motion.body, "BODY-1", "body"))
+    for role, elements, motion, instance, label in roles:
+        try:
+            assessment = motion_assessment(
                 nodes,
-                result["body"]["direction_to_seal"],
-                seal=seal_segments,
-                role="body",
-                label="body",
-                offset=project.motion.body.offset,
-                delta=result["body"]["delta_mm"],
+                boundary,
+                elements,
+                motion,
+                role=role,
+                instance=instance,
+                label=label,
+                schema_version=project.schema_version,
+                reference=source,
             )
+            if seal_segments is not None:
+                # The deck writer refuses an ambiguous seal-facing side with the
+                # same typed code. Readiness runs this exact check, so it can
+                # never say "Ready to prepare" for a surface the writer rejects.
+                orient_toward(
+                    elements,
+                    nodes,
+                    assessment["direction_to_seal"],
+                    seal=seal_segments,
+                    role=role,
+                    label=label,
+                    offset=motion.offset,
+                    delta=assessment["delta_mm"],
+                    reference=(
+                        {"seal": source["seal"], "profile": source[label]}
+                        if source and source.get(label)
+                        else None
+                    ),
+                )
+            if role == "door" and two_step:
+                # Step 1 can deform the seal before the door moves, so the door
+                # prediction is against the undeformed reference only.
+                assessment["assessment_basis"] = "undeformed_reference_conditional"
+                assessment["conditional_on_previous_deformation"] = True
+            else:
+                assessment["assessment_basis"] = "undeformed_reference"
+                assessment["conditional_on_previous_deformation"] = False
+            result[role] = assessment
+        except PreparationError as exc:
+            # A door rejection must not hide valid body measurements, and vice
+            # versa. Independent findings are retained in deterministic order.
+            issue_details = dict(exc.details)
+            issue_details.setdefault("label", label)
+            result["issues"].append(
+                {
+                    "code": exc.code,
+                    "stage": exc.stage,
+                    "role": exc.role or role,
+                    "label": label,
+                    "message": str(exc),
+                    "details": issue_details,
+                }
+            )
+    if result["issues"]:
+        # Compatibility fields for existing consumers: the first issue is the
+        # aggregate code/error. ``issues`` carries every independent blocker.
+        first = result["issues"][0]
+        result.update(
+            code=first["code"],
+            stage=first["stage"],
+            role=first["role"],
+            error=first["message"],
+            details=first["details"],
+        )
     return result
 
 
@@ -1694,9 +1874,11 @@ def _contact_alignment(ordered, nodes, seal, offset=0.0, delta=None, target=None
     from shapely.ops import nearest_points
 
     seal_geom = _polyline(seal)
+    material = material_domain(seal)
     swept = delta is not None and hypot(float(delta[0]), float(delta[1])) > CLEARANCE_TOLERANCE
     if swept and target is None:
-        target = _element_contact_target(nodes, ordered, seal, offset, delta)
+        target = _element_contact_target(nodes, ordered, seal, offset, delta, material)
+    contact_target = target is not None and target["kind"] in ("contact", "touching")
     rows = []
     for element in ordered:
         first = nodes[element["nodes"][0]]
@@ -1710,31 +1892,55 @@ def _contact_alignment(ordered, nodes, seal, offset=0.0, delta=None, target=None
         direction = None
         ambiguous = False
         hit_segments = []
+        witness = None
         if swept:
-            end = (placed.x + delta[0], placed.y + delta[1])
-            path = LineString([(placed.x, placed.y), end])
-            sweep_distance = path.distance(seal_geom)
+            segment = (
+                float(first[0]),
+                float(first[1]) + offset,
+                float(second[0]),
+                float(second[1]) + offset,
+            )
             info = (
                 target["element_approaches"].get(element["id"]) if target is not None else None
             )
-            if info is not None and target["kind"] in ("contact", "touching"):
-                if not info.get("initial_only"):
-                    contact_fraction = info["fraction"]
-                direction = info["direction"]
-                ambiguous = info["ambiguous"]
-                hit_segments = info.get("seal_segments", [])
-            elif info is not None:
-                direction = info["direction"]
-                ambiguous = info["ambiguous"]
-                hit_segments = info.get("seal_segments", [])
-            if direction is None and distance > CLEARANCE_TOLERANCE:
-                on_profile, on_seal = nearest_points(placed, seal_geom)
-                dx, dy = on_seal.x - on_profile.x, on_seal.y - on_profile.y
-                direction = _unit(dx, dy)
-        elif distance > CLEARANCE_TOLERANCE:
-            on_profile, on_seal = nearest_points(placed, seal_geom)
-            dx, dy = on_seal.x - on_profile.x, on_seal.y - on_profile.y
-            direction = _unit(dx, dy)
+            if contact_target:
+                end = (placed.x + delta[0], placed.y + delta[1])
+                path = LineString([(placed.x, placed.y), end])
+                sweep_distance = path.distance(seal_geom)
+                if info is not None:
+                    if not info.get("initial_only"):
+                        contact_fraction = info["fraction"]
+                    direction = info["direction"]
+                    ambiguous = info["ambiguous"]
+                    hit_segments = info.get("seal_segments", [])
+                if direction is None and distance > CLEARANCE_TOLERANCE:
+                    on_profile, on_seal = nearest_points(placed, seal_geom)
+                    dx, dy = on_seal.x - on_profile.x, on_seal.y - on_profile.y
+                    direction = _unit(dx, dy)
+            else:
+                # A separated path has no first contact. Its closest pair is
+                # measured on the whole moving element over the prescribed
+                # translation, never on the midpoint path alone; that pair also
+                # supplies the side the oriented chain must face.
+                gap = _swept_element_gap(segment, seal, delta, material)
+                sweep_distance = gap["distance"]
+                direction = gap["direction"]
+                ambiguous = direction is None
+                witness = list(gap["on_seal"])
+        else:
+            # A stationary (or zero-clearance) profile: the nearest-point vector
+            # is undefined exactly at contact, so the local material-facing
+            # boundary normal supplies the seal-facing side.
+            segment = (
+                float(first[0]),
+                float(first[1]) + offset,
+                float(second[0]),
+                float(second[1]) + offset,
+            )
+            direction, ambiguous = element_static_approach(segment, material)
+            # The static side decision only needs the direction. Material-facing
+            # boundary segments are not needed here, and scanning the whole seal
+            # for every element made a default body hold readiness take 15 s.
         normal = surface_normal(nodes, element)
         dot = (
             0.0
@@ -1751,23 +1957,116 @@ def _contact_alignment(ordered, nodes, seal, offset=0.0, delta=None, target=None
                 "dot": dot,
                 "ambiguous": ambiguous,
                 "seal_segments": hit_segments,
+                "witness": witness,
             }
         )
     return rows
 
 
 # mm. The predicted first-contact neighborhood: elements within this distance of
-# the closest element. Static/no-contact callers use it; a swept contact uses the
-# exact first-contact tie instead.
+# the closest element. Static callers use it; a swept contact uses the exact
+# first-contact tie and a separated path uses only its exact closest pair.
 CONTACT_NEIGHBORHOOD_MM = 0.5
+# mm. Two elements at the same closest swept approach are the same contact face.
+MISS_TIE_MM = 1e-6
+
+# mm. A separated path closer than the mesher's documented boundary bound is
+# re-measured on the canonical drawing geometry, because the FE boundary may
+# differ from the source curve by up to that amount.
+NEAR_CONTACT_REFERENCE_MM = 0.02
 
 
-def _first_contact(rows):
+def reference_surfaces(project):
+    """Canonical source boundary and rigid profiles in the assembled pose.
+
+    The FE mesh is the solver's geometry; this is the drawing's geometry. It is
+    used only to re-measure a near miss whose clearance is inside the mesh error
+    budget, and to resolve a side the FE closest pair cannot. Shared material
+    interfaces are excluded exactly like the FE exterior surface.
+    """
+    from packages.engineering.geometry import sample_edges
+
+    samples = sample_edges(project)
+    faces_at_edge = defaultdict(list)
+    for face in project.material_regions:
+        for loop in face.loops:
+            for token in loop:
+                faces_at_edge[token.lstrip("-")].append(face.id)
+    seal = []
+    for face in project.material_regions:
+        for loop in face.loops:
+            for token in loop:
+                edge_id = token.lstrip("-")
+                if len(faces_at_edge[edge_id]) > 1:
+                    continue  # bonded material interface, not an exterior surface
+                curve = samples[edge_id]
+                if token.startswith("-"):
+                    curve = curve[::-1]
+                for first, second in zip(curve, curve[1:]):
+                    seal.append((first[0], first[1], second[0], second[1]))
+    roles = {component.id: component.role for component in project.components}
+    profiles = {"door": [], "body": []}
+    for edge in project.edges:
+        role = roles.get(edge.component)
+        if role not in ("moving_panel", "vehicle_body"):
+            continue
+        offset = project.motion.offset if role == "moving_panel" else project.motion.body.offset
+        curve = samples[edge.id]
+        for first, second in zip(curve, curve[1:]):
+            profiles["door" if role == "moving_panel" else "body"].append(
+                (first[0], first[1] + offset, second[0], second[1] + offset)
+            )
+    return {"seal": seal, **profiles}
+
+
+def reference_near_contact(reference, role, delta):
+    """Closest approach of the canonical profile over the full prescribed motion."""
+    if not reference or not reference.get("seal") or not reference.get(role):
+        return None
+    material = material_domain(reference["seal"])
+    sweep = swept_clearance(reference[role], material, delta)
+    return {
+        "minimum_clearance_mm": sweep["minimum_mm"],
+        "final_clearance_mm": sweep["final_mm"],
+        "witness_mm": sweep["witness_mm"],
+        "on_profile_mm": sweep.get("on_profile_mm"),
+        "basis": "source_geometry",
+        "uncertainty_mm": NEAR_CONTACT_REFERENCE_MM,
+    }
+
+
+def _reference_miss_direction(ordered, nodes, rows, reference, offset, delta):
+    """Signed chain side from the canonical source nearest pair, or ``None``."""
+    if not reference or not reference.get("seal") or not reference.get("profile"):
+        return None
+    material = material_domain(reference["seal"])
+    closest = None
+    for segment in reference["profile"]:
+        gap = _swept_element_gap(segment, reference["seal"], delta, material)
+        if closest is None or gap["distance"] < closest["distance"]:
+            closest = gap
+    if closest is None or closest["direction"] is None:
+        return None
+    direction = closest["direction"]
+    total = 0.0
+    for element in ordered:
+        normal = surface_normal(nodes, element)
+        total += normal[0] * direction[0] + normal[1] * direction[1]
+    if abs(total) <= 1e-9:
+        return None
+    return total
+
+
+def _first_contact(rows, tie_only=False):
+    """Rows that define the contact side: exact first contact, or closest miss.
+
+    A swept contact selects the exact earliest tie. For a separated path
+    (``tie_only``) only the elements at the exact minimum swept distance are
+    contact evidence: a nearby curved return is not a candidate side. The 0.5 mm
+    neighborhood is retained only for a static fallback.
+    """
     if not rows:
         return []
-    # A swept contact selects the exact earliest tie. The 5 % band is retained
-    # only for a static/no-contact fallback, where a curved return can otherwise
-    # pull in segments that never touch first.
     fractions = [row["contact_fraction"] for row in rows if row.get("contact_fraction") is not None]
     if fractions:
         earliest = min(fractions)
@@ -1781,21 +2080,19 @@ def _first_contact(rows):
             return band
     metric = "sweep_distance" if any("sweep_distance" in row for row in rows) else "distance"
     closest = min(row[metric] for row in rows)
+    if tie_only:
+        return [row for row in rows if row[metric] <= closest + MISS_TIE_MM]
     limit = closest + max(CONTACT_NEIGHBORHOOD_MM, closest * 0.02)
     return [row for row in rows if row[metric] <= limit + CLEARANCE_TOLERANCE]
 
 
-def _ambiguous_error(target, role, label):
-    return PreparationError(
-        "panel.contact_side_ambiguous",
-        f"The {label} profile's first-contact neighborhood does not have one "
-        "unambiguous seal-facing side. Review the drawing or its placement.",
-        stage="components",
-        role=role,
-        label=label,
-        fraction=target.get("fraction") if target else None,
-        elements=target.get("element_ids") if target else [],
-        attempts=[
+def _ambiguous_error(target, role, label, **extra):
+    witness = (extra.get("witness_mm") or [None, None])
+    details = {
+        "label": label,
+        "fraction": target.get("fraction") if target else None,
+        "elements": target.get("element_ids") if target else [],
+        "attempts": [
             {
                 "element": element_id,
                 "fraction": info["fraction"],
@@ -1804,6 +2101,19 @@ def _ambiguous_error(target, role, label):
             for element_id, info in (target or {}).get("element_approaches", {}).items()
             if info.get("target")
         ],
+        "witness_x_mm": witness[0] if isinstance(witness, (list, tuple)) else None,
+        "witness_y_mm": witness[1] if isinstance(witness, (list, tuple)) else None,
+    }
+    for key, value in extra.items():
+        if key != "witness_mm" and value is not None:
+            details[key] = value
+    return PreparationError(
+        "panel.contact_side_ambiguous",
+        f"The {label} profile's seal-facing side could not be determined "
+        "consistently. Review the drawing or its placement.",
+        stage="components",
+        role=role,
+        **details,
     )
 
 
@@ -1816,15 +2126,20 @@ def orient_toward(
     label="moving panel",
     offset=0.0,
     delta=None,
+    reference=None,
 ):
     """Order R2D2 connectivity so the measured contact side faces the seal.
 
     With ``seal`` and a prescribed sweep the decision is made at each element's
     exact first contact on the *assembled* profile: the hit seal segment, its
     witness and the approaching side just before touch decide the orientation.
+    A path that stops short has no contact: its side comes from the single
+    closest pair on the whole moving element over the prescribed translation.
     The persisted offset and motion vector are therefore part of the decision.
-    A static call keeps the historical nearest-point projection; without any
-    seal the historical global projection is kept.
+    ``reference`` carries the canonical source geometry for a near miss that is
+    within the mesh error budget; it is only used when the FE closest pair cannot
+    resolve a side. A static call keeps the historical nearest-point projection;
+    without any seal the historical global projection is kept.
     """
     if seal is None:
         if direction is None:
@@ -1843,69 +2158,120 @@ def orient_toward(
         return _reverse_chain(ordered) if total < 0 else ordered
 
     swept = delta is not None and hypot(float(delta[0]), float(delta[1])) > CLEARANCE_TOLERANCE
+    material = material_domain(seal)
     if swept:
-        target = _element_contact_target(nodes, ordered, seal, offset, delta)
-        if target["kind"] in ("contact", "touching") and (
-            target["ambiguous"] or target["direction"] is None
-        ):
+        target = _element_contact_target(nodes, ordered, seal, offset, delta, material)
+        contact = target["kind"] in ("contact", "touching")
+        if contact and (target["ambiguous"] or target["direction"] is None):
             raise _ambiguous_error(target, role, label)
-        rows = _first_contact(
-            _contact_alignment(ordered, nodes, seal, offset, delta, target=target)
-        )
+        rows = _contact_alignment(ordered, nodes, seal, offset, delta, target=target)
+        rows = _first_contact(rows, tie_only=not contact)
+        if not rows:
+            raise _ambiguous_error(target, role, label)
         score = sum(row["dot"] for row in rows)
+        if not contact and abs(score) <= 1e-9:
+            # The closest pair is edge-on to the profile: it cannot choose a
+            # chain side. The canonical source geometry is a tighter reference
+            # inside the mesh error budget; the assembled nearest-point vector is
+            # the historical tie-breaker for a profile that stays beside the seal.
+            resolved = _reference_miss_direction(
+                ordered, nodes, rows, reference, offset, delta
+            )
+            if resolved is None and direction is not None:
+                resolved = sum(
+                    surface_normal(nodes, row["element"])[0] * direction[0]
+                    + surface_normal(nodes, row["element"])[1] * direction[1]
+                    for row in rows
+                )
+            if resolved is None or abs(resolved) <= 1e-9:
+                raise _ambiguous_error(
+                    target,
+                    role,
+                    label,
+                    gap_mm=min(row["sweep_distance"] for row in rows),
+                    elements=[row["element"]["id"] for row in rows],
+                    witness_mm=rows[0].get("witness"),
+                )
+            score = resolved
         oriented = _reverse_chain(ordered) if score < 0 else ordered
-        # Re-measure the oriented connectivity against the same contact-time
-        # directions. Every first-contact element must now face the seal.
-        check = _first_contact(
-            _contact_alignment(oriented, nodes, seal, offset, delta, target=target)
-        )
-        if not check or sum(row["dot"] for row in check) <= 1e-9:
-            raise _ambiguous_error(target, role, label)
-        for row in check:
+        # The reversal flips every normal together, so the measured pair keeps
+        # its side; every tied element must face the seal after the decision.
+        sign = -1.0 if score < 0 else 1.0
+        for row in rows:
             if row.get("ambiguous"):
-                raise _ambiguous_error(target, role, label)
-            if row["direction"] is not None and row["dot"] < -1e-9:
-                raise PreparationError(
-                    "panel.contact_side_ambiguous",
-                    f"The {label} profile element {row['element']['id']} faces away from "
-                    "the seal in the predicted first-contact neighborhood.",
-                    stage="components",
-                    role=role,
-                    label=label,
-                    element=row["element"]["id"],
-                    fraction=row.get("contact_fraction"),
-                    direction=row["direction"],
+                raise _ambiguous_error(
+                    target,
+                    role,
+                    label,
+                    gap_mm=None if contact else row["sweep_distance"],
+                    elements=[item["element"]["id"] for item in rows],
+                    witness_mm=row.get("witness"),
+                )
+            if row["direction"] is not None and sign * row["dot"] < -1e-9:
+                if contact:
+                    raise PreparationError(
+                        "panel.contact_side_ambiguous",
+                        f"The {label} profile element {row['element']['id']} faces away from "
+                        "the seal in the predicted first-contact neighborhood.",
+                        stage="components",
+                        role=role,
+                        label=label,
+                        element=row["element"]["id"],
+                        fraction=row.get("contact_fraction"),
+                        direction=row["direction"],
+                    )
+                raise _ambiguous_error(
+                    target,
+                    role,
+                    label,
+                    gap_mm=row["sweep_distance"],
+                    elements=[item["element"]["id"] for item in rows],
+                    witness_mm=row.get("witness"),
                 )
         return oriented
 
-    if direction is None:
+    # Static/zero-stroke orientation. The nearest-point vector has zero length at
+    # exact contact, so the local material-facing boundary normal supplies the
+    # side; a genuinely ambiguous zero-clearance side still blocks.
+    rows = _first_contact(_contact_alignment(ordered, nodes, seal, offset, delta))
+    if not rows or all(row["direction"] is None for row in rows):
         raise PreparationError(
             "panel.contact_side_ambiguous",
-            f"The {label} profile touches or crosses the nearest seal surface, so its "
-            "contact side cannot be measured.",
+            f"The {label} profile's seal-facing side could not be determined "
+            "consistently. Review the drawing or its placement.",
             stage="components",
             role=role,
             label=label,
+            initial_clearance_mm=(min(row["distance"] for row in rows) if rows else None),
         )
-    rows = _first_contact(_contact_alignment(ordered, nodes, seal, offset, delta))
     score = sum(row["dot"] for row in rows)
     oriented = _reverse_chain(ordered) if score < 0 else ordered
     check = _first_contact(_contact_alignment(oriented, nodes, seal, offset, delta))
     if not check or sum(row["dot"] for row in check) <= 1e-9:
         raise PreparationError(
             "panel.contact_side_ambiguous",
-            f"The {label} profile's first-contact neighborhood does not have one "
-            "unambiguous seal-facing side. Review the drawing or its placement.",
+            f"The {label} profile's nearest seal-facing side does not have one "
+            "consistent orientation. Review the drawing or its placement.",
             stage="components",
             role=role,
             label=label,
         )
     for row in check:
+        if row.get("ambiguous"):
+            raise PreparationError(
+                "panel.contact_side_ambiguous",
+                f"The {label} profile touches the seal on opposing sides, so one "
+                "seal-facing side cannot be assigned.",
+                stage="components",
+                role=role,
+                label=label,
+                element=row["element"]["id"],
+            )
         if row["direction"] is not None and row["dot"] < -1e-6:
             raise PreparationError(
                 "panel.contact_side_ambiguous",
                 f"The {label} profile element {row['element']['id']} faces away from "
-                "the seal in the predicted first-contact neighborhood.",
+                "the seal in the nearest-contact neighborhood.",
                 stage="components",
                 role=role,
                 label=label,
@@ -1988,6 +2354,7 @@ def write_inp(project, mesh, fixture=None):
         return write_two_step_inp(project, mesh, fixture)
     nodes, ws, panel = mesh_parts(project, mesh)
     boundary = exterior(ws)
+    source = reference_surfaces(project) if project.schema_version >= 4 else None
     door = motion_assessment(
         nodes,
         boundary,
@@ -1997,6 +2364,7 @@ def write_inp(project, mesh, fixture=None):
         instance="PANEL-1",
         label="door",
         schema_version=project.schema_version,
+        reference=source,
     )
     clearance = door["clearance_mm"]
     resolved = motion_policy.resolve(project.motion, project.schema_version)
@@ -2013,6 +2381,11 @@ def write_inp(project, mesh, fixture=None):
             label="door",
             offset=project.motion.offset,
             delta=door["delta_mm"],
+            reference=(
+                {"seal": source["seal"], "profile": source["door"]}
+                if source and source.get("door")
+                else None
+            ),
         )
     else:
         panel = orient_for_contact(panel, door["side"])
@@ -2142,6 +2515,7 @@ def write_two_step_inp(project, mesh, fixture=None):
     """
     nodes, ws, panel, body = _mesh_parts(project, mesh)
     boundary = exterior(ws)
+    source = reference_surfaces(project) if project.schema_version >= 4 else None
     door = motion_assessment(
         nodes,
         boundary,
@@ -2151,6 +2525,7 @@ def write_two_step_inp(project, mesh, fixture=None):
         instance="PANEL-1",
         label="door",
         schema_version=project.schema_version,
+        reference=source,
     )
     seated = motion_assessment(
         nodes,
@@ -2161,13 +2536,15 @@ def write_two_step_inp(project, mesh, fixture=None):
         instance="BODY-1",
         label="body",
         schema_version=project.schema_version,
+        reference=source,
     )
     door_motion = motion_policy.resolve(project.motion, project.schema_version)
     body_motion = motion_policy.resolve(project.motion.body, project.schema_version, body=True)
     # Each rigid part is oriented independently: the door above the seal keeps
     # the legacy right-to-left order, the body below it is turned around so its
     # SPOS side faces up toward the seal. Curved returns are decided and checked
-    # at the predicted first-contact neighborhood.
+    # at the predicted first-contact neighborhood; a separated path uses its
+    # exact closest pair over the full stroke.
     if project.schema_version >= 4:
         seal_segments = _boundary_segments(nodes, boundary)
         panel = orient_toward(
@@ -2179,6 +2556,11 @@ def write_two_step_inp(project, mesh, fixture=None):
             label="door",
             offset=project.motion.offset,
             delta=door["delta_mm"],
+            reference=(
+                {"seal": source["seal"], "profile": source["door"]}
+                if source and source.get("door")
+                else None
+            ),
         )
         body = orient_toward(
             body,
@@ -2189,6 +2571,11 @@ def write_two_step_inp(project, mesh, fixture=None):
             label="body",
             offset=project.motion.body.offset,
             delta=seated["delta_mm"],
+            reference=(
+                {"seal": source["seal"], "profile": source["body"]}
+                if source and source.get("body")
+                else None
+            ),
         )
     else:
         panel = orient_for_contact(panel, door["side"])

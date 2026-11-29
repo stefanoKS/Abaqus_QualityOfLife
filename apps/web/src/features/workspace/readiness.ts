@@ -7,13 +7,23 @@ import type { StageId } from './stages'
  * and submission are separate decisions: a missing or stale deck never blocks
  * preparation.
  */
+/** Structured finding parameter: a localized scalar, or measured evidence. */
+export type FindingParam =
+  | string
+  | number
+  | boolean
+  | null
+  | undefined
+  | FindingParam[]
+  | { [key: string]: FindingParam }
+
 export interface ReadinessFinding {
   code: string
   stage: string
   action: string
   severity: 'blocker' | 'warning' | 'info'
   artifact: string | null
-  params: Record<string, string | number>
+  params: Record<string, FindingParam>
   /** Actions this finding prevents: ``prepare`` and/or ``submit``. */
   actions?: string[]
 }
@@ -29,11 +39,68 @@ export interface AssemblyMotion {
   clearance_mm: number
   travel_mm: number
   duration_s: number
-  /** True when travel is exactly 0: the panel holds its assembled position. */
+  /** True when the effective stroke is exactly 0 (a hold). */
   hold?: boolean
   reaches_initial_gap: boolean
   angle_deg?: number
   delta_mm?: number[]
+  /** New structured geometry results; null/absent means "not measured". */
+  placement_kind?: 'separated' | 'touching' | 'cavity' | 'uncertain' | 'penetrating'
+  initial_clearance_mm?: number | null
+  minimum_clearance_mm?: number | null
+  final_clearance_mm?: number | null
+  minimum_clearance_fraction?: number | null
+  first_contact_fraction?: number | null
+  clearance_witness_mm?: number[] | null
+  stroke_mm?: number
+  path?: 'hold' | 'touching' | 'contact' | 'approaching' | 'away' | 'tangential' | 'prescribed'
+  assessment_basis?:
+    | 'undeformed_reference'
+    | 'undeformed_reference_conditional'
+    | 'legacy_vertical_reference'
+  conditional_on_previous_deformation?: boolean
+  /** Predicted first geometric contact along the prescribed path. */
+  contact_target?: {
+    element_ids?: string[]
+    seal_segments?: number[][]
+    witness_mm?: number[] | null
+    fraction?: number | null
+    travel_mm?: number | null
+    initial_gap_mm?: number | null
+    approach?: number[] | null
+  } | null
+  /**
+   * Exact closest pair over the full prescribed motion for a path that stops
+   * short. Both points are assembled model millimetres; the pair is the measured
+   * gap, never a contact prediction.
+   */
+  closest_pair?: {
+    distance_mm?: number | null
+    on_seal_mm?: number[] | null
+    on_profile_mm?: number[] | null
+    element?: string | number | null
+    fraction?: number | null
+  } | null
+  /** Canonical drawing-geometry re-measurement of a near miss. */
+  reference_near_contact?: {
+    minimum_clearance_mm?: number | null
+    final_clearance_mm?: number | null
+    witness_mm?: number[] | null
+    on_profile_mm?: number[] | null
+    basis?: string
+    uncertainty_mm?: number | null
+  } | null
+  reference_uncertainty_mm?: number | null
+}
+
+/** One independent role-specific blocker retained by the assembly assessment. */
+export interface AssemblyIssue {
+  code: string
+  stage: string
+  role: 'door' | 'body' | string
+  label: string
+  message: string
+  details: Record<string, unknown>
 }
 
 /**
@@ -44,10 +111,14 @@ export interface AssemblyMotion {
 export interface AssemblyAssessment {
   door: AssemblyMotion | null
   body: AssemblyMotion | null
-  /** Stable clearance code when the deck writer would refuse this assembly. */
+  /** Every independent role blocker; a door failure never hides the body. */
+  issues?: AssemblyIssue[]
+  /** Explicit assessment basis for the whole sequential analysis. */
+  basis?: string
+  /** Stable first clearance code, kept for older consumers. */
   code?: string
   error?: string
-  details?: Record<string, string | number>
+  details?: Record<string, unknown>
 }
 
 export interface ActionDecision {
@@ -101,8 +172,19 @@ export function blockerCount(document: Readiness | null) {
 export function findingVars(
   finding: ReadinessFinding,
   t: Translate,
-): Record<string, string | number> {
-  const vars: Record<string, string | number> = { ...finding.params }
+): Record<string, string | number | null | undefined> {
+  const vars: Record<string, string | number | null | undefined> = {}
+  for (const [key, value] of Object.entries(finding.params)) {
+    // Only localized scalars become message variables; measured evidence such
+    // as element lists stays structured and is never interpolated as text.
+    if (
+      typeof value === 'string' ||
+      typeof value === 'number' ||
+      value === null ||
+      value === undefined
+    )
+      vars[key] = value
+  }
   if (vars.label === 'door' || vars.label === 'body')
     vars.label = t(('assembly.role.' + vars.label) as TranslationKey)
   if (vars.side === 'above') vars.side = t('assembly.sideAbove')

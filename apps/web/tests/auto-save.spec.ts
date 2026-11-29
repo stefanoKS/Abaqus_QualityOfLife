@@ -70,19 +70,26 @@ test('rapid edits coalesce instead of creating one revision per keystroke', asyn
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: 'Rapid edits', example: true } })
   ).json()
+  const start = new Date()
+  await page.clock.install({ time: start })
   await openMotion(page, revision.id)
   const width = page.getByLabel('Reporting width W (mm)')
   const before = Number(revision.number)
+  await page.clock.pauseAt(new Date(start.getTime() + 60000))
+  // Keep the three real input/blur gestures inside the 350 ms debounce even
+  // when a busy test machine takes longer to deliver the Playwright commands.
   for (const value of ['101', '102', '103']) {
     await width.fill(value)
     await width.press('Tab')
+    await page.clock.runFor(40)
   }
+  await page.clock.runFor(360)
   await saved(page)
   const current = await headRevision(request, revision.project)
   expect(current.setup.analysis.reporting_width).toBe(103)
   // Three committed edits inside the coalescing window never become three
   // historical revisions.
-  expect(current.number - before).toBeLessThanOrEqual(2)
+  expect(current.number - before).toBe(1)
 })
 
 test('a background save keeps focus, stage, selection and the viewport camera', async ({

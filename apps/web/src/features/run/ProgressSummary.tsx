@@ -1,21 +1,24 @@
 import { Activity, AlertTriangle, Clock } from 'lucide-react'
-import type { Job, Revision } from '../../api'
-import { labelFrom, useI18n } from '../../i18n'
+import { request, err, type Job, type Revision } from '../../api'
+import { labelFrom, useI18n, type TranslationKey } from '../../i18n'
 import { Badge } from '../../Dashboard'
 import { progressOf, isStale } from './progress'
 
 /**
- * Top-of-run status. Progress is a fraction of configured simulated time, never
- * a wall-clock estimate; 100% appears only after solver and extraction succeed.
+ * Top-of-run status. Progress is a fraction of submitted simulated time, never
+ * a wall-clock estimate; 100% appears only after the validated result is
+ * published (or, for a historical internal result, extraction succeeds).
  */
 export function ProgressSummary({
   job,
   setup,
   now,
+  notify,
 }: {
   job: Job
   setup: Revision['setup'] | null
   now: number
+  notify?: (s: string) => void
 }) {
   const { t, formatDateTime } = useI18n()
   const progress = progressOf(job, setup)
@@ -24,11 +27,25 @@ export function ProgressSummary({
   const stale = isStale(job, now)
   const extractionFailed = ['Failed', 'Cancelled'].includes(job.extraction)
   const last = job.heartbeat ?? job.started ?? job.created
+  const stageLabel = t(('progress.stage.' + progress.stage) as TranslationKey)
+  async function retrySave() {
+    try {
+      await request('/api/jobs/' + job.id + '/result-file', 'POST', {
+        folder: job.output_dir ?? null,
+      })
+      notify?.(t('progress.publicationRetried'))
+    } catch (e) {
+      notify?.(err(e))
+    }
+  }
   return (
-    <section className="card run-progress" data-testid="run-progress" data-determinate={progress.determinate}>
+    <section className="card run-progress" data-testid="run-progress" data-determinate={progress.determinate} data-stage={progress.stage}>
       <div className="progress-head">
         <Activity aria-hidden="true" />
         <h2>{labelFrom(t, 'phase', job.phase)}</h2>
+        <span className="progress-stage" data-testid="progress-stage">
+          {stageLabel}
+        </span>
         <div className="spacer" />
         <Badge value={job.status} />
       </div>
@@ -51,7 +68,12 @@ export function ProgressSummary({
           ? t('progress.complete')
           : progress.determinate
             ? t('progress.simulated', { percent: Math.round(progress.percent ?? 0) })
-            : t('progress.indeterminate')}
+            : progress.failed || progress.cancelled
+              ? t('progress.endedAtLast', {
+                  percent:
+                    progress.percent === null ? t('progress.noMeasuredTime') : Math.round(progress.percent),
+                })
+              : t('progress.indeterminate')}
       </p>
 
       {/* The active step stays visible even when a short window scrolls the
@@ -62,7 +84,9 @@ export function ProgressSummary({
           : active
             ? t('progress.currentStep', {
                 step: active.name,
-                role: t(active.role === 'body' ? 'run.roleBody' : 'run.roleDoor'),
+                role: active.role
+                  ? t(active.role === 'body' ? 'run.roleBody' : 'run.roleDoor')
+                  : t('progress.unknownRole'),
               })
             : t('progress.noSteps')}
       </p>
@@ -88,7 +112,11 @@ export function ProgressSummary({
           return (
             <li key={step.name} data-step={step.name} data-state={state}>
               <span>{step.name}</span>
-              <small>{t(step.role === 'body' ? 'run.roleBody' : 'run.roleDoor')}</small>
+              <small>
+                {step.role
+                  ? t(step.role === 'body' ? 'run.roleBody' : 'run.roleDoor')
+                  : t('progress.unknownRole')}
+              </small>
               <strong>
                 {state === 'complete'
                   ? t('progress.stepComplete')
@@ -127,6 +155,21 @@ export function ProgressSummary({
       {job.solver === 'Waiting for license' && (
         <p className="notice" data-testid="license-wait">
           {t('progress.licenseWait')}
+        </p>
+      )}
+      {progress.waiting && !stale && job.solver !== 'Waiting for license' && (
+        <p className="notice" data-testid="progress-waiting">
+          {t('progress.waitingForSolver')}
+        </p>
+      )}
+      {progress.publicationPending && (
+        <p className="notice" data-testid="publication-pending">
+          {progress.publication === 'Failed'
+            ? t('progress.publicationFailed')
+            : t('progress.publicationPending')}{' '}
+          <button type="button" onClick={retrySave}>
+            {t('progress.retryPublication')}
+          </button>
         </p>
       )}
       {progress.awaitingExtraction && !extractionFailed && (

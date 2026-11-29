@@ -8,6 +8,7 @@ fixed-node fixture are deliberately excluded: editing them must reuse the mesh.
 from hashlib import sha256
 import json
 
+from . import simplify
 from .model import Project
 
 
@@ -33,6 +34,7 @@ def mesh_inputs(project: Project):
     excluded on purpose, so renaming an edge or editing a material card does not
     force a remesh.
     """
+    meshing = simplify.policy(project)
     return {
         "dimension": project.dimension,
         "formulation": project.formulation,
@@ -96,6 +98,10 @@ def mesh_inputs(project: Project):
             if project.analysis.mode != "door_only"
             else {}
         ),
+        # The effective mesh-only simplification policy. Omitted when the plan
+        # produces no span, so models that were never simplified keep their
+        # historical digest byte-identical.
+        **({"meshing": meshing} if meshing else {}),
         "components": [{"id": c.id, "role": c.role} for c in project.components],
         "mesh": {
             "size": project.mesh.size,

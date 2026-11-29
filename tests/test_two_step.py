@@ -369,21 +369,40 @@ def test_c_body_above_moves_down_toward_the_seal(built):
     assert all(n[1] < 0 for n in rigid_normals(inp)["BODY"])
 
 
-def test_d_wrong_sign_travel_is_rejected(bottom_body):
-    """D. Moving away from the seal is refused, not silently accepted."""
+def test_d_wrong_sign_travel_is_reported_and_legacy_vertical_rejects_it(bottom_body):
+    """D. A move away from the seal is reported, not silently reversed.
+
+    Modern directional geometry assesses the *complete path*: a body below the
+    seal commanded downward is a non-blocking engineering warning, and the deck
+    emits the prescribed motion so an intentional withdrawal can still be
+    prepared. The legacy vertical template keeps its historical rejection, which
+    is what ``clearance_report`` represents for schema 3.
+    """
     project, mesh, labels = bottom_body
     away = two_step_project(body_y=-1.0, body_travel=-2.0)
-    with pytest.raises(ClearanceError) as error:
-        deck.write_inp(away, mesh, labels)
-    assert error.value.code == "motion_away"
-    assert error.value.details["label"] == "body"
-    assert error.value.details["side"] == "below"
+    nodes, ws, panel, body = deck._mesh_parts(away, mesh)
+    boundary = deck.exterior(ws)
+    seated = deck.motion_assessment(
+        nodes,
+        boundary,
+        body,
+        away.motion.body,
+        role="body",
+        instance="BODY-1",
+        label="body",
+        schema_version=away.schema_version,
+    )
+    assert seated["path"] == "away"
+    assert seated["reaches_initial_gap"] is False
+    assert seated["final_clearance_mm"] > seated["initial_clearance_mm"]
+    # The prescribed displacement is emitted exactly, never reversed or clamped.
+    text = deck.write_inp(away, mesh, labels)
+    assert "BODY_RP, 2, 2, -2" in text
 
-    # The same guard rejects a door travelling up while mounted above.
-    nodes, ws, panel, _ = deck._mesh_parts(project, mesh)
+    # The legacy vertical template still refuses a travel away from the seal.
     with pytest.raises(ClearanceError) as error:
         deck.clearance_report(
-            nodes, deck.exterior(ws), panel, 0.0, travel=2.0, label="door"
+            nodes, boundary, panel, 0.0, travel=2.0, label="door"
         )
     assert error.value.code == "motion_away"
 
@@ -396,27 +415,63 @@ def test_e_initial_body_penetration_is_rejected(bottom_body):
         deck.write_inp(buried, mesh, labels)
     assert error.value.code == "initial_penetration"
     assert error.value.details["label"] == "body"
-    assert error.value.details["depth"] == pytest.approx(1.0, abs=1e-6)
+    # Directional mode reports measured intersection length and the deepest
+    # interior witness; it does not relabel a vertical overclosure as depth.
+    assert "depth" not in error.value.details
+    assert error.value.details["interior_depth_mm"] == pytest.approx(1.0, abs=1e-6)
+    assert error.value.details["intersection_length_mm"] > 0
+    assert error.value.details["affected_elements"] >= 1
 
 
 def test_f_initial_door_penetration_is_rejected(built):
-    """F. A door offset below the seal crown is an initial penetration."""
+    """F. A door offset below the seal crown is an initial penetration.
+
+    The curved crown is cut by the horizontal door, so the reported quantities
+    are the measured intersecting length and the deepest interior witness. The
+    old vertical ``1.2 mm`` was the crown-to-door vertical difference, not a
+    physically defined penetration depth, and is deliberately not reported.
+    """
     project, mesh, _, _, labels = built
     intrusive = two_step_project(body_y=20.0, body_travel=-3.0, door_offset=-3.0)
     with pytest.raises(ClearanceError) as error:
         deck.write_inp(intrusive, mesh, labels)
     assert error.value.code == "initial_penetration"
     assert error.value.details["label"] == "door"
-    assert error.value.details["depth"] == pytest.approx(1.2, abs=1e-6)
+    assert error.value.details["intersection_length_mm"] > 0
+    assert error.value.details["interior_depth_mm"] > 0
+    assert error.value.details["affected_elements"] >= 1
+    assert "depth" not in error.value.details
 
 
-def test_g_no_overlapping_x_range_is_rejected(disjoint_body):
-    """G. A profile beside the seal has no vertical clearance to measure."""
+def test_g_no_overlapping_x_range_is_assessed_not_rejected(disjoint_body):
+    """G. A profile beside the seal is valid geometry, not a position error.
+
+    The complete path is measured: this body is commanded upward, so it never
+    gains X overlap with the seal. The assessment reports the closest approach
+    and no predicted contact; the deck still prepares, and readiness turns it
+    into a non-blocking warning.
+    """
     project, mesh, labels = disjoint_body
-    with pytest.raises(ClearanceError) as error:
-        deck.write_inp(project, mesh, labels)
-    assert error.value.code == "no_x_overlap"
-    assert error.value.details["label"] == "body"
+    nodes, ws, panel, body = deck._mesh_parts(project, mesh)
+    boundary = deck.exterior(ws)
+    seated = deck.motion_assessment(
+        nodes,
+        boundary,
+        body,
+        project.motion.body,
+        role="body",
+        instance="BODY-1",
+        label="body",
+        schema_version=project.schema_version,
+    )
+    assert seated["x_overlap_mm"] == 0
+    assert seated["first_contact_fraction"] is None
+    assert seated["reaches_initial_gap"] is False
+    assert seated["path"] in {"approaching", "tangential", "away"}
+    assert seated["minimum_clearance_mm"] > 0
+    # The writer emits the prescribed body motion; no invented contact.
+    text = deck.write_inp(project, mesh, labels)
+    assert "BODY_RP, 2, 2, 5" in text
 
 
 def test_h_initial_offsets_change_the_measured_clearance(bottom_body):
@@ -722,9 +777,13 @@ def test_readiness_exposes_the_bottom_body_measurement(monkeypatch, tmp_path):
         assert finding["stage"] == "motion"
         assert finding["severity"] == "blocker"
         assert finding["params"]["label"] == "body"
-        assert finding["params"]["depth"] == pytest.approx(1.0)
+        # Directional mode reports measured intersection quantities, not a
+        # relabelled vertical overclosure.
+        assert finding["params"]["interior_depth_mm"] == pytest.approx(1.0)
+        assert finding["params"]["intersection_length_mm"] > 0
+        assert "depth" not in finding["params"]
         assert blocked["assembly"]["code"] == "initial_penetration"
-        assert blocked["assembly"]["details"]["depth"] == pytest.approx(1.0)
+        assert blocked["assembly"]["details"]["interior_depth_mm"] == pytest.approx(1.0)
         assert blocked["assembly"]["details"]["label"] == "body"
 
 

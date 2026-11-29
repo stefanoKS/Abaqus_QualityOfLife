@@ -44,7 +44,7 @@ test('a valid edit replaces the current head automatically and Prepare follows i
   await openResults(page)
 
   const prepare = page.getByRole('button', { name: 'Prepare input deck' })
-  const submit = page.getByRole('button', { name: 'Submit Abaqus analysis' })
+  const submit = page.getByTestId('submit')
   await expect(prepare).toBeEnabled()
   await expect(submit).toBeDisabled()
   await expect(page.getByTestId('submit-reason')).toContainText('No input deck')
@@ -253,7 +253,7 @@ test('the Results action group is the only Prepare/Submit owner after the stage 
   await expect(page.getByTestId('prepare')).toHaveCount(0)
   await openResults(page)
   await expect(page.getByRole('button', { name: 'Prepare input deck' })).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'Submit Abaqus analysis' })).toHaveCount(1)
+  await expect(page.getByTestId('submit')).toHaveCount(1)
   await expect(page.getByTestId('action-group')).toHaveCount(1)
   // It is part of the Results properties, not the left workflow pane.
   await expect(page.locator('.property-body [data-testid="action-group"]')).toHaveCount(1)

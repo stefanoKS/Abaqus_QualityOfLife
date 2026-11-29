@@ -1,3 +1,4 @@
+import { registerTestMaterials } from './libraryFixture'
 /**
  * Gate C/D: licensed app run from Dashboard, then the same measured node in
  * the ODB, the live Results view and the reopened `.aqresult`.
@@ -7,8 +8,9 @@
  * the DXF, configures roles/materials/mesh/fixture/motion, prepares the deck
  * with default outputs, submits, and reads the result back.
  */
-import { writeFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
 import { saveRevision } from './save'
 import type { Display } from '../src/viewportModel'
@@ -29,7 +31,7 @@ async function assign(page: Page, region: string, card: string) {
   await workflow.getByRole('button', { name: 'Components' }).click()
   await page.locator('.region-list button', { hasText: region }).first().click()
   await page.getByTestId('assign-material').click()
-  await page.getByLabel('Material card').selectOption({ label: card })
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA ' + card })
   await saveRevision(page)
 }
 
@@ -57,6 +59,8 @@ async function plotPoint(page: Page, x: number, y: number) {
   )
 }
 
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
+
 test('licensed door pressure: deck, solve, CNORMF probe and spatial pressure', async ({
   page,
   request,
@@ -64,11 +68,9 @@ test('licensed door pressure: deck, solve, CNORMF probe and spatial pressure', a
   test.skip(!LICENSED, 'SEAL_DOOR_LICENSED is not set')
   test.setTimeout(900000)
 
-  // --- Dashboard -> New project -> Import DXF.
+  // --- Dashboard -> New model -> Import DXF.
   await page.goto('/#dashboard')
-  await page.getByRole('button', { name: 'New project' }).click()
-  await page.getByLabel('Project name').fill('Door pressure licensed')
-  await page.getByRole('button', { name: 'Create project' }).click()
+  await page.getByTestId('file-new').click()
   await expect(page.locator('.subtitle')).toBeVisible()
   await page.locator('input[type=file]').setInputFiles(resolve('../../examples/hollow-section.dxf'))
   await expect(page.locator('.subtitle')).toContainText('hollow-section.dxf', { timeout: 60000 })
@@ -112,7 +114,7 @@ test('licensed door pressure: deck, solve, CNORMF probe and spatial pressure', a
   await page.mouse.down()
   await page.mouse.move(b.x, b.y, { steps: 6 })
   await page.mouse.up()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await expect(page.getByTestId('fixture-count')).not.toHaveText('0')
   await saveRevision(page)
 
@@ -139,12 +141,19 @@ test('licensed door pressure: deck, solve, CNORMF probe and spatial pressure', a
   expect(inp).toMatch(/\*Contact Output\r?\nCSTRESS/)
   expect(inp).toMatch(/\*Node Output, nset=PANEL_RP\r?\nU1, U2, RF1, RF2/)
 
-  // --- Submit through the normal action group.
+  // --- Submit through the normal action group. An unsaved model first asks for
+  // the .aqmodel file; the .aqresult is published beside it.
   await page.getByLabel('Run name').fill('Door pressure licensed')
-  if (OUTPUT) await page.getByTestId('output-dir').fill(OUTPUT)
-  const submit = page.getByRole('button', { name: 'Submit Abaqus analysis' })
+  const folder = OUTPUT || join(tmpdir(), 'door-pressure-' + Date.now())
+  mkdirSync(folder, { recursive: true })
+  const submit = page.getByRole('button', { name: 'Save model and run…' })
   await expect(submit).toBeEnabled()
   await submit.click()
+  const saveAs = page.getByTestId('save-as-dialog')
+  await expect(saveAs).toBeVisible()
+  await saveAs.getByLabel('Folder').fill(folder)
+  await saveAs.getByLabel('File name').fill('Door pressure licensed')
+  await saveAs.getByTestId('save-as-confirm').click()
   await page.waitForURL('**/#diagnostics/*')
   const jobId = page.url().split('/').pop()!
   if (RUN_FILE) writeFileSync(RUN_FILE, jobId)

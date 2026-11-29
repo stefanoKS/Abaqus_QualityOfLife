@@ -4,7 +4,7 @@ A local engineering workbench for automotive weatherstrip sections. Open a secti
 regions and boundaries, assign materials and mounting, generate a conforming mesh and Abaqus input,
 then inspect a run's saved setup, diagnostics and frame-by-frame results.
 
-界面は日本語を既定とし、英語へ切り替えられます。Abaqus QOL is a local, single-user workbench; the
+画面の既定言語は日本語です。英語にも切り替えられます。Abaqus QOL is a local, single-user workbench; the
 interface defaults to Japanese and can be switched to English at any time.
 
 The first milestone targets **Abaqus/Standard 2024**, with plane stress and implicit dynamic panel
@@ -13,6 +13,17 @@ closing. The same workspace displays straight 3D extrusions for selection and pr
 > Abaqus QOL is an independent internal tool. It is not affiliated with, endorsed by or supported by
 > Dassault Systèmes. "Abaqus" is a trademark of its owner and is used here only to describe the
 > solver format this tool reads and writes.
+
+## Internal client checkout
+
+Clone the client’s private release repository on first installation. For updates, let active jobs finish, close the workbench from its launcher window, and run the following commands in the checkout. The first installation prerequisites are listed below.
+
+~~~powershell
+git pull --ff-only
+.\start-abaqus-qol.cmd
+~~~
+
+If the update changes Python requirements or the npm lockfile, refresh the affected dependencies before starting: `.\.venv\Scripts\python.exe -m pip install -r requirements.txt` and `npm --prefix apps/web ci`, respectively. Use `.\start-abaqus-qol.cmd --rebuild` to force a fresh frontend build.
 
 ## Start on Windows
 
@@ -46,7 +57,7 @@ generation (`api`) and the data-directory identity (`data`).
 
 A tab compares the release it actually loaded with `/api/health`. If the pair is incompatible it shows
 one recovery message: **Reload** for a stale tab, or close the workbench and start it again from
-`start-abaqus-qol.cmd` when the API generation differs. Project creation, import, deck preparation and
+`start-abaqus-qol.cmd` when the API generation differs. Model creation, import, deck preparation and
 submission stay disabled until the pair matches. The API also rejects a *write* that identifies itself
 from a different release or API generation (HTTP 409), and an unidentified script keeps the older
 contract.
@@ -64,58 +75,20 @@ original name so existing installations keep their projects.
 
 ## First run
 
-A clean installation opens an empty dashboard. Select **新規プロジェクト** (New project) to create a
-project and its first model. **A new model starts with no drawing**: it opens at
-**図面読込** (Import) with “No drawing imported” and a DXF/DWG chooser. Nothing is seeded, and
-refreshing the browser or opening the workspace never invents geometry.
+Open **Dashboard → New model** (ダッシュボード → 新規モデル). The model opens at **Import** with an empty drawing. For an import exercise, select the [public example DXF](examples/hollow-section.dxf).
 
-1. At **Import**, choose a DXF or DWG directly. There is no unit checkbox: the drawing header decides
-   (declared mm imports; unitless is interpreted as project mm and recorded; another declared unit is
-   rejected by name). The native DWG reader needs no
-   separate converter; a missing reader is reported before the file is read. The imported drawing
-   becomes a new revision and the workspace shows its group, model, drawing name and revision.
-2. In **材料設定** (Materials), select a region and assign a material card or a shared library
-   material. Card definitions, experimental data and version history live on the top-level
-   **材料ライブラリ** (Materials) page; a model keeps the exact version it was assigned, and a newer
-   library version is adopted explicitly. **移動条件** (Motion) sets the initial Y offset, signed
-   panel travel and duration. **リビジョンを保存** (Save revision) keeps your changes.
-3. In **メッシュ** (Mesh), choose a global size or select an edge for local sizing, then generate the
-   mesh. Review element counts, edge lengths, per-region counts, initial vertical clearance and the
-   concrete INP. **Mounting** owns fixed-node selection, so a reviewed fixture is never edited in
-   Review.
-4. In **解析条件確認・実行** (Review / Run), prepare the input deck and submit an **Abaqus** analysis.
-   Deck preparation writes an `.inp` from the reviewed mesh, fixed nodes, materials, contact and
-   motion; it never enqueues a mesh job. A missing prerequisite names the stage that owns it.
-5. Open **解析結果** (Results) from the run or dashboard. Play frames, probe nodes or elements, switch
-   the contoured displacement component, select a force-curve sample, or download signed panel
-   history. **設定** (Setup) opens the submitted revision. **設定を複製** (Duplicate setup) creates an
-   independently editable project from that revision.
-6. Switch the viewport to **3D** to inspect section caps and side faces. Side-face material
-   selection maps back to its section region. 3D is a preview only — solving requires a 2D section.
-   An imported section keeps a 3D preview model in its 3D mode.
+1. **Import** the section DXF or DWG. Geometry uses millimetres. The reader converts other recognised units once, including inches at 25.4 mm/in. A missing or unitless header uses mm and the import records which assumption it made. Review the source, dimensions and closed regions.
+2. In **Components**, assign the seal and door roles and the participating body panel if applicable. In **Materials**, assign a registered library material to each filled region. Create or edit definitions on the top-level Materials page. Assignments pin the version used by the model.
+3. **Mesh → Generate mesh**, inspect element quality and counts, then select fixed weatherstrip nodes in **Mounting**. Wait for the saved node count. Regenerating the mesh requires a fresh fixture review.
+4. Set pair friction in **Contact**. In **Motion**, check each panel's stroke, angle and duration, preview its path and check reporting width and requested outputs. A body participating alongside the door produces Body seating followed by Closing. Valid changes save automatically to the local revision.
+5. Open **Results → Prepare input deck**. Inspect the prepared INP, set run name and CPU count, and check the destination. **Save model and run…** requests the first `.aqmodel` name and folder. For an already saved model use the Run button. Submission uses the reviewed deck and the result file is published beside the submitted model.
+6. Open the run from **Results** or the Dashboard. Inspect solver, extraction and file-publication status. After extraction, choose a step and frame, read units and field location, probe by instance and label, and inspect the force and pressure curves. Reopen a portable `.aqresult` with **Open result…**. Historical DEMO and partial results carry their own labels.
 
-The public drawing in [examples/hollow-section.dxf](examples/hollow-section.dxf) exercises LINE, ARC,
-CIRCLE and polyline bulges and remains available from the opt-in **公開サンプル断面から開始する**
-(Start from the public example section) checkbox when creating a model. Loading that example is
-geometry only; it is not permission to start a simulation.
+The Dashboard pages **File documents** and **Simulation runs** independently, ten entries per page. **Open model…** opens a portable file. The run's **Setup** action opens its submitted revision read-only. Use **Duplicate setup** for an independent editable model. **Show archived** includes archived entries. Archive and permanent deletion remain available through the management API.
 
 ### Operator workflows
 
-**Create an empty model and import its drawing.** Dashboard → New project → name the project and its
-first model (leave the example checkbox clear) → Create project. The model opens at Import with no
-drawing. Choose the DXF or DWG (no unit confirmation; a unitless drawing is interpreted as mm and the
-basis is shown). The viewport
-shows the returned geometry, and the original drawing stays downloadable from that revision.
-
-**Reopen another model or an earlier revision.** Dashboard → open the model card for its saved head,
-or **リビジョン** (Revisions) → choose an earlier revision. Reload, Back/Forward, the logo and the
-Workspace button all resolve the same way; an invalid link names the missing revision and offers
-**Back to Projects** instead of opening a different model.
-
-**Change travel and rerun with the same mounting.** Open the model → Motion → change the signed
-travel → Save revision. The mesh stays compatible; Review / Run prepares a new deck with the same
-reviewed fixed nodes, then submits Abaqus. The previous revision, deck, fixture and result stay
-readable.
+**Change travel and rerun with the same mounting.** Edit the stroke or direction in Motion and wait for autosave. In Results, prepare a new deck from the compatible mesh and reviewed fixed nodes, then submit. The earlier run keeps its own setup and artifacts.
 
 **Intentionally regenerate the mesh and review the fixed nodes again.** Open Mesh and choose
 Generate mesh. When a reviewed fixture exists, the app names how many fixed nodes are affected and
@@ -135,15 +108,6 @@ required field is invalid** — it is never treated as “unchanged” and never
 Press **Escape** to restore the saved value deliberately, or correct the value. Leaving the step with
 an invalid draft is refused so the edit is not silently discarded.
 
-The dashboard has separate **project** (group) and **model** filters. Each run row shows the model,
-dimension, revision, a short run ID and a timestamp with seconds, so two same-named runs are distinct.
-
-Archive is the reversible way to hide a model or project: **Show archived** reveals it again, and
-archived items stay readable but read-only. **Permanent deletion** is offered only for archived items,
-names the dependent revision/job counts, asks for confirmation and then requires typing the exact
-name. It is refused while work is queued, running or unresolved; shared drawings and library
-materials are preserved.
-
 ## Abaqus only, with identifiable history
 
 New submissions run Abaqus/Standard. The execution-mode and synthetic-scenario selectors are gone.
@@ -155,7 +119,7 @@ analysis.` label remain readable. DEMO output must never be used as engineering 
 ## Configuration
 
 Optional variables are read from the process environment at startup. Submissions are Abaqus-only;
-a missing launcher is reported in Diagnostics and on Review / Run before anything is queued.
+a missing launcher is reported in Diagnostics and in the Results submission controls before anything is queued.
 
 ~~~powershell
 # Data directory. SEAL_DATA wins when both are set (documented precedence).
@@ -173,13 +137,11 @@ $env:ABAQUS_QOL_ODA = 'C:\path-to-installed-ODA\ODAFileConverter.exe'
 
 Set only the options you use. The data path must be on a local disk. Native DXF and DWG import needs
 no ODA installation; the DWG reader reports exactly which packaged component is missing if the
-helper is incomplete. Select **ライセンス解析を投入** (Submit Abaqus analysis) to request real solver
-execution. Direct solver runs use the installation's solver license.
+helper is incomplete. The Results submission controls request real solver execution. The worker checks the explicit launcher override first, then searches known launcher names on PATH and in local SIMULIA directories. Direct solver runs use the installation's solver license.
 [Abaqus adapter and troubleshooting](integrations/abaqus/README.md) ·
 [configuration and recovery](docs/migration-and-recovery.md)
 
-For frontend development, run the API, worker and Vite in three repository-root terminals. Vite
-proxies the API through loopback.
+For frontend development, use a disposable local `SEAL_DATA` folder in both Python terminals. The example uses port 8765, so check that the operator instance is stopped before using that port. Run the API, worker and Vite in three repository-root terminals. Vite proxies API requests through loopback.
 
 ~~~powershell
 .\.venv\Scripts\python -m uvicorn services.api.main:app --host 127.0.0.1 --port 8765
@@ -192,6 +154,7 @@ npm --prefix apps/web run dev
 ~~~powershell
 .\.venv\Scripts\python -m pytest -q
 npm --prefix apps/web run test:i18n
+npm --prefix apps/web run test:encoding
 npm --prefix apps/web run typecheck
 npm --prefix apps/web run build
 npm --prefix apps/web run test:browser
@@ -212,11 +175,12 @@ solver job.
 | Document | Contents |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Repository conventions, entry points and regression commands for contributors |
-| [agent.md](agent.md) | Current implementation handoff, remaining 2D work, acceptance checks and known defects |
+| [agent.md](agent.md) | Release verification and open items |
+| [社内用・解析操作手順書（PDF）](docs/manual/internal/simulation-guide-ja.pdf) · [編集用 Word 原本](docs/manual/internal/simulation-guide-ja.docx) | OTR の材料分割、固定節点、解析実行と結果確認。付録に APLR の例を収録 |
 | [docs/user-guide-ja.md](docs/user-guide-ja.md) | 日本語ユーザーガイド |
 | [docs/user-guide-en.md](docs/user-guide-en.md) | English user guide |
 | [docs/architecture.md](docs/architecture.md) | Components, data flow, state ownership |
-| [docs/engineering-validation.md](docs/engineering-validation.md) | Supported models, assumptions, benchmark procedure, limitations |
+| [docs/engineering-validation.md](docs/engineering-validation.md) | Executed cases, numerical measurements, solver provenance and validation limits |
 | [docs/migration-and-recovery.md](docs/migration-and-recovery.md) | Data location, backup, restore, unknown-job recovery, rollback |
 | [docs/release-checklist.md](docs/release-checklist.md) | Release gates and CI checks |
 | [docs/implementation-report.md](docs/implementation-report.md) | Latest 2D delivery report and reported verification results |
@@ -231,20 +195,6 @@ weatherstrip nodes on the actual mesh, prepare the deck from that mesh, and subm
 separate from the analysis revision, so a motion or friction edit reuses the mesh while a geometry or
 mesh-control change forces fixture review.
 
-Two small authorized Abaqus/Standard 2024 door-only closing cases were executed through the normal
-workflow and reached contact (edge-based and box-selected fixtures). Run IDs, input/mesh hashes,
-`WSFIX` membership, reference-point trajectories, contact onset, projected force and tolerances are
-recorded in [docs/engineering-validation.md](docs/engineering-validation.md).
+The validation record includes licensed Abaqus/Standard 2024 synthetic door-only, oblique two-panel and bonded-partition cases. It records solver/extraction status, warnings, mesh and deck hashes, force basis and saved measurements for each case. The supported 2D workflow includes region partitioning, in-plane panel motion and independent friction coefficients. Physical correlation and mesh/time sensitivity require separate evidence for the setup of interest. [Engineering validation record](docs/engineering-validation.md)
 
-**Implemented but not physically validated:** the two-step **body seating → door closing** mode
-(`analysis.mode = body_then_door`) is generated as a real two-step Abaqus input with separate rigid
-body/door reference points and propagated boundary conditions. It has license-free deck and
-integration tests only; no licensed two-step solve has been run, so no physical or numerical claim is
-made for it.
-
-**Not yet implemented:** drawing-role review before region construction, the material-region
-partition tool, role-aware arbitrary in-plane motion, per-pair friction overrides and 3D solving. A request for one of those methods is refused before a license is spent: the API names the
-unsupported method, and the interface does not present it as available. **Not yet verified:** physical
-solution accuracy, contact convergence, mesh convergence and production license behaviour — these need
-a trusted reference curve and an agreed engineering tolerance. Historical DEMO output is not evidence.
-New submissions are Abaqus-only. 3D remains a preview.
+New submissions use Abaqus. The current 3D workflow supports previews. The illustrated manual is for the internal client audience. Earlier Git revisions contain proprietary CAD backups.

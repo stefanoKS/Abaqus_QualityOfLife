@@ -1,7 +1,11 @@
+import { registerTestMaterials } from './libraryFixture'
 import { test, expect } from './fixtures'
+import { submitRun } from './submit'
 import { saveRevision } from './save'
 import { resolve } from 'node:path'
 import type { Revision } from '../src/api'
+
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
 
 test('edit, run, reload and reopen an immutable closing setup', async ({ page, request }) => {
   const errors: string[] = []
@@ -33,23 +37,23 @@ test('edit, run, reload and reopen an immutable closing setup', async ({ page, r
   await expect(prepare).toBeDisabled()
   await page.getByRole('navigation', { name: 'Workflow' }).getByRole('button', { name: 'Mounting' }).click()
   await page.getByRole('button', { name: /Resolve .* mounting edges to nodes/ }).click()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await workflow.locator('[data-stage="results"]').click()
   await expect(prepare).toBeEnabled()
   await prepare.click()
   await expect(page.getByTestId('deck-status')).toContainText('Input ready', {
     timeout: 60000,
   })
-  const submit = page.getByRole('button', { name: 'Submit Abaqus analysis' })
+  const submit = page.getByTestId('submit')
   await expect(submit).toBeEnabled({ timeout: 20000 })
   // Inspect the executable deck for this exact revision.
   const link = await page.getByRole('link', { name: 'Inspect input deck' }).getAttribute('href')
   expect(await (await page.request.get(link!)).text()).toContain('PANEL_RP, 2, 2, -6.5')
-  await submit.click()
+  await submitRun(page)
   await page.waitForURL('**/#diagnostics/*')
   const runId = page.url().split('/').pop()!
   await page.reload()
-  await page.getByRole('button', { name: 'Results', exact: true }).click({ timeout: 30000 })
+  await page.getByRole('button', { name: 'Open result file' }).click({ timeout: 30000 })
   await expect(page.getByRole('heading', { name: 'Force–displacement' })).toBeVisible()
   await expect(page.locator('.run-banner')).toContainText('ABAQUS')
   await expect(page.locator('.js-plotly-plot')).toBeVisible()
@@ -121,8 +125,8 @@ test('clean DXF upload appears in the workspace and clears assignments', async (
     .getByRole('navigation', { name: 'Workflow' })
     .getByRole('button', { name: 'Materials' })
     .click()
-  await expect(page.getByLabel('Material card')).toHaveValue('')
-  await page.getByLabel('Material card').selectOption('base_rubber')
+  await expect(page.getByLabel('Assign from the material library')).toHaveValue('')
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Dense EPDM' })
   await saveRevision(page)
   await expect(page.locator('.crumb')).toContainText('Revision 03')
 })

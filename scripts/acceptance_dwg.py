@@ -163,19 +163,26 @@ def _closest_between(a, b, c, d):
 
 
 def _segment_toi(a, b, delta, c, d):
-    """Earliest t in [0, 1] where (a,b)+t*delta meets (c,d). Independent math."""
+    """Earliest t in [0, 1] where (a,b)+t*delta meets (c,d). Independent math.
+
+    Both witnesses are solved at that time, so the reported point lies on the
+    moving and the static segment. A parallel pair can close a gap by sliding
+    along its own direction as well as by crossing it.
+    """
+    from math import hypot
+
     e1x, e1y = b[0] - a[0], b[1] - a[1]
     e2x, e2y = d[0] - c[0], d[1] - c[1]
-    len1, len2 = (e1x * e1x + e1y * e1y) ** 0.5, (e2x * e2x + e2y * e2y) ** 0.5
+    len1, len2 = hypot(e1x, e1y), hypot(e2x, e2y)
     if len1 <= 1e-12 or len2 <= 1e-12:
         return None
-    wx, wy = c[0] - a[0], c[1] - a[1]
+    dx, dy = float(delta[0]), float(delta[1])
     den = _cross(e1x, e1y, e2x, e2y)
     if abs(den) > 1e-12 * max(1.0, len1 * len2):
-        s0 = _cross(wx, wy, e2x, e2y)
-        s1 = -_cross(delta[0], delta[1], e2x, e2y)
-        u0 = _cross(wx, wy, e1x, e1y)
-        u1 = -_cross(delta[0], delta[1], e1x, e1y)
+        s0 = _cross(c[0] - a[0], c[1] - a[1], e2x, e2y)
+        s1 = -_cross(dx, dy, e2x, e2y)
+        u0 = _cross(c[0] - a[0], c[1] - a[1], e1x, e1y)
+        u1 = -_cross(dx, dy, e1x, e1y)
         low, high = 0.0, 1.0
         low_value, high_value = (0.0, den) if den > 0 else (den, 0.0)
         for c0, c1 in ((s0, s1), (u0, u1)):
@@ -191,40 +198,63 @@ def _segment_toi(a, b, delta, c, d):
             high = min(high, max(first_t, last_t))
         if high < low - 1e-9:
             return None
-        t = max(0.0, low)
+        t = min(1.0, max(0.0, low))
         if t > 1.0 + 1e-9:
             return None
-        t = min(1.0, t)
-        scale = e2x * e2x + e2y * e2y
-        mx, my = a[0] + t * delta[0], a[1] + t * delta[1]
-        u = max(0.0, min(1.0, ((mx - c[0]) * e2x + (my - c[1]) * e2y) / scale))
-        return t, (mx, my), (c[0] + u * e2x, c[1] + u * e2y)
-    de = _cross(delta[0], delta[1], e2x, e2y)
-    if abs(de) <= 1e-12 * max(1.0, (delta[0] ** 2 + delta[1] ** 2) ** 0.5 * len2):
-        if abs(_cross(wx, wy, e2x, e2y)) > 1e-7 * len2:
+        wx = a[0] + t * dx - c[0]
+        wy = a[1] + t * dy - c[1]
+        u = -_cross(wx, wy, e1x, e1y) / den
+        s = -_cross(wx, wy, e2x, e2y) / den
+        u = max(0.0, min(1.0, u))
+        s = max(0.0, min(1.0, s))
+        moving = (a[0] + s * e1x + t * dx, a[1] + s * e1y + t * dy)
+        static = (c[0] + u * e2x, c[1] + u * e2y)
+        if ((moving[0] - static[0]) ** 2 + (moving[1] - static[1]) ** 2) ** 0.5 > 1e-7:
             return None
-        t = 0.0
-    else:
-        t = _cross(wx, wy, e2x, e2y) / de
+        return t, moving, static
+    dirx, diry = e2x / len2, e2y / len2
+    nx, ny = -diry, dirx
+    perp = (a[0] - c[0]) * nx + (a[1] - c[1]) * ny
+    dperp = dx * nx + dy * ny
+    ua = (a[0] - c[0]) * dirx + (a[1] - c[1]) * diry
+    ub = (b[0] - c[0]) * dirx + (b[1] - c[1]) * diry
+    low_move, high_move = min(ua, ub), max(ua, ub)
+    move = dx * dirx + dy * diry
+    if abs(dperp) > 1e-12 * max(1.0, hypot(dx, dy)):
+        t = -perp / dperp
         if t < -1e-9 or t > 1.0 + 1e-9:
             return None
         t = max(0.0, min(1.0, t))
-    ax_t = a[0] + t * delta[0] - c[0]
-    ay_t = a[1] + t * delta[1] - c[1]
-    bx_t = b[0] + t * delta[0] - c[0]
-    by_t = b[1] + t * delta[1] - c[1]
-    scale = e2x * e2x + e2y * e2y
-    ua = (ax_t * e2x + ay_t * e2y) / scale
-    ub = (bx_t * e2x + by_t * e2y) / scale
-    low, high = min(ua, ub), max(ua, ub)
-    if high < -1e-9 or low > 1.0 + 1e-9:
+    else:
+        if abs(perp) > 1e-7:
+            return None
+        if abs(move) <= 1e-12:
+            t = 0.0
+        elif move > 0:
+            t = (0.0 - high_move) / move
+        else:
+            t = (len2 - low_move) / move
+        if t < -1e-9 or t > 1.0 + 1e-9:
+            return None
+        t = max(0.0, min(1.0, t))
+    lo = low_move + t * move
+    hi = high_move + t * move
+    if hi < -1e-7 or lo > len2 + 1e-7:
         return None
-    u = max(0.0, min(1.0, low))
-    span = ub - ua
-    s = 0.0 if abs(span) <= 1e-15 else max(0.0, min(1.0, (u - ua) / span))
-    mx = a[0] + s * e1x + t * delta[0]
-    my = a[1] + s * e1y + t * delta[1]
-    return t, (mx, my), (c[0] + u * e2x, c[1] + u * e2y)
+    location = (max(lo, 0.0) + min(hi, len2)) / 2.0
+    span = hi - lo
+    if abs(span) <= 1e-15:
+        s = 0.0
+    else:
+        fraction = (location - lo) / span
+        if e1x * dirx + e1y * diry < 0:
+            fraction = 1.0 - fraction
+        s = max(0.0, min(1.0, fraction))
+    moving = (a[0] + s * e1x + t * dx, a[1] + s * e1y + t * dy)
+    static = (c[0] + location * dirx, c[1] + location * diry)
+    if ((moving[0] - static[0]) ** 2 + (moving[1] - static[1]) ** 2) ** 0.5 > 1e-7:
+        return None
+    return t, moving, static
 
 
 def _instance_translation(text, name):
@@ -329,6 +359,91 @@ def _initial_approach(a, b, delta, c, d, seal_pairs):
     mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
     qx, qy = _closest_on_segment(mid[0], mid[1], c, d)
     return _surface_approach(a, b, delta, c, d, seal_pairs, (qx, qy))
+
+
+def _segment_pair_distance(a, b, c, d):
+    """Independent exact-enough minimum distance between two segments."""
+    best = None
+    for point, first, second in ((a, c, d), (b, c, d), (c, a, b), (d, a, b)):
+        qx, qy = _closest_on_segment(point[0], point[1], first, second)
+        distance = ((point[0] - qx) ** 2 + (point[1] - qy) ** 2) ** 0.5
+        if best is None or distance < best:
+            best = distance
+    return best if best is not None else float("inf")
+
+
+def _combine_candidate_directions(directions):
+    """One unit direction, or ``None`` when the candidates genuinely oppose."""
+    vectors = [direction for direction in directions if direction is not None]
+    if not vectors:
+        return None
+    for index, first in enumerate(vectors):
+        for second in vectors[index + 1 :]:
+            if first[0] * second[0] + first[1] * second[1] < -1e-6:
+                return None
+    tx = sum(vector[0] for vector in vectors)
+    ty = sum(vector[1] for vector in vectors)
+    length = (tx * tx + ty * ty) ** 0.5
+    if length <= 1e-12:
+        return None
+    combined = (tx / length, ty / length)
+    if any(
+        first[0] * combined[0] + first[1] * combined[1] <= 1e-6 for first in vectors
+    ):
+        return None
+    return combined
+
+
+def _static_element_direction(a, b, seal_pairs):
+    """Element normal that faces rubber material, or ``None`` when ambiguous.
+
+    This is the independent checker's own implementation: probe off the element
+    line on both sides and use material membership, so exact zero clearance does
+    not depend on a nearest-point vector that has zero length.
+    """
+    ex, ey = b[0] - a[0], b[1] - a[1]
+    length = (ex * ex + ey * ey) ** 0.5
+    if length <= 1e-12:
+        return None
+    normal = (-ey / length, ex / length)
+    step = min(1e-3, max(1e-7, 1e-4 * max(length, 1.0)))
+    sides = []
+    for parameter in (0.5, 0.25, 0.75, 0.05, 0.95):
+        px = a[0] + ex * parameter
+        py = a[1] + ey * parameter
+        inside_plus = _inside_material(
+            [(px + normal[0] * step, py + normal[1] * step)], seal_pairs
+        )
+        inside_minus = _inside_material(
+            [(px - normal[0] * step, py - normal[1] * step)], seal_pairs
+        )
+        if inside_plus and not inside_minus:
+            sides.append(1)
+        elif inside_minus and not inside_plus:
+            sides.append(-1)
+    if 1 in sides and -1 in sides:
+        return None
+    if 1 in sides:
+        return normal
+    if -1 in sides:
+        return (-normal[0], -normal[1])
+    # Endpoint-only contact: use nearby boundary normals that are actually
+    # perpendicular to the panel. A boundary normal parallel to the panel cannot
+    # be a surface normal and is never used to orient it.
+    mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
+    candidates = []
+    for c, d in seal_pairs:
+        if _segment_pair_distance(a, b, c, d) > 1e-6:
+            continue
+        qx, qy = _closest_on_segment(mid[0], mid[1], c, d)
+        candidate = _surface_approach(a, b, (0.0, 0.0), c, d, seal_pairs, (qx, qy))
+        if candidate is None:
+            continue
+        if abs(candidate[0] * normal[0] + candidate[1] * normal[1]) <= 1e-6:
+            continue
+        if candidate not in candidates:
+            candidates.append(candidate)
+    return _combine_candidate_directions(candidates)
 
 
 def _select_dominant_hits(pairs, delta):
@@ -439,22 +554,55 @@ def rigid_spos_checks(parts, seal_segments, tolerance=1e-6, instance_translation
             return best if best is not None else float("inf")
 
         distances = [distance_to_seal(mid) for mid in midpoints]
-        closest = min(distances)
+        segment_distances = [
+            min(_segment_pair_distance(a, b, c, d) for c, d in seal_pairs)
+            for a, b in profile
+        ]
+        closest = min(segment_distances)
         if delta is None or hypot(delta[0], delta[1]) <= 1e-12:
-            # Historical nearest-surface diagnostic for a static call.
-            near = [index for index, distance in enumerate(distances) if distance <= closest + max(0.5, closest * 0.02)]
+            # Stationary/zero-stroke check. A separated element uses the nearest
+            # surface vector; an element whose own extent touches the boundary
+            # uses the local material-facing boundary normal, because the
+            # nearest-point vector has zero length exactly at contact. This is a
+            # separate implementation from the writer's assembler.
+            near = [
+                index
+                for index, distance in enumerate(segment_distances)
+                if distance <= closest + max(0.5, closest * 0.02)
+            ]
+            if closest <= 1e-7:
+                # Exact or tangent zero clearance: only the elements that
+                # actually touch the boundary define the contact side. A nearest
+                # vector from an element half a millimetre away can point along
+                # the panel and is not contact evidence.
+                near = [
+                    index
+                    for index, distance in enumerate(segment_distances)
+                    if distance <= 1e-7
+                ]
             dots = []
             for index in near:
                 mid = midpoints[index]
-                on_seal = min(
-                    (
-                        _closest_on_segment(mid[0], mid[1], pair[0], pair[1])
-                        for pair in seal_pairs
-                    ),
-                    key=lambda point: (point[0] - mid[0]) ** 2 + (point[1] - mid[1]) ** 2,
+                a, b = profile[index]
+                direction = None
+                if segment_distances[index] <= 1e-7:
+                    direction = _static_element_direction(a, b, seal_pairs)
+                if direction is None:
+                    on_seal = min(
+                        (
+                            _closest_on_segment(mid[0], mid[1], pair[0], pair[1])
+                            for pair in seal_pairs
+                        ),
+                        key=lambda point: (point[0] - mid[0]) ** 2
+                        + (point[1] - mid[1]) ** 2,
+                    )
+                    direction = _unit(on_seal[0] - mid[0], on_seal[1] - mid[1])
+                dots.append(
+                    0.0
+                    if direction is None
+                    else normals[index][0] * direction[0]
+                    + normals[index][1] * direction[1]
                 )
-                direction = _unit(on_seal[0] - mid[0], on_seal[1] - mid[1])
-                dots.append(0.0 if direction is None else normals[index][0] * direction[0] + normals[index][1] * direction[1])
             rows.append(
                 {
                     "part": name,
@@ -470,16 +618,63 @@ def rigid_spos_checks(parts, seal_segments, tolerance=1e-6, instance_translation
             continue
         fraction, first = _first_contact_hits(profile, delta, seal_pairs)
         if fraction is None:
+            # A path that stops short still needs its emitted SPOS side checked.
+            # The independent oracle is the closest pair between each element's
+            # full swept convex hull and the seal boundary; only the exact
+            # minimum is contact evidence, never a 0.5 mm neighborhood.
+            from shapely.geometry import MultiPoint, MultiLineString
+            from shapely.ops import nearest_points
+
+            boundary = MultiLineString(
+                [[(pair[0][0], pair[0][1]), (pair[1][0], pair[1][1])] for pair in seal_pairs]
+            )
+            swept_rows = []
+            for index, (a, b) in enumerate(profile):
+                hull = MultiPoint(
+                    [
+                        a,
+                        b,
+                        (a[0] + delta[0], a[1] + delta[1]),
+                        (b[0] + delta[0], b[1] + delta[1]),
+                    ]
+                ).convex_hull
+                on_profile, on_seal = nearest_points(hull, boundary)
+                swept_rows.append(
+                    (
+                        on_profile.distance(on_seal),
+                        index,
+                        (on_profile.x, on_profile.y),
+                        (on_seal.x, on_seal.y),
+                    )
+                )
+            swept_rows.sort(key=lambda item: item[0])
+            minimum = swept_rows[0][0]
+            tied = [item for item in swept_rows if item[0] <= minimum + 1e-6]
+            dots = []
+            for distance, index, on_profile, on_seal in tied:
+                direction = _unit(on_seal[0] - on_profile[0], on_seal[1] - on_profile[1])
+                dots.append(
+                    0.0
+                    if direction is None
+                    else normals[index][0] * direction[0] + normals[index][1] * direction[1]
+                )
             rows.append(
                 {
                     "part": name,
                     "elements": len(profile),
                     "closest_mm": closest,
-                    "near": 0,
-                    "min_dot": 0.0,
-                    "sum_dot": 0.0,
+                    "near": len(tied),
+                    "min_dot": min(dots) if dots else 0.0,
+                    "sum_dot": sum(dots),
                     "first_contact_fraction": None,
                     "target_segments": [],
+                    "miss_gap_mm": minimum,
+                    "miss_elements": [profile[item[1]] for item in tied],
+                    "miss_element_ids": [
+                        part["elements"][item[1]][0] for item in tied
+                    ],
+                    "miss_witness_mm": list(tied[0][3]),
+                    "miss_on_profile_mm": list(tied[0][2]),
                 }
             )
             continue
@@ -560,6 +755,112 @@ def seal_boundary_segments(nodes, continuum):
             x0, y0, x1, y1 = x1, y1, x0, y0
         segments.append((x0, y0, x1, y1))
     return segments
+
+
+def element_quality(model):
+    """Count and scaled-Jacobian/angle quality of the continuum elements."""
+    import math
+
+    nodes = {node["id"]: node["xyz"] for node in model["nodes"]}
+    values = {"CPS3": [], "CPS4R": [], "CPS4": []}
+    for element in model["elements"]:
+        kind = element["type"]
+        if kind not in values:
+            continue
+        points = [nodes[node] for node in element["nodes"]]
+        if kind == "CPS3":
+            worst = 180.0
+            for index in range(3):
+                a, b, c = points[index], points[(index + 1) % 3], points[(index + 2) % 3]
+                ux, uy = a[0] - b[0], a[1] - b[1]
+                vx, vy = c[0] - b[0], c[1] - b[1]
+                length = math.hypot(ux, uy) * math.hypot(vx, vy)
+                if length <= 0:
+                    worst = 0.0
+                    break
+                worst = min(worst, math.degrees(math.acos(max(-1.0, min(1.0, (ux * vx + uy * vy) / length)))))
+            values[kind].append(worst / 60.0)
+        else:
+            worst = 1.0
+            for index in range(4):
+                p, following, previous = points[index], points[(index + 1) % 4], points[index - 1]
+                ax, ay = following[0] - p[0], following[1] - p[1]
+                bx, by = previous[0] - p[0], previous[1] - p[1]
+                length = math.hypot(ax, ay) * math.hypot(bx, by)
+                if length <= 0:
+                    worst = 0.0
+                    break
+                worst = min(worst, (ax * by - ay * bx) / length)
+            values[kind].append(worst)
+    summary = {}
+    for kind, scores in values.items():
+        if not scores:
+            continue
+        scores.sort()
+        summary[kind] = {
+            "count": len(scores),
+            "min": scores[0],
+            "p05": scores[max(0, int(0.05 * (len(scores) - 1)))],
+            "median": scores[len(scores) // 2],
+        }
+    return summary
+
+
+def mesh_evidence(model, setup):
+    """FE topology, filled area and wall separation from the emitted mesh."""
+    from collections import defaultdict
+
+    from shapely.geometry import LineString, Polygon
+
+    from packages.engineering.assembly import material_domain
+    from packages.engineering.geometry import face_polygon, sample_edges
+    from packages.engineering.model import Project
+
+    nodes = {node["id"]: node["xyz"] for node in model["nodes"]}
+    continuum = [element for element in model["elements"] if element["type"] != "R2D2"]
+    sides = defaultdict(list)
+    for element in continuum:
+        connectivity = element["nodes"]
+        for index, node in enumerate(connectivity):
+            side = tuple(sorted((node, connectivity[(index + 1) % len(connectivity)])))
+            sides[side].append(element["id"])
+    exterior = [side for side, uses in sides.items() if len(uses) == 1]
+    segments = []
+    for a, b in exterior:
+        segments.append((float(nodes[a][0]), float(nodes[a][1]), float(nodes[b][0]), float(nodes[b][1])))
+    material = material_domain(segments)
+    parts = list(material.domain.geoms) if hasattr(material.domain, "geoms") else [material.domain]
+    cavity_areas = [
+        Polygon(ring).area for part in parts for ring in part.interiors
+    ]
+    rings = [ring for ring in material.rings]
+    separated = []
+    for first in range(len(rings)):
+        for second in range(first + 1, len(rings)):
+            separated.append(
+                LineString(rings[first]).distance(LineString(rings[second]))
+            )
+    project = Project.model_validate(setup)
+    samples = sample_edges(project)
+    source = []
+    for face in project.material_regions:
+        poly = face_polygon(face, samples)
+        source.append({"id": face.id, "area": poly.area, "holes": len(poly.interiors)})
+    return {
+        "exterior_sides": len(exterior),
+        "components": len(parts),
+        "holes": sum(len(part.interiors) for part in parts),
+        "fe_area": material.area,
+        "cavity_areas": cavity_areas,
+        "source": source,
+        "source_cavity_areas": [
+            poly.area
+            for face in project.faces
+            if face.cavity
+            for poly in [face_polygon(face, samples)]
+        ],
+        "min_ring_separation_mm": min(separated) if separated else None,
+    }
 
 
 def main():
@@ -664,6 +965,8 @@ def main():
                 component["role"] = "moving_panel"
             elif component["id"] == body:
                 component["role"] = "vehicle_body"
+        from packages.engineering.geometry import example_materials
+        setup["materials"] = [m.model_dump(mode="json") for m in example_materials()]
         for face in setup["faces"]:
             face["material"] = "bulb_foam" if not face["cavity"] else None
         # Version-4 motion: nonnegative stroke and an in-plane angle. The body
@@ -697,12 +1000,65 @@ def main():
         run_worker("acceptance")
         mesh = store.job(mesh_job.json()["id"])
         assert mesh["status"] == "Completed", mesh["diagnostic"]
+        mesh_seconds = (mesh.get("ended") or 0) - (mesh.get("started") or 0)
         print(f"mesh job     : {mesh['id']}")
+        print(f"mesh seconds : {mesh_seconds:.3f}")
         print(f"mesh digest  : {mesh['mesh_digest']}")
         print(f"mesh compat  : {mesh['mesh_compat']}")
         mesh_json = json.loads((store.job_dir(mesh["id"]) / "mesh.json").read_text(encoding="utf-8"))
         print(f"elements     : {mesh_json['counts']}")
+        print(f"nodes        : {len(mesh_json['nodes'])}")
         print(f"excluded     : {mesh_json.get('excluded')}")
+        quality = element_quality(mesh_json)
+        print(f"quality      : {quality}")
+        evidence = mesh_evidence(mesh_json, saved["setup"])
+        print(
+            "FE topology  : components {components}, holes {holes}, exterior sides {exterior_sides}".format(
+                **evidence
+            )
+        )
+        print(
+            "FE area      : {area:.9f} mm2, cavities {cavities}".format(
+                area=evidence["fe_area"], cavities=evidence["cavity_areas"]
+            )
+        )
+        print(
+            "source area  : {rows}, cavities {cavities}".format(
+                rows=[(row["id"], round(row["area"], 9), row["holes"]) for row in evidence["source"]],
+                cavities=evidence["source_cavity_areas"],
+            )
+        )
+        print(f"ring gap     : {evidence['min_ring_separation_mm']} mm")
+        source_holes = sum(row["holes"] for row in evidence["source"])
+        if evidence["holes"] != source_holes:
+            fail(
+                "the FE boundary does not preserve the cavity count: "
+                + str(evidence["holes"])
+                + " versus "
+                + str(source_holes)
+            )
+        for fe_cavity, source_cavity in zip(
+            sorted(evidence["cavity_areas"]), sorted(evidence["source_cavity_areas"])
+        ):
+            if abs(fe_cavity - source_cavity) / max(source_cavity, 1e-9) > 2e-3:
+                fail("a cavity area differs from the source by more than 0.2 %")
+        source_area = sum(row["area"] for row in evidence["source"])
+        if source_area > 0 and abs(evidence["fe_area"] - source_area) / source_area > 1e-3:
+            fail("the FE filled area differs from the source by more than 0.1 %")
+        boundary = mesh_json.get("boundary") or {}
+        print(
+            "boundary     : forward {forward} reverse {reverse} worst {worst}".format(
+                forward=boundary.get("groups"),
+                reverse=boundary.get("reverse"),
+                worst=boundary.get("worst"),
+            )
+        )
+        print(f"simplify     : {boundary.get('simplification')}")
+        if (boundary.get("worst") or 0) > 0.02:
+            fail("the FE boundary exceeds the 0.02 mm criterion")
+        simpl = boundary.get("simplification") or {}
+        if simpl.get("measured_mm") is not None and simpl["measured_mm"] > 0.005 + 1e-9:
+            fail("the simplification deviation exceeds its 0.005 mm budget")
 
         # The mounting foot is a band of the lowest weatherstrip boundary, not a
         # single node: one free node leaves the seal free to translate.
@@ -732,6 +1088,26 @@ def main():
         fixture = api.put("/api/meshes/" + mesh["id"] + "/fixture", json={"labels": labels})
         assert fixture.is_success, fixture.text
 
+        readiness = api.get("/api/revisions/" + saved["id"] + "/readiness")
+        assert readiness.is_success, readiness.text
+        document = readiness.json()
+        print(f"can prepare  : {document['can_prepare']} (state {document['state']})")
+        for finding in document["findings"]:
+            if finding["severity"] in {"blocker", "warning"}:
+                print(
+                    "finding      : {severity} {code} {params}".format(
+                        severity=finding["severity"],
+                        code=finding["code"],
+                        params=finding.get("params"),
+                    )
+                )
+        if not document["can_prepare"]:
+            fail(
+                "Prepare is disabled before the deck: "
+                + str([finding["code"] for finding in document["setup_issues"]])
+            )
+        misses = [item for item in document["findings"] if item["code"] == "motion.path_misses_seal"]
+
         deck_job = api.post(
             "/api/decks",
             json={"revision": saved["id"], "token": store.new_id(), "mesh": mesh["id"]},
@@ -743,6 +1119,7 @@ def main():
         deck_dir = store.job_dir(deck["id"])
         text = (deck_dir / "analysis.inp").read_text(encoding="utf-8")
         print(f"deck job     : {deck['id']}")
+        print(f"deck seconds : {(deck.get('ended') or 0) - (deck.get('started') or 0):.3f}")
         print(f"deck sha256  : {store.digest(deck_dir / 'analysis.inp')}")
         import re
 
@@ -835,10 +1212,47 @@ def main():
                 f"{row['near']} elements, min dot {row['min_dot']:+.6f}"
             )
             if row["first_contact_fraction"] is None:
-                print(f"SPOS {row['part']:5} : no first contact; orientation not asserted")
+                print(
+                    "SPOS {part:5} : no first contact; closest pair {gap:.9f} mm at "
+                    "elements {elements}, witness {witness}, min dot {dot:+.6f}".format(
+                        part=row["part"],
+                        gap=row.get("miss_gap_mm", float("nan")),
+                        elements=row.get("miss_element_ids"),
+                        witness=row.get("miss_witness_mm"),
+                        dot=row["min_dot"],
+                    )
+                )
+                if row.get("miss_gap_mm") is not None and row["miss_gap_mm"] <= 1e-6:
+                    fail(
+                        "the independent closest pair reports contact on a path that "
+                        "the writer treats as a miss"
+                    )
+                if row["min_dot"] <= 0:
+                    fail(f"{row['part']} SPOS faces away from the seal at its closest approach")
                 continue
             if row["min_dot"] <= 0:
                 fail(f"{row['part']} SPOS faces away from the seal at first contact")
+            if row["part"] == "BODY" and options.body_stroke > 10.0:
+                expected_fraction = 1.0 - (options.body_stroke - 10.008572294) / options.body_stroke
+                print(
+                    f"BODY contact : fraction {row['first_contact_fraction']} "
+                    f"(source-geometry reference {expected_fraction:.6f})"
+                )
+
+        body_row = next((row for row in checks if row["part"] == "BODY"), None)
+        if body_row is not None and body_row["first_contact_fraction"] is None:
+            if not misses:
+                fail("the body path stops short but readiness reports no miss warning")
+            elif misses[0]["params"].get("role") != "body":
+                fail("the miss warning does not identify the body role")
+            else:
+                print(
+                    "miss warning : {code} gap {gap} min {minimum} mm".format(
+                        code=misses[0]["code"],
+                        gap=misses[0]["params"].get("closest_mm"),
+                        minimum=body_row.get("miss_gap_mm"),
+                    )
+                )
 
         door_nodes = sorted(
             {node for _, first, second in parts["PANEL"]["elements"] for node in (first, second)}

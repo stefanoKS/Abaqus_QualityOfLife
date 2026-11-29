@@ -1,9 +1,36 @@
 import { randomUUID } from 'node:crypto'
+import { mkdirSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { meshAndDeck } from './pipeline'
 import { saveRevision } from './save'
 import type { Job, Revision } from '../src/api'
 import { en, ja } from '../src/i18n'
+
+/** Submit through the saved-model prerequisite with a unique temporary file. */
+async function submitBound(request, revision: Revision, deck: Job, name: string): Promise<Job> {
+  const folder = join(tmpdir(), 'abaqus-qol-i18n-' + randomUUID())
+  mkdirSync(folder, { recursive: true })
+  const saved = await (
+    await request.post('/api/files/model/save', {
+      data: { revision: revision.id, path: join(folder, name + '.aqmodel') },
+    })
+  ).json()
+  return (
+    await request.post('/api/runs', {
+      data: {
+        revision: revision.id,
+        deck: deck.id,
+        token: randomUUID(),
+        name,
+        mode: 'ABAQUS',
+        model_path: saved.path,
+        model_sha: saved.sha256,
+      },
+    })
+  ).json()
+}
 
 /** Build the expected accessible name from the dictionaries, not a literal. */
 function switchLabel(destination: string, japanese: boolean): string {
@@ -24,7 +51,8 @@ test('Japanese is the default interface language', async ({ page }) => {
   await expect(nav.getByRole('button', { name: '作業画面' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'ダッシュボード' })).toBeVisible()
   await expect(page.getByRole('heading', { name: '解析ダッシュボード' })).toBeVisible()
-  await expect(page.getByRole('button', { name: '新規プロジェクト' })).toBeVisible()
+  await expect(page.getByTestId('file-new')).toHaveText('新規モデル')
+  await expect(page.getByTestId('document-list')).toContainText('ファイル文書')
 })
 
 test('the language button names the destination language and switches in one activation', async ({
@@ -53,7 +81,7 @@ test('switching to English and back updates the interface without a reload', asy
   await page.locator('.lang-button').click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
   await expect(page.getByRole('heading', { name: 'Simulation dashboard' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'New project' })).toBeVisible()
+  await expect(page.getByTestId('file-new')).toHaveText('New model')
   await expect(picker).toBeVisible()
   await page.locator('.lang-button').click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
@@ -120,17 +148,7 @@ test('job states are translated while the stored value stays machine-readable', 
     await request.post('/api/projects', { data: { name: 'Localized states', example: true } })
   ).json()
   const { deck } = await meshAndDeck(request, revision)
-  const run: Job = await (
-    await request.post('/api/runs', {
-      data: {
-        revision: revision.id,
-        deck: deck.id,
-        token: randomUUID(),
-        name: 'Localized run',
-        mode: 'ABAQUS',
-      },
-    })
-  ).json()
+  const run = await submitBound(request, revision, deck, 'Localized run')
   await expect
     .poll(
       async () => ((await (await request.get('/api/jobs/' + run.id)).json()) as Job).status,
@@ -168,18 +186,10 @@ test('Japanese Create, Import, Mesh, Mounting, Review and Results labels are rea
   request,
 }) => {
   await page.goto('/#dashboard')
-  await page.getByRole('button', { name: '新規プロジェクト' }).click()
-  // Use the form container instead of accessible-name lookup so a large,
-  // accumulated dashboard cannot affect this localization check.
-  const form = page.locator('.create-form').first()
-  await expect(form).toBeVisible()
-  await expect(form).toContainText('プロジェクト名')
-  await expect(form).toContainText('モデル名')
-  await expect(form).toContainText(
-    '新しいモデルは空の状態で作成され、インポート画面で開きます。公開サンプルは自動では入りません。',
-  )
-  await expect(form.getByRole('button', { name: 'プロジェクトを作成' })).toBeVisible()
-  await page.getByRole('button', { name: 'キャンセル' }).click()
+  await expect(page.getByTestId('file-new')).toHaveText('新規モデル')
+  await expect(page.getByTestId('document-list')).toContainText('ファイル文書')
+  await expect(page.getByTestId('file-open-model')).toContainText('モデルを開く')
+  await expect(page.getByTestId('file-open-result')).toContainText('結果を開く')
 
   const revision: Revision = await (
     await request.post('/api/projects', { data: { name: '日本語確認', example: true } })
@@ -200,8 +210,8 @@ test('Japanese Create, Import, Mesh, Mounting, Review and Results labels are rea
   })
 
   await workflow.getByRole('button', { name: '固定条件' }).click()
-  await expect(page.getByRole('heading', { name: '固定条件' })).toBeVisible()
-  await expect(page.getByText('固定節点（WSFIX）').first()).toBeVisible()
+  await expect(page.getByRole('heading', { name: '固定節点（WSFIX）' })).toBeVisible()
+  await expect(page.getByRole('button', { name: '選択をクリア' })).toBeVisible()
   await expect(page.getByLabel('矩形選択モード')).toBeVisible()
   await expect(page.getByLabel('矩形選択の動作')).toBeVisible()
 
@@ -218,17 +228,7 @@ test('Japanese Create, Import, Mesh, Mounting, Review and Results labels are rea
   await expect(page.locator('.lang-button')).toHaveText('English')
 
   const { deck } = await meshAndDeck(request, revision)
-  const run: Job = await (
-    await request.post('/api/runs', {
-      data: {
-        revision: revision.id,
-        deck: deck.id,
-        token: randomUUID(),
-        name: '日本語結果',
-        mode: 'ABAQUS',
-      },
-    })
-  ).json()
+  const run = await submitBound(request, revision, deck, '日本語結果')
   await expect
     .poll(
       async () => ((await (await request.get('/api/jobs/' + run.id)).json()) as Job).status,

@@ -13,7 +13,7 @@ from shapely import polygonize_full
 from shapely.geometry import LineString, Polygon
 from shapely.geometry.polygon import orient
 
-from .geometry import example_materials, face_polygon, sample_edges
+from .geometry import face_polygon, sample_edges
 from .intersections import validate_intersections
 from .model import Component, Face, Project, Selection
 
@@ -241,7 +241,7 @@ def assemble(builder, name, source, *, allow_open_profiles=False):
         edges=builder.edges,
         faces=[],
         components=components,
-        materials=example_materials(),
+        materials=[],
         selections=[Selection(id="mount", name="Fixed mounting")],
         source=source,
     )
@@ -327,7 +327,13 @@ def assemble(builder, name, source, *, allow_open_profiles=False):
             ),
             report,
         )
-    rings = {edge_id: LineString([point[:2] for point in samples[edge_id]]) for edge_id in closed_ids}
+    # ``closed_ids`` is a set, so its iteration order is hash-randomised per
+    # process. Polygonise in a stable order and sort the cells before assigning
+    # face ids: a re-import of the exact same bytes must produce the same CAD ids.
+    rings = {
+        edge_id: LineString([point[:2] for point in samples[edge_id]])
+        for edge_id in sorted(closed_ids)
+    }
     polygons, cuts, dangles, invalid = polygonize_full(list(rings.values()))
     if not all(geometry.is_empty for geometry in (cuts, dangles, invalid)) or polygons.is_empty:
         details = [
@@ -358,6 +364,9 @@ def assemble(builder, name, source, *, allow_open_profiles=False):
         return tokens
 
     cells = [orient(poly, sign=1) for poly in polygons.geoms]
+    cells.sort(
+        key=lambda poly: tuple(round(value, 9) for value in poly.bounds)
+    )
     if len(cells) > MAX_REGIONS:
         raise ValueError("Drawing exceeds the 512 region limit.")
     shells = [Polygon(poly.exterior) for poly in cells]

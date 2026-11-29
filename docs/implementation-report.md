@@ -1,6 +1,578 @@
+## Internal client checkout
+
+The repository delivers the OTR 手順書, Word master and 19 replacement figures in `docs/manual/internal/`. The PDF has 12 A4 pages. Release and update instructions are in the [README](../README.md). The prior production verification covered TypeScript, Vite, release-manifest checks, Windows startup, translation parity, encoding and 34 startup tests. A26 below records the full Python and Edge suite runs.
+
+## A26. OTR v2 illustrated manual and production preflight · 2026-11-29
+
+Executed the **Final handoff · v2 illustrated 手順書 and production preflight** with the supplied
+pair `I:\GithubProjects\abaqusTEst\tejunsho_v2.aqmodel` and
+`tejunsho_v2-Closing-analysis-20261129-170633-85c6855d.aqresult`. The originals were opened read-only
+through disposable Dashboard bindings; no licensed solve was launched. The source is OTR.dwg,
+SHA-256 `39543a3cadf385da1eefa4192e3837138d448a10157986a41e73383f6f065f4e`.
+
+### Partition and materials
+
+The scratch rehearsal imported `examples/OTR.dwg`, set seal/door/body roles, and applied **two**
+typed guides in one partition preview:
+
+- (7.405723, 21.879437) → (7.845560, 20.579708) mm
+- (13.065748, 10.642080) → (14.667380, 8.919837) mm
+
+Preview: 2 regions **86.432 / 34.629 mm²**, 4 split boundary edges; applied children `Region 1 A`
+and `Region 1 B` with both cavities retained. The finished mesh has 86.479 / 34.647 mm². `Region 1 A`
+was assigned **E17** (grey, density 1.2 × 10⁻⁹ tonne/mm³); `Region 1 B` **E27H** (red,
+5.5 × 10⁻¹⁰ tonne/mm³). Both are imported CAE hyperfoam cards (N=1, LONG_TERM, test data).
+
+New mesh: 2,160 nodes, 2,151 elements (CPS3 425, CPS4R 1,560, R2D2 166), size 0.5 mm, digest
+`5db3ff0b…`. The supplied model carries the same mesh and **80** fixture labels
+(`d9f040e6…`). The printed selection rectangle is **x = 2.706–3.498 mm, y = 10.413–13.033 mm**;
+the saved node extents are x = 2.706766–3.497977 and y = 10.413122–13.032119. Preparing the deck
+from the saved 80 produced **WSFIX 80 with ENCASTRE**, and its INP SHA-256
+`6519608dd369c2dbb18a69e6d3abc94d4210e4633b08060c2571999945af0d32` equals the supplied job's recorded
+`input_hash`. A faithful UI clear/re-drag at fit/zoom was boundary-sensitive: attempts produced
+78–81 labels, so the guide teaches add/except recovery and set comparison; the retained 80-label
+set and exact deck were verified, but the clear/re-drag did not itself reproduce all 80 in this
+pass (release-relevant limitation, not a data mismatch).
+
+### Supplied result
+
+Job **`85c6855d-346d-4a59-986d-29044c74c677`**: solver Succeeded, extraction Succeeded, 102 frames,
+2.000 s total. Motion: body 14.14 mm at 45° for 1.0 s (initial clearance 7.80929 mm, contact at
+80.8% of travel), door 10 mm at −90° for 1.0 s; t = 1 mm, W = 100 mm, door pressure on.
+
+At frame 102/102: probe `WS-1` node **385**, U2 **−4.732 mm** at ×1; door-pressure peak
+`Section 2` node **536** at station **13.2066 mm**, **28.3643 kPa** (0.0283643 MPa), CNORMF
+(0.0102348, 0.00968571) N; closing force **6.0377 N** at W = 100 mm (**0.060377 N/mm**,
+RF2 −0.060377 N). Reopening the same `.aqresult` reproduced node 385 / U2 −4.732 mm (local replay
+job `bb4065b9-…`).
+
+### Manual
+
+The v2 master replaces the previous internal master:
+`docs/manual/internal/simulation-guide-ja.docx` and one matching
+`docs/manual/internal/simulation-guide-ja.pdf`, **19 figures**. The previous 15-page
+APLR-only master is archived under `.local/manual-aplr/archive/`. The v2 manual covers the OTR
+overview, two cuts, E17/E27H, mesh, 80-node fixture, ENCASTRE, motion, Prepare, supplied result,
+force/pressure, reopen, and a retained APLR appendix. The APLR appendix uses the corrected
+rectangle **x = 22.820–30.462, y = 31.889–32.927 mm**, which selects exactly the 261 saved labels.
+All 13 pages of the original A26 export were rendered and inspected.
+
+### Locate repair and gates
+
+`services/documents.py::relocate` now requires a trustworthy occupant digest equal to the selected
+bytes before merging an exact copy; otherwise it returns the localized `documents.relocate.occupied`
+conflict without retiring the occupant or repointing its jobs. Regression
+`tests/test_documents.py::test_relocation_refuses_an_occupied_path_with_a_different_file` covers the
+A-to-B-path reproduction; the existing identical-copy merge remains green.
+
+- Full Python suite: **541 passed, 1 skipped** (9 warnings, 368.79 s).
+- Translation, encoding, typecheck and production build: pass. Build publish `228ecc91d752`
+  (entry `index-BFJFzN0V.js`, API 3).
+- Full Edge suite: **215 passed, 11 skipped, 0 failed** (17.6 min), including the previously failing
+  Save & Close path; the suite is green on the candidate working tree.
+- Candidate: tree `429a93e…`, local commit `41f402e…`, 316 tracked source/test/public-guide files and
+  an 8.7 MB zip (`b29075bc…`); the four proprietary AC1032 `.bak` files are excluded.
+
+### Source distribution
+
+The earlier local candidate excludes the four CAD backups. Their contents remain in Git history. Use a private remote for the client checkout.
+
+## A25. APLR partitioned seal and licensed measured result · 2026-11-29
+
+Executed the APLR manual handoff on release
+**`228ecc91d752`** (entry `index-BFJFzN0V.js`, API 3; API build `0213e51adbe74b3e`, git
+`aeaa650`) with the installed local Abaqus/Standard 2024 launcher. Source
+`examples/APLR.dwg` was verified at **52,493 bytes**, SHA-256
+`d4f4d58e7ef8982b7ff35830dfae8fb6e07c922aa8921373f8af4c0307f20169`. A fresh `SEAL_DATA` under
+`.local/manual-aplr/data` and port 19981 served the normal API and worker; the operator instance,
+its database and its artifacts were not contacted. All APLR screenshots, models, ODB, result and
+manual files remain in the ignored `.local/manual-aplr/`.
+
+### Partition taught and applied
+
+Section 3 / Region 1 was split with one guide entered in model mm:
+**(31.10, 36.00) → (31.10, 44.00)**. The preview reported 2 regions, 114.714 and 4.886 mm², and 2
+split boundary edges; the seam runs at x = 31.10 mm over y = 38.147–39.973 mm. Apply produced
+`Region 1 A` (body, 114.714119 mm², both cavities retained) and `Region 1 B` (lip,
+4.885552 mm²); the sum equals the 119.599670 mm² parent. Cavity 1 and Cavity 2 remain empty; the
+interior seam is bonded and not an external contact face. Both children were assigned library
+cards with demonstration linear-elastic constants (E 6.2 MPa, ν 0.44,
+ρ 1.15 × 10⁻⁹ tonne/mm³, version 1); the lip card differs only in display colour, and the manual
+states that these are not production measurements.
+
+### Licensed run and measurement
+
+A new mesh was generated after the partition: 5,001 nodes, 5,272 elements (1,209 CPS3, 3,883
+CPS4R, 180 R2D2), 418 mesh-only spans, FE boundary deviation 0.004988 mm, digest
+`5af492bffe552ca9…`. The reviewed fixture has **261** nodes (`e1f0c12f…`); the prepared INP
+`4aac2be6…` contains exactly those 261 WSFIX labels, two solid sections (REGION_1/2) and the Body
+seating → Closing steps. Body travel 10 mm at +90°, door travel 10 mm at −90°, 1.0 s per step,
+t = 1 mm, W = 100 mm, door-pressure output enabled. The submitted job's pre-solve geometric
+prediction from the partitioned FE mesh gives a body clearance of **5.64148 mm initially** and
+**0.00879 mm at full 10 mm travel** (path minimum); all **51** saved body-seating history samples
+record zero RF1/RF2, so the body does not contact. The door contacts during Closing.
+
+Run **`1983be30-5115-4aa7-b358-889b2f897146`** completed: solver Succeeded, extraction Succeeded,
+publication Saved, 100%. ODB SHA-256 `d36c6b39…`; the published `.aqresult` is 17,502,446 bytes,
+SHA-256 `472036c8…`. Abaqus reported three unconnected regions and contact-penetration warnings,
+with no error, over 63 body increments and 78 accepted closing increments (83 attempts, 2.000 s
+total).
+
+At the last frame (102/102, 2.000 s) the probe `WS-1` node 641 reads **U2 = −0.9034 mm** with
+deformation ×1. Selecting the door-pressure peak gives `PANEL-1` node 7 at station
+**13.7453 mm**, **87.5239 kPa** (native 0.0875239 MPa), CNORMF (−0.00110405, 0.0402165) N; the
+original-profile-node CSV contains 13.745331457 mm and 87.523907423 kPa, matching apart from
+display rounding. Reopening the sibling `.aqresult` as job `203ce309-e442-4ebd-b3ba-dc88c0a8753d`
+reproduced the same node and U2 value.
+
+### Manual
+
+The internal illustrated Japanese master and one matching PDF are local:
+`.local/manual-aplr/archive/simulation-guide-ja-aplr-261.docx` (15 A4 pages, 21 figures) and
+`.local/manual-aplr/archive/simulation-guide-ja-aplr-261.pdf`. The figures show the actual APLR import, roles, the
+uncut lip, the coordinate guide and preview, the applied children, both materials, the new mesh and
+shared seam, the marked mounting-foot band, contact/motion, deck/save dialog, diagnostics, the probe,
+the pressure readout and CSV comparison, and the reopened result. The follow-up correction added
+empty-library material creation steps, the marked mounting zoom and exact 261-label/WSFIX
+verification, the 99% stage interpretation, the two-column station/CPRESS CSV table with the MPa
+conversion and CNORMF labelled as probe values, and composite-figure replacement instructions.
+The earlier 0.1–0.9 mm mounting wording did not match the saved selection: the retained **261**
+labels span x = 22.821–30.461 mm and y = 31.890–32.926 mm (lowest seal CAD vertex y = 31.334 mm),
+and their set equals INP WSFIX exactly; the corrected guide uses those verified landmarks and asks
+the reader to re-drag to 261 rather than trusting the count alone.
+Every page was rendered and inspected at normal size. The public
+[guide](manual/simulation-guide-ja.docx) remains the license-free onboarding edition.
+
+### Tests and checks
+
+No application code changed in this turn, so no regression suite was rerun; the release package is
+the one verified in A24. Verification was: drawing digest, import inventory (3 components, 1
+material region, 2 cavities), partition preview/apply areas and child IDs, new mesh counts and FE
+boundary deviation, the fixture **label set** (not just its count) against INP WSFIX, INP
+sections/steps/RP lines, solver/extractor statuses, ODB/result hashes, probe/pressure readout against
+the two-row station/CPRESS CSV, and the reopened result. A disposable test-data rehearsal created
+both cards through an empty library and assigned them to the two children, reproduced the partition,
+selected the documented mounting band, and reached Prepare without submitting; it did not rerun the
+licensed solve. Evidence: `.local/manual-aplr/state.json`, `results-check.json`,
+`run-evidence.json`, `pressure-export.csv`, `capture-native.log`, `serve-native.log`,
+`rehearsal3/` and `rehearsal3.log`.
+
+### Outstanding
+
+1. No mesh/time convergence or physical correlation; the contact-penetration warnings at 10 mm door
+   travel need a separate sensitivity setup.
+2. The manual was rehearsed by the agent in a disposable model up to Prepare; an independent
+   operator has not followed it, so the material/mounting wording is not yet operator-tested.
+3. APLR remains a local proprietary fixture; the internal edition must not be uploaded.
+
+## A24. Saved-file identity, relocation, replay tokens and the illustrated Japanese guide · 2026-11-29
+
+Executed the final review handoff on the working tree inspected at
+`aeaa650` (API 3, start release `bf16f55b37f3`). Final release **`228ecc91d752`** (entry
+`index-BFJFzN0V.js`, CSS `index-Cwwu1mvQ.css`, API 3); API build `e18d789880065a9d` at git
+`aeaa650`. Every check used disposable `SEAL_DATA` roots, isolated loopback servers on free ports
+and ignored local evidence. The operator instance, retained licensed artifacts and the engineer's
+DWG files were not contacted or modified. **No licensed solver was launched.**
+
+### A. Saved file versus prepared deck
+
+The fixture lookup is now keyed by the **active mesh job**, not by mesh bytes across the whole
+index. `documents.input_fingerprint` and `portable_files.model_members` share
+`store.active_mesh(project, compat)` and load the fixture by that job id, so identical mesh bytes in
+two models can no longer borrow each other's review. `index_model` and `resolve_for_submit` read one
+validated byte snapshot: the outer SHA-256, the container validation, the canonical setup, the
+embedded mesh digest/identity and the fixture hash all describe the same bytes. Submissions compare
+that evidence with the deck's immutable `mesh_digest`/`fixture_hash` inside the enqueue transaction,
+alongside the existing live mesh/fixture and newest-deck checks. Legacy cached fingerprints are
+recomputed from verified bytes; the file itself is never rewritten.
+
+Measured on the two-model reproduction (A 37 nodes, B 2 nodes, identical mesh digest): B-only review
+edits left A's unchanged file eligible; an older 37-node file posted against the new 3-node deck
+returned 422 with the fixed-node explanation, queued **0** runs and left the file SHA unchanged;
+saving A again accepted exactly **1** run whose job carried A's sibling folder, the deck mesh digest
+and the 3 reviewed labels. The header image and the counter-example are in `.local/evidence/`
+`final-review-2026-11-29/`.
+
+### B. Wrong file cannot replace a missing entry
+
+`documents.relocate` now validates the selected container kind and compares the exact bytes with the
+binding's recorded SHA-256 before any row changes, all inside one `BEGIN IMMEDIATE` transaction. A
+different file, a different kind, a path owned by another document, or a row with no trusted digest
+is refused with an actionable message; both original rows, ids, SHAs, paths and job links survive.
+An exact copy collision keeps the row the engineer located, retires the duplicate and repoints its
+`jobs.document` references. The Dashboard localizes the new `documents.relocate.*` codes in Japanese
+and English and keeps Locate and Open distinct.
+
+### C. Replayed submission token
+
+A new file-bound run records the normalized model path, captured file SHA, document id and derived
+destination. A replay first looks up the durable job by token, before any filesystem access, and
+returns it only when the request identity matches; a different file, destination or key conflicts.
+Historical rows without binding fields keep the original comparison. Measured: A/A returned one job
+with one destination; A/B under the original token returned 409 with both bindings and the original
+job unchanged; a new token for B produced a second job and B's sibling folder. Forcing a failure
+between queue acceptance and the response left one accepted job; the retry resolved the same id, and
+the worker ran solver/extraction/publication once each.
+
+### D. Long histories and polling
+
+`documents.page` is one SQLite `UNION ALL` projection over file documents and draft model heads, so
+filters, counts, ordering and the page slice happen in SQL; only the returned rows are materialized
+and stat'ed. With 1,200 file documents plus 1,200 drafts, pages 1, 20 and 200 each returned ten rows
+and touched ten files, at **0.0089 s / 0.0089 s / 0.0105 s**. The Dashboard now gives each list its
+own request ticket: older filter, poll and page-clamp responses are discarded instead of repainting a
+newer selection. Three Edge regressions delay the older response and verify the newer document
+search, run-status filter and page clamp remain on screen.
+
+### E. Historical Japanese sample procedure
+
+This delivery verified screenshot capture and PDF export using the manufactured test case. The client checkout now includes the internal OTR edition. The dashboard material-count translation was corrected during the original review.
+
+### Tests actually run
+
+- `.\.venv\Scripts\python.exe -m pytest -q` on the final tree: **540 passed, 1 skipped**, 375.31 s,
+  exit 0.
+- Handoff acceptance set (`test_documents.py`, `test_fixture_concurrency.py`,
+  `test_portable_restore.py`, `test_portable_files.py`, `test_progress_api.py`): **35 passed**.
+- New Python regressions: saved-file/deck fixture mismatch, file-vs-deck enqueue snapshot,
+  relocation identity/collisions/legacy, token destination replay, lost-response retry, large-index
+  paging. A temporary pre-fix emulation made the three A/B/C regressions fail as expected; the guards
+  were restored and all passed.
+- `test:i18n` **1,180 keys** both languages; `test:encoding` **48 files**; `typecheck`; production
+  build `228ecc91d752`.
+- Edge focused set on an isolated test-data server (`dashboard-clips`, `dashboard-files-progress`,
+  `partial-results`, `import-units`, `files-save-run`, `fixture` and the new
+  `dashboard-ordering`): **30 passed** on `8d8ae1ac9da9`; every one of those files also ran inside
+  the full suite below. Full Edge on `228ecc91d752`: **214 passed, 1 failed, 11 skipped** (226
+  tests, 18.2 min). The single failure was `file-close.spec.ts` "Save & Close packages the flushed
+  edit while the working-head write is held" (visibility wait under suite load); it passed **9/9**
+  when the file was rerun alone on a fresh server (`browser-file-close-rerun.log`).
+- Evidence: `.local/evidence/final-review-2026-11-29/` (`pytest-full.log`, `browser-full.log`,
+  `browser-file-close-rerun.log`, `serve-*.log`, master backup).
+
+### Outstanding
+
+1. **No licensed Abaqus solve was launched.** Solver convergence, contact onset, pressure/force
+   magnitude and physical correlation remain unestablished for this delivery.
+2. The guide's diagnostics figure shows the completed state; the 99%-with-retry state is explained
+   in text and verified by regression, not shown in a screenshot.
+3. Three original part page breaks leave some white space at part ends; the 14-page count was kept
+   for figure legibility.
+4. LibreOffice reports a font substitution for the unused `macro` style (Courier); all visible text
+   uses Meiryo and renders correctly.
+5. The operator instance on 8765 was not upgraded and still serves its prior release.
+
+## A23. Final UI and documentation pass · 2026-11-29
+
+The execution handoff contains the three outstanding file-identity/retry defects and the order to address them. All three were reproduced against the uncommitted working tree in disposable data directories. The fixture reproduction used ordinary mesh and deck jobs plus direct HTTP submission. The accepted run was left queued. No licensed solver was launched.
+
+| User-visible check | Observed result |
+|---|---|
+| Dashboard wheel before / after | At 1440 and 900 px, a +160 px wheel over either table moved the page 0 px on `3ef2bda76852`, then 160 px on `bf16f55b37f3`. The 390 px layout moved 160 px on both releases. |
+| Selected run during live updates | Previously a poll restored position 1336 px after a user scrolled to 796 px. With one-time row reveal, the next poll kept 796 px. |
+| Result multiplier | Default height fell from 174 to 49.25 CSS px in Japanese and English at 1440, 1280 and 390 px. The field, unit and reset fit together. Error text and the active multiplier can take extra space when needed. |
+| Japanese procedure | [Five-page PDF](manual/simulation-guide-ja.pdf) and [editable Word original](manual/simulation-guide-ja.docx). LibreOffice exported the master; all five A4 pages were rendered and visually inspected. The PDF contains searchable Japanese text, a WSFIX check and the force-normalization example. |
+
+### Documentation reviewed
+
+- README, JA/EN operator guides and contributor entry points now describe the file Dashboard, automatic fixture saves, library assignments and Results actions. The displayed import hint and guides agree on inch-to-mm conversion. The guides record the open identical-mesh case.
+- Architecture, engineering and adapter notes were reconciled with current roles, mesh/fixture identity, motion and extraction. Recovery now covers separate user-selected portable files, process reconciliation and backup-based rollback. The release checklist uses the current stage names and includes publication, scroll, multiplier and identity gates.
+- The dated audit, design briefs and earlier handoffs have historical labels. Old measurements retain their case, build and date. Incorrect relative code links in this report were repaired. The [visual reference](workbench-visual-reference.png) is a historical design asset. A local link pass covered the root guides, both adapter READMEs and all Markdown files in this directory. Links to ignored evidence resolve on this workstation and are local-only.
+- Current-package checks: `pytest -q` with JUnit output **532 passed, 1 skipped, 9 warnings**. The optional installed-Abaqus Python roundtrip was disabled. JA/EN key parity **1,172 keys**, encoding scan **48 source files**, TypeScript and production build passed. Published `bf16f55b37f3`, entry `index-NNez3yZT.js`, API 3.
+- Edge on the isolated test-data server: **17 passed** across `dashboard-clips`, `dashboard-files-progress`, `partial-results` and `import-units`. This includes a real browser wheel, poll stability, compact control, scaled displayed exports, raw evidence and inch import. Browser and Python logs are in `.local/evidence/final-ui-pass/`. Physical touchpad input, a full Edge run on this package, and new licensed measurements were not part of this pass.
+
+## A22. Native run progress, library assignment, profile export and fixture selection · 2026-11-29
+
+The preceding replay fixture placed the status headings on one line. The A21
+release rejected the multiline heading in an actual Abaqus/Standard 2024 run.
+The parser now recognizes both forms. The Results header and workspace run
+list use the same submitted-time progress summary as Diagnostics and Dashboard.
+
+A newly imported CAD model starts with empty material assignments. The model
+inspector uses one library selector and pins the chosen version. Creating and
+editing definitions belongs to the shared library. Existing saved material
+values and submitted snapshots remain readable. Catalog usage counts are
+computed in one database scan, and workspace job/readiness queries use the
+current model as a database filter.
+Preparing a deck checks density and structural law on the materials assigned
+to regions. Replacing an incomplete entry clears its blocker even when the
+model file still contains a snapshot of the previous assignment.
+The library also keeps the active filter when an archive or restore response
+arrives after the user toggles Include archived.
+
+Results can download a native AC1027 drawing for the frame currently displayed,
+at its current deformation scale. The exporter pins the result generation,
+traces exposed continuum edges including holes, and writes rigid panel
+polylines in separate model-space millimetre layers. Mounting automatically
+persists node selections and Clear using the mesh's expected fixture hash.
+Prepare waits for acknowledgement. Motion previews and mounting controls
+precede the property explanations.
+
+Verified complete portable results now reopen as Completed when their embedded
+solver provenance captured extraction still in progress. Failed, cancelled
+and partial files retain their reported outcomes. Playback advances prefetched
+frames on a steady deadline and gives a late frame its full display interval.
+
+The full Python run passed 532 tests with one opt-in test skipped. TypeScript,
+the production build, 1,172 Japanese/English translation keys and the 48-file
+encoding check passed. Schema regeneration produced identical frontend types.
+The full Edge run on `57bd8b27f672` passed 209 tests, skipped 11 and exposed
+two failures. The rapid-edit test needed a controlled input interval to test
+350 ms coalescing under load. The library archive failure exposed an actual
+stale filter after a delayed write. A regression now holds the archive response
+until the new filter has loaded and verifies the subsequent list request.
+The final package `3ef2bda76852` passed all 13 targeted Edge tests including
+both prior failures and the four requested workflows. The [focused run](../.local/evidence/a22-results/shipping-edge.log)
+and [preceding full run](../.local/evidence/a22-results/last-browser.log) record their scopes.
+See the [engineering validation record](engineering-validation.md) for the
+APLR mesh, status-file replay, retained DWG and playback measurements.
+
+## A21. Mesh quality, accepted-STA progress and file-based runs · 2026-11-27
+
+Execution command: mesh-quality and file-workflow handoff on
+the current working tree (`aeaa650` plus the uncommitted A19/A20 work). All application checks used
+disposable `SEAL_DATA` roots, isolated loopback servers and temporary model folders with spaces and
+Japanese characters; the operator instance and its artifacts were not contacted. All edits remain
+uncommitted. **No licensed solver was launched and no Abaqus tokens were consumed.** Final browser
+release **`68a17ea7f1cf`** (entry `index-CvAyCvnW.js`, CSS `index-D8hZsgfP.css`, API 3); running API build
+`42b5ea7ef5c18e9d` at git `aeaa650`.
+
+### Gate status
+
+| Gate | Result | Measured evidence |
+|---|---|---|
+| A — actual APLR mesh quality | **PASS (target ≤~700 reported below)** | Exact edited fixture: `h<0.10 mm` **2 059 → 828 (−59.8 %)**, neighbour ratio p95 **1.902 → 1.288**, max jump **67.15 → 1.98**, worst triangle **0.0187 → 0.4687**, worst quad **0.0166 → 0.4588**, 0 elements below 0.2 quality, positive Jacobian, area +0.0167 % vs source, 3.83 s worker mesh. The 41-node reviewed WSFIX, 58/122 rigid SPOS, signed two-step deck and both cavities are preserved by a bounded 0.064 mm mounting-band re-mesh. The ≤~700 soft target is **not met** (828) because the physical 41-node fixture forces ~400 sub-0.1 mm cells in the 0.5 mm foot; the hard gate ≤1 029 passes. See [the mesh report](../.local/evidence/mesh-quality-2026-11-27/REPORT.md). |
+| A — protected engineering outcome | **PASS** | Edited 10 mm deck `7f06d80d…`, 41 WSFIX, closest gap 0.007868807 mm (source reference 0.007620322; Δ0.25 µm inside the 0.005 mm budget), SPOS body dot +1.000000. 10.1 mm deck `38d5ec33…`, first contact 10.008852 mm (source reference 10.008575). Archived/OTR/OTR_single meshes and decks are byte-identical to A20 (`7a54f86e…`, `8ce21edd…`, `91e1f973…`). All five `acceptance_dwg.py` runs exit 0. |
+| B — accepted-STA progress | **PASS** | One server summary from the immutable submitted `result-metadata.json` plan plus the last accepted status row. Retained sample step 2 / inc 26 / total 0.760 / step 0.260 in two 0.5 s steps displays **75%**; a 2 s body + 8 s door plan at local 3 s displays **49%**. Queued 0%, license wait and stale worker keep their last trustworthy measurement, extraction/publication ceiling 99%, partial results stay below 100%, failure/cancellation stop at the last measured percentage, and 100% requires the validated published file. Replayed through parser → store → API → built Edge browser (including reload). |
+| C — paged file documents and runs | **PASS** | Visible Projects card, project creation and project filter removed; Dashboard first. **File documents** and **Simulation runs** paginate independently at 10 rows: 25 seeded entries give 10/10/5 on three pages for each list, with type/state filters applied before pagination, exact totals, stable page-2 anchors, a page-independent active-run count and EN/JA labels at 1440/1280/720/390 px. Historical models remain reachable as **Unsaved** or **Historical model** entries with Save As; archived entries appear under **Show archived**. |
+| D — saved model before run and sibling publication | **PASS** | An unsaved model's ready action reads **Save model and run…**, resumes once after a successful save and queues zero runs on cancel. The server re-verifies the registered file SHA, semantic setup, mesh/fixture fingerprint and destination, derives the folder from the model and rejects a direct API call without a binding or with a different `output_dir`. Two runs of one model produced distinct `APLR-closure-…aqresult` files beside the same model; Save As to folder B left the first result in A. Publication is worker-owned, retried without a solver, and `Dashboard → Open result…` reopens the file read-only in a fresh data root. |
+| — licensed solver physics | **NOT RUN** | Deck geometry, contact side, fixtures and progress are software/geometry evidence. Convergence, contact onset, pressure and physical correlation remain unestablished. |
+
+### What changed
+
+- **Mesh** (`packages/engineering/simplify.py`, `mesh.py`): the near-wall guard classifies each hit by
+  connected along-ring arc distance, accumulated turn, travel direction and the connecting path's
+  deviation; sub-tolerance doglegs are absorbed and recorded; a bounded graded size field and a
+  fixture-band re-mesh preserve the reviewed support spacing; Gmsh frontal-Delaunay + blossom
+  recombination (6/1) is audited with an identical-input benchmark. New artifact keys appear only when
+  a span exists, so unsimplified `mesh.json` stays byte-identical.
+- **Progress** (`services/progress.py`, `integrations/abaqus/launcher.py`, `services/store.py`,
+  worker, `contracts.py`, `features/run/progress.ts`): durable `progress_plan`/`progress_state`,
+  split-write/partial-line/header/Fortran/cutback-safe status parsing, monotonic fold, one computed
+  summary in every Job payload, compact Dashboard bar and the same value in Diagnostics.
+- **Documents and paging** (`services/documents.py`, `services/store.py`, `services/api/main.py`,
+  `Dashboard.tsx`): server-side `.aqmodel`/`.aqresult` index, canonical Windows path dedupe, drafts,
+  legacy/archived entries, Locate/Reopen, bounded paged document and run endpoints with an additive
+  route that keeps `/api/runs` consumers working.
+- **File workflow** (`services/portable_files.py`, API, worker, `Workspace.tsx`,
+  `features/workspace/AnalysisActions.tsx`): save-before-run enforcement, server-derived sibling
+  folder, model-stem result names, worker-owned publication and publication retry at 99%.
+
+### Tests actually run
+
+- Full Python on the final tree: **527 passed, 1 skipped**. Focused after the
+  final mesh edits: **96 passed** (`test_mesh_simplify`, `test_dwg_aplr`, `test_contact_orientation`,
+  `test_two_step`, `test_fixture`, `test_spline`). New modules: `test_progress.py` (7),
+  `test_progress_api.py` (2), `test_documents.py` (8), including the 25-entry 10/10/5 pagination,
+  stale-binding, publication-retry, legacy-import and two-distinct-result-file checks.
+- Browser: `dashboard-files-progress` (3, including the real 75/49 STA replay), `files-save-run` (2),
+  `i18n` (8), `gate-a`, `gate-a-workflow`, `workflow`, `review`, `fixture`, `layout`,
+  `prepare-readiness`, `contact-motion-actions`, `otr-workflow`, `compatibility`, `archive`, `groups`,
+  `dashboard-clips`, `jobs`, `isolation`. **Full isolated suite on the final release
+  `68a17ea7f1cf`: 186 passed, 23 failed, 11 skipped (220 tests, 31.0 min).** The 23 failures are
+  preparation/readiness and camera timing under the single 220-test server; every failing file was
+  rerun in five isolated groups on the same build: **63 passed, 2 skipped, 0 failed**. The full-suite
+  failures and the isolated reruns are preserved in
+  `.local/evidence/mesh-file-progress-2026-11-27/` (`browser-full.log`,
+  `browser-full-failures.txt`, `browser-targeted.log`).
+- Mesh: five `acceptance_dwg.py` fixtures exit 0; `quality-before/after.json`, `guard-trace.json`,
+  `before/after.png` and `acceptance.log` are in `.local/evidence/mesh-quality-2026-11-27/`.
+- Progress/files evidence: `.local/evidence/mesh-file-progress-2026-11-27/evidence.json` (STA replay
+  1→49→75→99→100, 49% two-step case, 10/10/5 document pages, two-run file listing with SHA-256,
+  saved-model enforcement responses).
+
+### Outstanding
+
+1. **No licensed solver was launched.** Physical correlation, convergence and contact onset remain
+   unestablished.
+2. The mesh soft target ≤~700 sub-0.1 mm cells is not met (828) while the reviewed 41-node fixture is
+   preserved; the hard gate passes and the conflict is measured in the mesh report.
+3. Full browser-suite failures, if any, are reported in the release summary rather than hidden by
+   focused reruns.
+
+
+
+Execution command: the combined APLR mesh and Prepare handoff on the
+working tree at `aeaa650` plus the uncommitted A19 changes. All application checks used disposable
+`SEAL_DATA` roots and isolated loopback servers; the operator instance on 8765 and its database, drawings
+and retained jobs were not contacted. All edits remain uncommitted. **No solver was launched.** Build
+**`9b0a3673c918`** (entry `index-ZTfGFr0T.js`, CSS `index-mMFYzC5a.css`, API 3).
+
+### Gate status
+
+| Gate | Result | Measured evidence |
+|---|---|---|
+| 1 — fixtures and reproduction | **PASS** | Fixtures resolved by SHA-256; both APLR variants and both spline fixtures import with the documented structure. The archived hash is no longer pinned to the mutable edited filename. Face ids are now deterministic across processes. |
+| 2 — dense seal mesh | **PASS** | 392 spans / 1,959 edges; 5,960 deformable elements and a 6,026-node mesh versus 78,201 / 79,767 unsimplified. Worker median **12.964 s** (13.142 / 12.964 / 12.924) versus baseline median **193.552 s** (194.196 / 193.552 / 193.164) = **14.9×** against the 5× target. Boundary error 0.004909 forward / 0.004598 reverse; simplification 0.004909 mm inside 0.005; 0.02 mm criterion holds both ways; both cavities, one filled region, per-region area and ring separation preserved. |
+| 3 — contact orientation | **PASS** | Edited 10 mm body gap 0.007620322 mm, archived 0.003302762 mm, both Prepare 200 with a warning and completed decks. 10.1 mm control first body contact 10.00857 mm. Independent closest-pair SPOS dot +1.000000 (body) and +0.999989 (door). TOI oracle: collinear slide 0.5, oblique (0,0), near-parallel false hit rejected, through-crossing min 0 / final 2 mm; 600 randomised pairs compared with an independent swept-region oracle. |
+| 4 — combined native workflow | **PASS (deck)** | Edited, archived, OTR and OTR_single all exit 0. Two-step decks, signed displacements, WSFIX, 58/122 rigid elements, one section per filled region and contact pairs verified on each. Spline fixtures import, mesh within tolerance and prepare. The built Edge workflow passes import → mesh → mounting → motion → Prepare → INP download → Save As/reopen, including the visible near-miss gap. |
+| 5 — regression and release | **PASS** | Python **502 passed, 1 skipped**; i18n 1,115 keys; encoding 48; typecheck/build; `git diff --check` clean. Full isolated browser suite on the final release: **180 passed, 26 failed, 11 skipped** (217 tests, 39.5 min). A targeted rerun of every failing file gave **57 passed, 1 skipped, 2 failed**; 24 of the 26 in-suite failures passed there, `motion-preview` passed alone, and the only reproducible failure is the pre-existing `gate-f` playback cadence (p95 92.4 ms > 50 ms), which predates this slice. The portable-save correction came after that run; the three specs it can affect were rerun on the final code: `aplr-workflow` (2.4 min, including Prepare after reopening the `.aqmodel`), `file-close` and `workflow` — **12 passed**. |
+| — solver physics | **NOT RUN** | Deck generation only. Convergence, contact onset, pressure and physical correlation remain unestablished. |
+
+### Confirmed root causes
+
+1. **Per-chord OCC meshing.** Every polyline chord became an OCC point and curve, so the nominal global
+   size could not remove thousands of vertices. Fixed with a temporary span boundary (`simplify.py`) that
+   maps back to ordered source edges and fractions; the canonical drawing is untouched.
+2. **Fidelity cost and direction.** `fidelity.measure` sampled 400 points on straight lines and measured
+   only CAD→FE. It now samples lines exactly, measures both directions and includes span geometry.
+3. **Swept-miss orientation.** `_contact_alignment` used the midpoint path and a 0.5 mm neighbourhood; a
+   curved return in that band opposed the chosen side. Fixed by measuring the whole moving element over
+   the full translation and using only the exact minimum pair, with the initial-direction tie-breaker for
+   an edge-on profile and the source geometry as a tighter near-contact reference.
+4. **Time-of-impact defects.** The non-parallel branch reported the translated start point, not the
+   intersection; the parallel branch could not slide along its own line and was segment-direction
+   dependent; near-parallel supporting lines produced a 1.9 mm-distant "hit". All three are fixed in both
+   implementations, with a coincidence check on the two witnesses.
+5. **Hash-randomised face ids.** `assemble` polygonised a hash-ordered set. Fixed by sorting the input
+   edges and the cells; repeated imports now produce identical CAD ids.
+6. **Per-element seal scan on a static hold.** A default 0 mm body stroke made readiness scan the whole
+   seal for every element (14.8 s per evaluation). The unused material-facing segment list was removed
+   from the static branch (4.7 s).
+7. **Portable model lost a reusable mesh after a motion-only save.** `model_members` required the mesh
+   job's revision to equal the saved head, but the normal workflow saves motion after meshing. Fixed by
+   selecting the newest compatible completed mesh of the same model group (the same rule readiness uses),
+   so Save As → reopen restores the mesh and fixture and Prepare is available again.
+
+### Tests actually run
+
+| Command | Result |
+|---|---|
+| `pytest -q` | **502 passed, 1 skipped** (opt-in Abaqus-Python roundtrip), 577.37 s |
+| `test:i18n` | 1,115 keys both languages |
+| `test:encoding` | 48 files |
+| `typecheck` / `build` | pass / release `9b0a3673c918` |
+| `test:browser` | **180 passed, 26 failed, 11 skipped** on `9b0a3673c918`; targeted rerun of the failing files: 57 passed, 1 skipped, 2 failed (24 in-suite failures pass; `motion-preview` passes alone; `gate-f` cadence 92.4 ms remains the documented machine failure) |
+| `scripts/acceptance_dwg.py` (5 native cases) | all exit 0, zero solver tokens |
+| Native spline fixtures | 2 native drawings mesh and prepare (local fixtures) |
+
+New Python tests: `test_mesh_simplify.py` (5), `test_contact_orientation.py` additions (8 oracle,
+orientation and ambiguity cases), `test_dwg_aplr.py` (digest resolution plus both 10 mm and 10.1 mm
+Prepare regressions), `test_spline.py` native spline workflow (2), and
+`test_portable_files.py::test_a_compatible_mesh_from_an_earlier_revision_travels_with_the_model`. New browser assertion: the 10 mm APLR
+body gap is visible in Motion and Prepare stays enabled.
+
+### Honest limits
+
+The requested endpoint is a usable, verified input deck. No solver was launched, so contact onset,
+convergence, pressure, force and physical correlation are **not** established. The 1 µm CAD hairline
+produces a low-quality triangle (scaled 0.0155) that is a drawing feature. The dense-drawing readiness
+evaluation still costs about 4.7 s. The operator instance was not upgraded.
+
+## A19. Assembly geometry, motion and contact orientation · 2026-11-26
+
+Execution command: the assembly-validation task on the working tree at **`aeaa650`** (clean tree,
+`main`). Every application check used disposable `SEAL_DATA` roots and isolated loopback servers; the
+operator instance on 8765 and its database, drawings and retained jobs were not contacted. All edits
+remain uncommitted. The proprietary `examples/APLR.dwg` was not modified; its current bytes are the
+operator's newer `d4f4d58e…` drawing, while `tests/test_dwg_aplr.py` pins the older `18ef6c7a…` hash,
+which is the single pre-existing baseline failure (present before this delivery).
+
+### Gate status
+
+| Gate | Result | Measured evidence |
+|---|---|---|
+| A — geometry | **PASS (code-level)** | Material domain from the exterior FE boundary; separated/touching/cavity/uncertain/penetrating classification; thin 0.02 mm lip detected; full crossing with all endpoints outside detected; cavity preserved; bonded interface excluded; translation/rotation/subdivision invariance; arbitrary-angle motion with no X/Y overlap restriction; exact swept-region minimum; folded and curved chains. 43 new geometry tests. |
+| B — contact physics (deck) | **PASS (deck geometry)** | Stationary body touching the seal writes valid R2D2 chains with all BODY SPOS normals `(0,+1)` and `BODY_RP, 2, 2, 0` in both steps; stationary door on the crown all PANEL normals `(0,−1)`; independent deck parser `rigid_spos_checks` min dot > 0.99; opposing sides remain a typed blocker. |
+| C — sequential analysis | **PASS (native)** | Native two-step case `c4c31b04`: both steps completed, 76 increments, 0 cutbacks, 0 errors. Step 1 body held at 0; Step 2 body remained at 0 with door U2 −2.5 mm; no `op=NEW`; contact pairs intact. Door prediction labelled `undeformed_reference_conditional`. |
+| D — historical compatibility | **PASS (code-level)** | Schema-3 signed travel, offsets, contact coefficients and reporting basis unchanged in tests; no migration or rewrite of stored revisions. |
+| E — user interface | **PASS (browser)** | Horizontal 10 mm movement shown as moving with ΔX/ΔY; stale assessment marked and hidden as current; newest assessment wins after rapid edits; diagnostic overlay witness projected within 1 px; EN/JA diagnostics and basis labels. |
+| F — regression | **PASS (one pre-existing fixture failure)** | Backend **481 passed, 1 failed, 1 skipped**; the failure is the operator-drawing hash. Full isolated browser suite on `9b69c510dcc8`: **190 passed, 15 failed, 11 skipped (216 tests)**. Fourteen of the fifteen failures passed on isolated rerun (3 files / 2 tests, 9 files / 32 passed, OTR alone 2 passed); the remaining `aplr-workflow` mesh step times out at 120 s on the operator's denser `d4f4d58e` drawing, whose own recorded mesh times are 110–128 s. See the test report. |
+| G — native Abaqus | **PASS for two small cases; remaining matrix NOT RUN** | N01 door-only `caf90cdb`: completed, 38 increments, 0 cutbacks/errors; solver first contact at 1.9 mm vs geometric 1.8 mm (one 0.1 mm output frame). N02 stationary touching body + closing `c4c31b04`: completed, 76 increments, 0 cutbacks/errors; body reaction 0.0 N in both steps; door first contact 1.9 mm vs 1.8 mm. The N03–N07 matrix (oblique, no-contact, folded/curved, reference regression) and mesh/stroke sensitivity were not run. |
+
+### Confirmed root causes
+
+1. **Vertical-only validity in directional mode.** `directional_motion_assessment` still raised
+   `no_x_overlap` and `motion_away` as blockers. A panel beside the seal, a path that stops short or an
+   intentional withdrawal was reported as a position error. Fixed by classifying the complete path and
+   turning those states into warnings.
+2. **Endpoint comparison for approach.** `approaching = final < initial` missed a closest approach in
+   the middle of the path. Fixed with the exact distance from the swept parallelogram region to the
+   material boundary.
+3. **Sampled penetration.** Endpoints and midpoints could miss a thin lip; classification used a
+   vertical sign test and a vertical "depth". Fixed with line-versus-material-region intersection and
+   interior probes; penetration reports intersecting length, affected elements and an interior witness.
+4. **Zero-clearance orientation.** A stationary touching panel had no nearest-point vector, so the
+   assessment rejected a valid hold. Fixed by deciding the side of the element's own line that contains
+   rubber; genuine opposing sides still block.
+5. **One shared vertical-ambiguity message.** Contact-orientation failure was mapped to
+   `motion.side_ambiguous`. Fixed by keeping `panel.contact_side_ambiguous` distinct.
+6. **One role hid the other.** An exception from the door discarded the body measurement. Fixed with
+   per-role results and an `issues` list.
+7. **Two-step certainty.** Door contact against undeformed geometry was not labelled conditional. Fixed
+   with `assessment_basis = undeformed_reference_conditional` and the `motion.door_contact_conditional`
+   warning.
+8. **Hold display and stale assessment.** `travel_mm === 0` treated a horizontal move as a hold;
+   diagnostics were rendered with `dirty={false}`. Fixed in `AssemblyDiagnostics` and `Workspace`.
+
+### What was implemented
+
+- `packages/engineering/assembly.py`: material domain (rings, nesting parity, cavities, multiple
+  regions), placement classification, exact swept-region clearance, local material side and stationary
+  element direction. Tolerance policy is documented in the module and `docs/engineering.md`.
+- `integrations/abaqus/deck.py`: directional assessment consumes the shared module; complete-path
+  classification; per-role assembly assessment with independent issues and assessment basis; precise
+  probe steps; STRtree-prefiltered exact first-contact solve; stationary orientation; contact-orientation
+  identity; penetration details without a fabricated depth.
+- `services/readiness.py`: warnings (path miss, away, tangential, cavity, uncertain, conditional door),
+  information (stationary, initial touching, predicted contact, retained offset), per-role blockers, and
+  the distinct contact-orientation code. Prepare remains allowed for warnings.
+- `integrations/abaqus/results.py`: assessment basis, minimum clearance and conditional flag in metadata.
+- Frontend: `AssemblyDiagnostics` shows placement, stroke/angle, ΔX/ΔY, status, path, predicted contact
+  and basis per role; a pending save/validation marks the assessment stale; `Viewport`/renderer add a
+  display-only witness/motion overlay; both dictionaries updated (1,111 keys).
+- `scripts/acceptance_dwg.py`: independent static zero-clearance contact-side check.
+
+### Tests actually run
+
+- `pytest -q`: **481 passed, 1 failed, 1 skipped**. The failure is
+  `tests/test_dwg_aplr.py::test_aplr_imports_one_door_one_body_and_two_cavities`, which compares the
+  current operator drawing `d4f4d58e…` against the test's pinned older `18ef6c7a…`; it failed before any
+  edit. The skip is the documented opt-in Abaqus-Python roundtrip.
+- New `tests/test_assembly_geometry.py` (43) and expanded `tests/test_readiness_actions.py` (10).
+- `test:i18n` 1,111 keys; `test:encoding` 48 files; `typecheck`; `build` release **`82654c40076d`**
+  (entry `index-DiuSvBJf.js`, API 3). The final bundle was re-verified on the assembly specs (8/8).
+- Browser feature specs: `assembly`, `assembly-diagnostics` (5), `zero-travel`, `motion-preview`,
+  `prepare-readiness`, `contact-motion-actions`, `readiness`, `auto-save`, `i18n` — **37 passed** on the
+  final bundle `82654c40076d`.
+- Full isolated browser suite: **190 passed, 15 failed, 11 skipped (216 tests, 28.4 min)** on
+  `9b69c510dcc8`. Fourteen failures passed in isolated reruns: `zero-travel` and `workflow` (3 passed),
+  the other failing files (32 passed, 2 failed, 1 skipped) and OTR alone (2 passed). The remaining
+  `aplr-workflow` mesh step exceeds its 120 s timeout on the operator's denser drawing (`d4f4d58e…`),
+  whose recorded meshes take 110–128 s; it is an environment fixture/timing limit, not an assembly-logic
+  regression. The final bundle `82654c40076d` adds only diagnostic-key and stale-gating changes and
+  passes the affected nine browser files **37/37** (including a delayed-response out-of-order test).
+- Native Abaqus 2024: two cases through API → worker → solver → extractor, recorded above.
+
+### Honest limits
+
+1. **Native matrix incomplete.** Only two small synthetic cases were solved; convergence/sensitivity,
+   oblique/no-contact native behaviour, folded/curved panels and a reference regression are outstanding.
+2. **No original user drawing.** The exact historical "door too high / body incorrect position / contact
+   side cannot be determined" incident cannot be replayed without the drawing. All reproduced defects
+   are source-level and synthetic-fixture evidence; their union is a credible but not proven explanation
+   of that incident.
+3. **Geometric prediction is not solver physics.** The reported first-contact fraction and minimum
+   clearance are geometry; Contact onset in the two native cases was one output frame (0.1 mm) after the
+   prediction, not an exact equality claim.
+4. **Legacy vertical template.** Schema 1–3 retain their historical vertical assessment and messages; a
+   converted project needs a new revision.
+5. **Basis of verification.** The APLR fixture mismatch is environmental (the operator updated the
+   proprietary drawing) and unrelated to this delivery.
+
 ## A18. APLR door geometry and final 2D results acceptance · 2026-11-26
 
-Execution handoff: [final-results-and-aplr-handoff.txt](final-results-and-aplr-handoff.txt).
+Execution handoff: final-results-and-aplr-handoff.txt.
 Implemented on the working tree inspected at `62a4e72`; all edits remain uncommitted. Every
 application check used disposable `SEAL_DATA` roots, isolated loopback servers and ignored local
 evidence. The operator instance on 8765 and its database, drawings and retained licensed jobs were
@@ -98,7 +670,7 @@ hashes are in `.local/evidence/final-gates/release-evidence.json`.
 
 ## A17. Partial results, pressure-arrow calibration and result multiplier · 2026-11-26
 
-Execution handoff: [partial-results-arrows-multiplier-handoff.txt](partial-results-arrows-multiplier-handoff.txt).
+Execution handoff: partial-results-arrows-multiplier-handoff.txt.
 Implemented on the working tree after `001d2db`. The door-pressure/OTR delivery and the first part of
 this work were committed during the session as `69af369`; the remaining edits stay uncommitted. Every
 pre-existing edit was preserved. All application verification used disposable `SEAL_DATA` roots,
@@ -189,11 +761,11 @@ Verified build: API 3, frontend release **`482526a81e5b`** (entry `index-Cd7q6cK
 
 # Implementation report — 2D engineering milestone (entry point, grouping, door response)
 
-The [independent A–E audit and next execution brief](file-workbench-execution-handoff.md) records the full test rerun, a reproducible two-tab Retry overwrite, the active progress-card clip, and the retained material-outline replay. Its measurements distinguish ordinary same-face mesh edges from same-material seams across different CAD faces.
+The independent A–E audit and next execution brief records the full test rerun, a reproducible two-tab Retry overwrite, the active progress-card clip, and the retained material-outline replay. Its measurements distinguish ordinary same-face mesh edges from same-material seams across different CAD faces.
 
 ## A16. OTR deck preparation, typed diagnosis and resampled result exports · 2026-11-26
 
-Execution handoff: [otr-deck-and-resampled-exports-handoff.md](otr-deck-and-resampled-exports-handoff.md).
+Execution handoff: otr-deck-and-resampled-exports-handoff.md.
 Implemented on the working tree after `001d2db` plus the uncommitted door-pressure delivery. All
 verification used disposable `SEAL_DATA` roots, the isolated browser server and ignored local
 evidence. **No new licensed solver run was launched.** The two retained licensed result packages were
@@ -267,7 +839,7 @@ not from a new solve. `3D` solving remains deferred.
 
 ## A15. Door-panel contact pressure through Prepare, Submit, ODB extraction, Results and `.aqresult` · 2026-11-25
 
-Execution handoff: [door-panel-pressure-handoff.md](door-panel-pressure-handoff.md). Implemented on
+Execution handoff: door-panel-pressure-handoff.md. Implemented on
 the working tree after `001d2db`. All development verification used disposable `SEAL_DATA` roots,
 the isolated browser server and local ignored evidence. Two small licensed runs were executed; one
 6.5 mm trial was cancelled after it stopped progressing and is not evidence. The operator instance
@@ -333,7 +905,7 @@ still outside this slice.
 
 ## A14. File ownership, navigation, Close and faithful CAE material support · 2026-11-25
 
-Execution handoff: [file-open-materials-navigation-handoff.md](file-open-materials-navigation-handoff.md).
+Execution handoff: file-open-materials-navigation-handoff.md.
 The previously uncommitted A–E delivery was committed by the operator session as `2f569ed` while
 this pass ran; the changes here are uncommitted on top of it and no preserved file was discarded.
 All writes used disposable `SEAL_DATA` roots, the isolated `--test-data` browser server and
@@ -455,7 +1027,7 @@ evidence only, not solver acceptance.
 ## A13. Workbench model edit, readiness, dashboard, force axis and material outlines · 2026-11-24
 
 Baseline `84ab7a2fdeaaa5068cddb8ea6ad9164ebe3159ff` on `main`, matching the audited baseline in the
-[execution brief](model-edit-readiness-results-handoff.txt); the only prior working-tree change was the
+execution brief; the only prior working-tree change was the
 brief and the existing handoff entry. All writes used the isolated `--test-data` browser service on
 port 8876, a disposable `SEAL_DATA` directory for Python, and temporary paths for the evidence scripts.
 The operator instance on port 8765, its database, drawings and retained licensed artifacts were not
@@ -671,7 +1243,7 @@ and closed non-periodic fit-point cavity were retained; native and manufactured 
 `unsupported_curve`. The exact centered box returned `one_region` and only its right interval,
 whereas y=0.001 returned `valid`. Cap plus one wall returned `valid` with one seam used by zero
 children. Three retained regressions failed before the production edits. The earlier real browser
-HTTP 422 is documented in [the audit](hollow-seal-partition-audit.md).
+HTTP 422 is documented in the audit.
 
 Area comparisons above use 10,000 straight segments per canonical spline interval; the exact-coordinate
 comparison tolerance is 0.0001 mm². For the actual rounded-pointer cut, the same method gives
@@ -1324,7 +1896,7 @@ to 13; `apps/web/tests/fixture.spec.ts` grew from 4 to 7.
 
 The 2D workflow is now `Import -> Components -> Materials -> Mesh -> Mounting -> Contact ->
 Motion -> Review / Run -> Results`, driven by one table in
-[stages.ts](apps/web/src/features/workspace/stages.ts). Navigation, picking modes, mesh visibility and
+[stages.ts](../apps/web/src/features/workspace/stages.ts). Navigation, picking modes, mesh visibility and
 panel rendering all read `STAGE.<id>` instead of literal indexes, so a stage insert cannot route a user
 to the wrong tool. `workflowStates` returns one entry per id with prerequisites: Mesh needs materials,
 Mounting needs a compatible mesh (and an empty fixture is valid at Mesh), Contact needs materials only,
@@ -1355,8 +1927,8 @@ mesh boundary polyline) found two real defects:
 
 | Defect | Effect | Fix |
 |---|---|---|
-| A closed spline's boundary polyline was treated as open, so the closing segment was missing | cavity error reported as 0.11288 mm | [fidelity.py](packages/engineering/fidelity.py) restores the seam segment for a loop edge |
-| `Mesh.MeshSizeMin` clamped the size to a quarter of the global size, so curvature refinement could not go below 0.25 mm on a ~0.3 mm hook | refinement plateaued at 0.02877 mm | the floor is now 1/100 of the size, and [mesh.py](packages/engineering/mesh.py) drives `Mesh.MeshSizeFromCurvature` and re-measures, doubling the curvature spacing until the boundary tolerance is met or a diagnostic is raised |
+| A closed spline's boundary polyline was treated as open, so the closing segment was missing | cavity error reported as 0.11288 mm | [fidelity.py](../packages/engineering/fidelity.py) restores the seam segment for a loop edge |
+| `Mesh.MeshSizeMin` clamped the size to a quarter of the global size, so curvature refinement could not go below 0.25 mm on a ~0.3 mm hook | refinement plateaued at 0.02877 mm | the floor is now 1/100 of the size, and [mesh.py](../packages/engineering/mesh.py) drives `Mesh.MeshSizeFromCurvature` and re-measures, doubling the curvature spacing until the boundary tolerance is met or a diagnostic is raised |
 
 Result on `examples/hollow-section_2.dwg`:
 
@@ -1372,11 +1944,11 @@ the cavity stays empty and the body profile stays excluded.
 
 ### 4. Acceptance exit status
 
-[acceptance_dwg.py](scripts/acceptance_dwg.py) now exits non-zero when the fixture is empty or does not
+[acceptance_dwg.py](../scripts/acceptance_dwg.py) now exits non-zero when the fixture is empty or does not
 match `WSFIX`, the solver or extraction did not succeed, an output file is missing, the prescribed
 travel is not attained, no contact is detected, a fixed node is missing from a frame or moved, or
 `history.csv` disagrees with the extracted history. The checks are pure functions covered by
-[tests/test_acceptance.py](tests/test_acceptance.py) (5 cases), and the harness prints every
+[tests/test_acceptance.py](../tests/test_acceptance.py) (5 cases), and the harness prints every
 `***WARNING`/`***NOTE` line from `analysis.msg`.
 
 ### 5. Gate results

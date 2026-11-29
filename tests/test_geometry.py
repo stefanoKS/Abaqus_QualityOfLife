@@ -15,6 +15,8 @@ EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "hollow-section.dxf
 
 def assigned_drawing():
     p = import_dxf(EXAMPLE, "Imported section")
+    from packages.engineering.geometry import example_materials
+    p.materials = example_materials()
     for component in p.components:
         component.role = "moving_panel" if component.id == "panel" else "seal"
     for face, material in zip(p.material_regions, p.materials):
@@ -218,6 +220,8 @@ def test_disconnected_bonded_regions_require_shared_edges(tmp_path):
         m.add_line((-2, 3), (7, 3), dxfattribs={"layer": "PANEL"})
 
     p = import_dxf(save_drawing(tmp_path, drawing), "Disconnected regions")
+    from packages.engineering.geometry import example_materials
+    p.materials = example_materials()
     for c in p.components:
         c.role = "moving_panel" if c.id == "panel" else "seal"
     for f in p.faces:

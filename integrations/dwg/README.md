@@ -4,8 +4,8 @@
 [ACadSharp](https://github.com/DomCR/ACadSharp) 3.8.35 (MIT, `bin/ACadSharp.dll`). It decodes DWG
 bytes directly and prints a model-space inventory as JSON on stdout.
 
-- Source: `src/DwgInventory.cs`, built with the .NET Framework 4.8 compiler
-  (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:exe /platform:x64 /optimize+ /out:bin/dwg-inventory.exe /reference:ACadSharp.dll src/DwgInventory.cs`).
+- Source: `src/DwgInventory.cs`, build from `integrations/dwg` with the .NET Framework compiler
+  (`C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe /target:exe /platform:x64 /optimize+ /out:bin/dwg-inventory.exe /reference:bin/ACadSharp.dll src/DwgInventory.cs`).
   Ship the rebuilt binary with `ACadSharp.dll` beside it.
 - Runtime: .NET Framework 4.8, present on Windows 10 1903+ and Windows 11. No SDK, no CAD
   converter, no network access and no CAD automation are required.
@@ -26,3 +26,20 @@ bytes directly and prints a model-space inventory as JSON on stdout.
 - Primitive `sweep` is serialized at full double precision so an exact 90-degree arc is not
   rounded just above one quarter-turn and split twice.
 - Licence: ACadSharp is MIT; keep `ACadSharp.dll` unmodified and retain this notice when redistributing.
+
+
+## Native result profile writer
+
+The Results action calls the companion `bin/dwg-profile.exe`. Its source is
+`src/DwgProfile.cs`. Build from the repository root in PowerShell with the
+existing ACadSharp assembly and the .NET Framework compiler.
+
+```powershell
+& "$env:WINDIR\Microsoft.NET\Framework64\v4.0.30319\csc.exe" /nologo /target:exe /platform:x64 /optimize+ /out:integrations\dwg\bin\dwg-profile.exe /reference:integrations\dwg\bin\ACadSharp.dll /reference:System.Web.Extensions.dll .\integrations\dwg\src\DwgProfile.cs
+```
+
+The writer receives ordered model-space polylines on standard input. It writes
+an AC1027 DWG with insertion units set to millimetres. The application derives
+the polylines from the selected immutable frame and invokes the helper in a
+private temporary directory. The round-trip test checks the drawing with the
+native reader.

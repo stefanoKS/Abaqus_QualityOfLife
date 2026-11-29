@@ -75,7 +75,7 @@ test('desktop shell fits the viewport, keeps panes adjacent and the viewport fix
   const actions = (await page.getByTestId('action-group').boundingBox())!
   const prepare = (await page.getByRole('button', { name: 'Prepare input deck' }).boundingBox())!
   const submit = (await page
-    .getByRole('button', { name: 'Submit Abaqus analysis' })
+    .getByTestId('submit')
     .boundingBox())!
   expect(actions.x).toBeGreaterThanOrEqual(rightPane.x - 1)
   expect(actions.x + actions.width).toBeLessThanOrEqual(rightPane.x + rightPane.width + 1)
@@ -128,7 +128,7 @@ test('an expanded assembly stays readable above the Results actions on a short d
   const canvas = page.getByTestId('vtk-viewport')
   const before = await canvas.boundingBox()
   await page.getByRole('navigation', { name: 'Workflow' }).getByRole('button', { name: 'Results' }).click()
-  const submit = page.getByTestId('action-group').getByRole('button', { name: 'Submit Abaqus analysis' })
+  const submit = page.getByTestId('action-group').getByTestId('submit')
   await page
     .locator('.workgrid > .right')
     .evaluate((element) => (element.scrollTop = element.scrollHeight))

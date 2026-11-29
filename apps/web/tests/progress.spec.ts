@@ -74,6 +74,64 @@ function step(page: Page, name: string) {
   return page.locator(`[data-testid="progress-steps"] li[data-step="${name}"]`)
 }
 
+test('server progress from accepted .sta rows shows 75 and 49 percent', async ({ page }) => {
+  const twoStep = (percent: number, stepTime: number, total: number) => ({
+    plan: [
+      { id: 'bodyseating', role: 'body', name: 'Body seating', duration: total / 2 },
+      { id: 'closing', role: 'door', name: 'Closing', duration: total / 2 },
+    ],
+    total_s: total,
+    active: 1,
+    completed: 1,
+    percent,
+    determinate: true,
+    stage: 'solver',
+    waiting: false,
+    complete: false,
+    awaiting_extraction: false,
+    publication_pending: false,
+    failed: false,
+    cancelled: false,
+    stale: false,
+    sample: { step_ordinal: 2, increment: 26, step_time: stepTime, elapsed_s: 0.76 },
+  })
+  await mount(
+    page,
+    baseJob({ step: '2', step_time: 0.26, increment: 26, progress: twoStep(75, 0.26, 1) }),
+  )
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '75')
+  await expect(page.getByTestId('progress-stage')).toHaveText('Solving')
+  await expect(step(page, 'Body seating')).toHaveAttribute('data-state', 'complete')
+  await expect(step(page, 'Closing')).toHaveAttribute('data-state', 'active')
+
+  // A 2 s body step followed by an 8 s door step, 3 s into the door step.
+  const plan = {
+    plan: [
+      { id: 'bodyseating', role: 'body', name: 'Body seating', duration: 2 },
+      { id: 'closing', role: 'door', name: 'Closing', duration: 8 },
+    ],
+    total_s: 10,
+    active: 1,
+    completed: 1,
+    percent: 49,
+    determinate: true,
+    stage: 'solver',
+    waiting: false,
+    complete: false,
+    awaiting_extraction: false,
+    publication_pending: false,
+    failed: false,
+    cancelled: false,
+    stale: false,
+    sample: { step_ordinal: 2, increment: 4, step_time: 3, elapsed_s: 5 },
+  }
+  await mount(
+    page,
+    baseJob({ step: '2', step_time: 3, increment: 4, progress: plan }),
+  )
+  await expect(page.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '49')
+})
+
 test('progress follows simulated step time for both steps without an ETA', async ({ page }) => {
   await mount(
     page,

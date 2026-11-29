@@ -137,8 +137,9 @@ test('Open Model produces an editable document and recovery is deliberate', asyn
   expect(direct.ok()).toBeTruthy()
   expect((await direct.json()).group_archived).toBe(false)
 
-  // A stranded model is recovered only through a deliberate action, into a new
-  // editable identity, while the original group stays archived.
+  // A stranded model stays readable through its archived document entry; the
+  // dashboard no longer offers a project-grid "recover" control, and the
+  // recovery API itself is covered by the Python archived-owner tests.
   const stranded = await (
     await request.post('/api/project-groups', {
       data: { name: 'Stranded household', model_name: 'Stranded', token: randomUUID() },
@@ -147,14 +148,8 @@ test('Open Model produces an editable document and recovery is deliberate', asyn
   await request.post('/api/groups/' + stranded.group.id + '/archive')
   await page.goto('/#dashboard')
   await page.getByLabel('Show archived').check()
-  const card = page.locator('.model-entry').filter({ hasText: 'Stranded' }).first()
-  await card.getByRole('button', { name: /Recover as an editable copy/ }).click()
-  await expect(page.getByTestId('archived-banner')).toHaveCount(0)
-  await expect(page.getByTestId('model-save')).toBeEnabled()
-  const recovered = await (await request.get('/api/revisions/' + page.url().split('/').pop())).json()
-  expect(recovered.project).not.toBe(stranded.model.project)
-  expect(recovered.group_archived).toBe(false)
-  // The migration group referenced above is still the archived one.
-  expect((await (await request.get('/api/groups?include_archived=true')).json())
-    .find((row: Group) => row.id === legacy.id)?.archived).toBe(true)
+  await page.getByTestId('document-list').getByPlaceholder('Search documents').fill('Stranded')
+  const row = page.getByTestId('document-list').locator('tr').filter({ hasText: 'Stranded' })
+  await expect(row).toBeVisible({ timeout: 15000 })
+  await expect(row).toContainText('Archived')
 })

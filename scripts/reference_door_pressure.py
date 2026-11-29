@@ -1,7 +1,7 @@
 """Read an open R2D2 profile directly from an N-mm Abaqus ODB for acceptance.
 
 Run with Abaqus Python. This independent reference reader prints JSON and
-opens the ODB read-only. See docs/door-panel-pressure-handoff.md for examples.
+opens the ODB read-only. See docs/engineering-validation.md for measured cases.
 """
 
 import argparse

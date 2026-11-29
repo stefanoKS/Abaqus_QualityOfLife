@@ -184,6 +184,8 @@ def test_hollow_seal_meshes_with_an_empty_cavity():
             roles[component["id"]] = "vehicle_body"
     for component in payload["components"]:
         component["role"] = roles[component["id"]]
+    from packages.engineering.geometry import example_materials
+    payload["materials"] = [m.model_dump(mode="json") for m in example_materials()]
     for face in payload["faces"]:
         face["material"] = "bulb_foam" if not face["cavity"] else None
     project = type(project).model_validate(payload)
@@ -323,6 +325,8 @@ def test_original_lip_partition_geometry_and_mesh():
     project, _ = import_inventory(dwg.read(ORIGINAL), "Local native partition")
     target = next(face for face in project.faces if not face.cavity)
     next(component for component in project.components if component.id == target.component).role = "seal"
+    from packages.engineering.geometry import example_materials
+    project.materials = example_materials()
     target.material = "bulb_foam"
     vertices = {vertex.id: vertex.xyz for vertex in project.vertices}
     others = [component for component in project.components if component.id != target.component]
@@ -475,6 +479,8 @@ def test_original_drawing_reaches_a_deck_without_any_converter(monkeypatch, tmp_
                 if component["id"] == door
                 else "vehicle_body"
             )
+        from packages.engineering.geometry import example_materials
+        setup["materials"] = [m.model_dump(mode="json") for m in example_materials()]
         for face in setup["faces"]:
             face["material"] = "bulb_foam" if not face["cavity"] else None
         saved = api.put(

@@ -90,12 +90,26 @@ test('the library validates, versions, archives and restores material cards', as
   await expect(page.getByTestId('version-history')).toContainText('v2')
   await expect(page.locator('.library-editor')).toContainText('Current v2')
 
-  // The archived material disappears from the default list and returns on restore.
+  // The archive has reached the server, but its response can arrive after the
+  // engineer has already selected Include archived. The follow-up refresh
+  // must honor the filter currently shown.
+  let releaseArchive!: () => void
+  const archiveResponse = new Promise<void>((resolve) => { releaseArchive = resolve })
+  await page.route('**/api/materials/' + materialId + '/archive', async (route) => {
+    const response = await route.fetch()
+    await archiveResponse
+    await route.fulfill({ response })
+  })
   await page.getByRole('button', { name: 'Archive' }).click()
   await expect
     .poll(async () => (await detail(request, materialId!)).archived)
     .toBe(true)
+  const filtered = page.waitForResponse((r) => r.url().endsWith('/api/materials?include_archived=true'))
   await page.getByLabel('Include archived').check()
+  await filtered
+  const refreshed = page.waitForResponse((r) => r.url().includes('/api/materials?include_archived='))
+  releaseArchive()
+  expect((await refreshed).url()).toContain('include_archived=true')
   const archivedRow = page.locator(`.material-list [data-material-id="${materialId}"]`)
   await expect(archivedRow).toBeVisible()
   await archivedRow.click()
@@ -216,7 +230,7 @@ test('workspace assigns a library material, adopts a newer version and reuses th
   await expect(page.getByTestId('mesh-status')).toContainText('Mesh ready', { timeout: 60000 })
   await workflow.getByRole('button', { name: 'Mounting' }).click()
   await page.getByRole('button', { name: /Resolve .* mounting edges to nodes/ }).click()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await workflow.locator('[data-stage="results"]').click()
   await page.getByRole('button', { name: 'Prepare input deck' }).click()
   await expect(page.getByTestId('deck-status')).toContainText('Input ready', {

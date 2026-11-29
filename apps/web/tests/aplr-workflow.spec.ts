@@ -1,3 +1,4 @@
+import { registerTestMaterials } from './libraryFixture'
 /**
  * Gate 1: the original APLR drawing through the normal built-app workflow.
  *
@@ -73,6 +74,8 @@ function project(
   }
 }
 
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
+
 test('original APLR imports one door and one body, keeps both cavities, and prepares', async ({
   page,
   request,
@@ -146,7 +149,7 @@ test('original APLR imports one door and one body, keeps both cavities, and prep
     .click()
   await page.locator('.region-list button', { hasText: 'Region 1' }).first().click()
   await page.getByTestId('assign-material').click()
-  await page.getByLabel('Material card').selectOption({ label: 'Cellular EPDM' })
+  await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Cellular EPDM' })
   await saveRevision(page)
   const saved = await currentRevision(page, request)
   expect(saved.setup.faces.filter((face) => !face.cavity)).toHaveLength(1)
@@ -184,9 +187,13 @@ test('original APLR imports one door and one body, keeps both cavities, and prep
   await page.mouse.down()
   await page.mouse.move(b.x, b.y, { steps: 8 })
   await page.mouse.up()
-  await page.getByRole('button', { name: 'Save fixed nodes' }).click()
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
   await expect(page.getByTestId('fixture-count')).not.toHaveText('0')
-  await expect(workflow.locator('[data-stage="mounting"]')).toHaveAttribute('data-state', 'complete')
+  await expect(workflow.locator('[data-stage="mounting"]')).toHaveAttribute(
+    'data-state',
+    'complete',
+    { timeout: 30000 },
+  )
 
   // --- Motion: independent previews of the whole upper profile and the lower body.
   await workflow.getByRole('button', { name: 'Motion' }).click()
@@ -199,20 +206,31 @@ test('original APLR imports one door and one body, keeps both cavities, and prep
   const final = await currentRevision(page, request)
   const translation = () => page.getByTestId('vtk-viewport').getAttribute('data-preview-translation')
   const cameraBefore = await page.locator('.seal-vtk-host').getAttribute('data-camera')
-  await page.getByTestId('preview-door').click()
-  await expect(page.getByRole('button', { name: 'Stop preview' })).toBeVisible()
-  await expect.poll(translation).toContain('"' + door + '"')
-  const doorPreview = JSON.parse((await translation())!) as Record<string, [number, number]>
-  expect(Object.keys(doorPreview)).toEqual([door])
-  expect(doorPreview[door][1]).toBeLessThan(0)
-  await expect.poll(translation, { timeout: 10000 }).toBe('')
-  await page.getByTestId('preview-body').click()
-  await expect.poll(translation).toContain('"' + body + '"')
-  const bodyPreview = JSON.parse((await translation())!) as Record<string, [number, number]>
-  expect(Object.keys(bodyPreview)).toEqual([body])
-  expect(bodyPreview[body][1]).toBeGreaterThan(0)
-  await expect.poll(translation, { timeout: 10000 }).toBe('')
+  // Capture the moving frame in the same animation tick that satisfies the
+  // condition. Another browser round-trip can land after the preview returns.
+  for (const [role, component, sign] of [['door', door, -1], ['body', body, 1]] as const) {
+    const [sample] = await Promise.all([
+      page.waitForFunction(({ component, sign }) => {
+        const raw = document.querySelector('[data-testid="vtk-viewport"]')
+          ?.getAttribute('data-preview-translation')
+        if (!raw) return false
+        const vectors = JSON.parse(raw) as Record<string, [number, number]>
+        return vectors[component]?.[1] * sign > 0 ? vectors : false
+      }, { component, sign }),
+      page.getByTestId('preview-' + role).click(),
+    ])
+    expect(Object.keys(await sample.jsonValue() || {})).toEqual([component])
+    await expect.poll(translation, { timeout: 10000 }).toBe('')
+  }
   expect(await page.locator('.seal-vtk-host').getAttribute('data-camera')).toBe(cameraBefore)
+
+  // --- The 10 mm body path stops slightly short: the measured gap is shown, the
+  // drawing-geometry reference agrees, and it is a warning, not a blocker.
+  await expect(page.getByTestId('assembly-short-body')).toBeVisible({ timeout: 30000 })
+  await expect(page.getByTestId('assembly-short-body')).toContainText('0.00787')
+  await expect(page.getByTestId('assembly-reference-body')).toContainText('0.00762')
+  await expect(page.getByTestId('assembly-minimum-body')).toContainText('0.00787')
+  await expect(page.getByTestId('assembly-issue-body')).toHaveCount(0)
 
   // --- Prepare, inspect and download the actual two-step deck.
   await workflow.locator('[data-stage="results"]').click()
@@ -271,4 +289,20 @@ test('original APLR imports one door and one body, keeps both cavities, and prep
   expect(reopened.setup.motion.body.stroke).toBe(10)
   expect(reopened.setup.mesh.size).toBe(final.setup.mesh.size)
   expect(reopened.setup.faces.filter((face) => !face.cavity)[0].component).toBe(seal)
+
+  // Repeat Prepare from the reopened portable file: the embedded compatible
+  // mesh and reviewed fixed nodes are restored, not reselected.
+  await workflow.locator('[data-stage="results"]').click()
+  const reopenedPrepare = page.getByRole('button', { name: 'Prepare input deck' })
+  await expect(reopenedPrepare).toBeEnabled({ timeout: 30000 })
+  await reopenedPrepare.click()
+  await expect(page.getByTestId('deck-status')).toContainText('Input ready', { timeout: 120000 })
+  const reopenedDeck = await page
+    .getByRole('link', { name: 'Inspect input deck' })
+    .getAttribute('href')
+  const reopenedInp = await (await request.get(reopenedDeck!)).text()
+  expect(reopenedInp).toContain('*Step, name=Body seating')
+  expect(reopenedInp).toContain('*Step, name=Closing')
+  expect(reopenedInp).toContain('BODY_RP, 2, 2, 10')
+  expect(reopenedInp).toContain('PANEL_RP, 2, 2, -10')
 })
