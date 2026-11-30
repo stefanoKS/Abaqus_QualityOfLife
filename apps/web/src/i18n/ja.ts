@@ -829,6 +829,7 @@ export const ja = {
   'mesh.title': '断面メッシュ',
   'mesh.globalSize': '全体サイズ (mm)',
   'mesh.recombine': '三角形を四角形に再結合する',
+  'mesh.triangleReview': '四角形への再結合を有効にした2回の試行で、要素が反転しました。三角形のみのメッシュを確認するには、「三角形を四角形に再結合する」のチェックを外し、「メッシュを生成」を押します。',
   'mesh.localEdge': 'ローカル指定エッジ',
   'mesh.selectEdge': 'エッジを選択',
   'mesh.edgeSize': 'エッジサイズ (mm)',

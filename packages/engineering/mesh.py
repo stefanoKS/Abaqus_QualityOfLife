@@ -25,11 +25,35 @@ BOUNDARY_TOLERANCE = 0.02  # mm, FE boundary versus the analytic drawing curve
 SIMPLIFY_TOLERANCE = simplify.TOLERANCE_MM  # mm, mesh-only span deviation budget
 SIMPLIFY_GUARD = BOUNDARY_TOLERANCE  # mm, near-opposing-wall protection
 CURVATURE_ELEMENTS = 24  # elements per full turn of curvature, first attempt
-MAX_REFINEMENTS = 4
+MAX_RECOVERY_ATTEMPTS = 6
+MAX_LOCAL_REFINEMENTS = 3
 
 
 class InvalidElementShape(ValueError):
     code = "mesh.invalid_element_shape"
+
+
+class MeshStrategyError(ValueError):
+    """A validated mesh could not be produced within the bounded strategy."""
+
+    code = "mesh.recovery_exhausted"
+
+    def __init__(self, message, attempts, code=None):
+        detail = "; ".join(
+            f"#{item['attempt']} {item['outcome']}"
+            + (f" alg={item['algorithm']}" if item.get("algorithm") else "")
+            + (f" curv={item['curvature_elements']}" if item.get("curvature_elements") else "")
+            + f" size={item['size_mm']:g} mm recombine={item['recombine']}"
+            + (f" {item['worst']:.5f} mm" if item.get("worst") is not None else "")
+            + (f" edge={item['edge']}" if item.get("edge") else "")
+            + (f" counts={item['counts']}" if item.get("counts") else "")
+            + (f" {item.get('message', '')}" if item.get("message") else "")
+            for item in attempts
+        )
+        super().__init__(message + (" Attempts: " + detail if detail else ""))
+        self.attempts = list(attempts)
+        if code:
+            self.code = code
 
 
 def generate_mesh(project):
@@ -249,9 +273,7 @@ def _build(p, faces_at_edge, excluded=()):
     # the triangulation matters. The setting is a simplify policy input (it is
     # part of the mesh digest), and the alternative is benchmarked on the edited
     # fixture; unsimplified models keep the historical settings byte-for-byte.
-    gmsh.option.setNumber(
-        "Mesh.Algorithm", simplify.GMSH_ALGORITHM if plan.spans else 6
-    )
+    initial_algorithm = simplify.GMSH_ALGORITHM if plan.spans else 6
     gmsh.option.setNumber(
         "Mesh.RecombinationAlgorithm",
         simplify.GMSH_RECOMBINATION if plan.spans else 1,
@@ -390,33 +412,142 @@ def _build(p, faces_at_edge, excluded=()):
             meshing=meshing,
         )
 
-    # Curvature-driven refinement: an element chord is only acceptable while the
-    # measured FE boundary stays inside the boundary tolerance, so the mesh is
-    # regenerated at a finer curvature spacing until it does.
+    # Bounded recovery. The first attempt is unchanged. A measured boundary
+    # excess refines the offending CAD edge locally (shared OCC curves keep
+    # interfaces conforming and a stricter user size is never coarsened). A
+    # genuine shape failure with algorithm 6 gets one algorithm-5 retry at the
+    # same size/curvature/recombination. A quad-preferred job is never switched
+    # to all triangles silently: that candidate is offered only for review.
+    edge_by_id = {edge.id: edge for edge in p.edges}
+
+    def refine_arc(edge_id, value, produced):
+        edge = edge_by_id[edge_id]
+        if edge.kind != "arc":
+            return None
+        # setTransfiniteCurve takes a node count, including both endpoints.
+        # Keep both user limits and refine relative to the actual previous mesh.
+        length = sum(lengths[edge_id])
+        radius = math.dist(xyz[edge.start], edge.center)
+        budget = 0.8 * BOUNDARY_TOLERANCE
+        target = min(p.mesh.size, p.mesh.local.get(edge_id, p.mesh.size))
+        if budget < radius:
+            target = min(target, 2 * math.sqrt(budget * (2 * radius - budget)))
+        previous = len(produced["edge_nodes"][edge_id]) - 1
+        segments = max(math.ceil(length / target), math.ceil(previous * math.sqrt(value / budget)))
+        count = segments + 1
+        if count > 4000:
+            return None
+        gmsh.model.mesh.setTransfiniteCurve(curves[edge_id][0], count)
+        return {"edge": edge_id, "count": count, "target_mm": length / segments}
+
+    attempts = []
+    algorithm = initial_algorithm
     per_turn = CURVATURE_ELEMENTS
-    attempt = 0
-    while True:
+    local_refinements = 0
+    while len(attempts) < MAX_RECOVERY_ATTEMPTS:
+        attempt_number = len(attempts) + 1
+        gmsh.option.setNumber("Mesh.Algorithm", algorithm)
         gmsh.option.setNumber("Mesh.MeshSizeFromCurvature", per_turn)
-        if attempt:
+        if attempt_number > 1:
             gmsh.model.mesh.clear()
-        gmsh.model.mesh.generate(2)
-        produced = produce()
-        measured = fidelity.measure(p, produced) if produced["nodes"] else {"worst": 0.0}
-        if measured["worst"] <= BOUNDARY_TOLERANCE:
-            produced["boundary"] = measured
-            return produced
-        attempt += 1
-        if attempt > MAX_REFINEMENTS:
-            raise ValueError(
-                "The mesh cannot satisfy the "
-                + str(BOUNDARY_TOLERANCE)
-                + " mm boundary tolerance: the measured deviation is "
-                + format(measured["worst"], ".5f")
-                + " mm after "
-                + str(MAX_REFINEMENTS)
-                + " refinement passes. Reduce the global size or repair the boundary curve."
+        record = {
+            "attempt": attempt_number,
+            "algorithm": algorithm,
+            "curvature_elements": per_turn,
+            "size_mm": p.mesh.size,
+            "recombine": p.mesh.recombine,
+            "local_refinements": local_refinements,
+        }
+        try:
+            gmsh.model.mesh.generate(2)
+            produced = produce()
+            measured = fidelity.measure(p, produced)
+        except fidelity.InvalidMeshContour as exc:
+            record.update(outcome="invalid_contour", message=str(exc), counts=produced["counts"])
+            attempts.append(record)
+            if local_refinements >= MAX_LOCAL_REFINEMENTS or attempt_number == MAX_RECOVERY_ATTEMPTS:
+                raise MeshStrategyError("Could not preserve the material contours.", attempts) from exc
+            per_turn *= 2
+            local_refinements += 1
+            continue
+        except InvalidElementShape as exc:
+            types, element_ids, _ = gmsh.model.mesh.getElements(2)
+            record.update(
+                outcome="shape_failure", message=str(exc),
+                counts={
+                    gmsh.model.mesh.getElementProperties(kind)[0]: len(ids)
+                    for kind, ids in zip(types, element_ids)
+                },
             )
+            attempts.append(record)
+            if algorithm == 6:
+                algorithm = 5
+                continue
+            if p.mesh.recombine:
+                raise MeshStrategyError(
+                    "The quad-preferred mesh still has an inverted element after the "
+                    "algorithm-6 and algorithm-5 attempts. Review a triangle-only candidate "
+                    "before switching this job to all triangles.",
+                    attempts,
+                    code="mesh.triangle_review_required",
+                ) from exc
+            raise MeshStrategyError(
+                "The triangle mesh still has an inverted element after the bounded attempts.",
+                attempts,
+            ) from exc
+
+        record.update(worst=measured["worst"], counts=produced["counts"])
+        if measured["worst"] <= BOUNDARY_TOLERANCE:
+            record["outcome"] = "accepted"
+            produced["boundary"] = measured
+            if attempt_number > 1:
+                attempts.append(record)
+                produced["meshing"]["attempts"] = attempts
+                produced["meshing"]["accepted_attempt"] = attempt_number
+            return produced
+
+        # Locate every measured edge above tolerance and refine only those
+        # curves. Shared OCC curves keep both owning surfaces conforming, and a
+        # stricter user size is never coarsened. If no curve can be refined,
+        # fall back to a bounded global curvature refinement.
+        offenders = {}
+        for direction in ("edges", "reverse_edges"):
+            for values in measured.get(direction, {}).values():
+                for edge_id, value in values.items():
+                    if value > BOUNDARY_TOLERANCE:
+                        offenders[edge_id] = max(value, offenders.get(edge_id, 0.0))
+        ranked_edges = sorted(offenders, key=lambda edge_id: (-offenders[edge_id], edge_id))
+        record.update(
+            outcome="boundary_tolerance",
+            edge=ranked_edges[0] if ranked_edges else None,
+            groups=measured.get("groups"),
+            reverse=measured.get("reverse"),
+        )
+        attempts.append(record)
+        if local_refinements >= MAX_LOCAL_REFINEMENTS:
+            break
+        refined = []
+        for edge_id in ranked_edges:
+            result = refine_arc(edge_id, offenders[edge_id], produced)
+            if result:
+                refined.append(result)
+        if refined:
+            record["refined"] = refined
+            local_refinements += 1
+            continue
         per_turn = per_turn * 2
+        local_refinements += 1
+
+    worst = attempts[-1].get("worst") if attempts else None
+    raise MeshStrategyError(
+        "The mesh could not satisfy the "
+        + str(BOUNDARY_TOLERANCE)
+        + " mm boundary tolerance within "
+        + str(len(attempts))
+        + " attempts"
+        + (" (last measured " + format(worst, ".5f") + " mm)." if worst is not None else "."),
+        attempts,
+    )
 
 
 def _assign_span_nodes(project, span, ordered, coords, edge_nodes):

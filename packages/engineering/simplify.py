@@ -644,12 +644,9 @@ def _deviation(source, simplified):
     simplified_tree = STRtree(simplified_lines)
 
     def nearest_distance(probe, tree, lines):
-        candidates = tree.query(probe)
-        if not len(candidates):
-            # A point exactly on a shared vertex can miss a degenerate bbox query;
-            # the tree's own nearest lookup is still exact.
-            candidates = [tree.nearest(probe)]
-        return min(probe.distance(lines[int(index)]) for index in candidates)
+        # The tree's nearest lookup is exact; a bbox query can return a distant
+        # segment whose axis-aligned box happens to contain the probe.
+        return probe.distance(lines[int(tree.nearest(probe))])
 
     forward = 0.0
     for point in source:

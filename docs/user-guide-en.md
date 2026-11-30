@@ -322,6 +322,8 @@ fixture you reviewed, so a deck cannot silently capture somebody else's newer no
 
 If **Mesh** reports an inverted or collapsed element, change **Global size (mm)** and select **Generate mesh** again. For example, try 0.4 mm if 0.5 mm failed. The warning shows the worker diagnostic, including the element number.
 
+If both quad meshing attempts produce an inverted element, **Mesh** offers a triangle-only retry. Clear **Recombine triangles into quads**, select **Generate mesh**, then review the new mesh and its fixture nodes.
+
 The mesh is identified by its geometry, component roles, region fill and mesh controls — not by the
 analysis setup. Editing panel travel, step duration, friction or material values keeps the mesh and the
 fixed nodes; you only need a new input deck. Changing the geometry, a role, whether a cavity is filled,

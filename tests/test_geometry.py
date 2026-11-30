@@ -7,8 +7,9 @@ import pytest
 from pydantic import ValidationError
 
 from packages.engineering import Project, display, generate_mesh, import_dxf, mesh_compat, synthetic
+from packages.engineering import mesh as mesh_module
 from packages.engineering.geometry import face_polygon, sample_edges
-from packages.engineering.mesh import _check_element
+from packages.engineering.mesh import MeshStrategyError, _check_element
 
 EXAMPLE = Path(__file__).resolve().parents[1] / "examples" / "hollow-section.dxf"
 
@@ -72,6 +73,77 @@ def test_mesh_sizing_triangles_and_validation():
     p.mesh.size = 0.01
     with pytest.raises(ValueError, match="budget"):
         generate_mesh(p)
+
+
+def test_boundary_recovery_records_the_rejected_attempt(monkeypatch):
+    p = synthetic()
+    real = mesh_module.fidelity.measure
+    calls = {"count": 0}
+
+    def first_excess(project, produced):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return {"worst": 0.1, "groups": {}, "reverse": {}, "edges": {}}
+        return real(project, produced)
+
+    monkeypatch.setattr(mesh_module.fidelity, "measure", first_excess)
+    mesh = generate_mesh(p)
+    assert mesh["meshing"]["accepted_attempt"] == 2
+    assert mesh["meshing"]["attempts"][0]["outcome"] == "boundary_tolerance"
+    assert mesh["meshing"]["attempts"][0]["worst"] == 0.1
+
+
+def test_boundary_recovery_is_bounded(monkeypatch):
+    p = synthetic()
+
+    def never_accepts(project, produced):
+        return {"worst": 0.1, "groups": {}, "reverse": {}, "edges": {}}
+
+    monkeypatch.setattr(mesh_module.fidelity, "measure", never_accepts)
+    with pytest.raises(MeshStrategyError) as raised:
+        generate_mesh(p)
+    assert len(raised.value.attempts) <= mesh_module.MAX_RECOVERY_ATTEMPTS
+    assert all(item["outcome"] == "boundary_tolerance" for item in raised.value.attempts)
+
+
+def test_reverse_only_arc_recovery_refines_its_existing_user_spacing(monkeypatch):
+    project = synthetic()
+    arc = next(edge for edge in project.edges if edge.kind == "arc")
+    project.mesh.local[arc.id] = 0.115
+    measure = mesh_module.fidelity.measure
+    counts = []
+
+    def reverse_error(project, produced):
+        result = measure(project, produced)
+        counts.append(len(produced["edge_nodes"][arc.id]))
+        if len(counts) == 1:
+            result["reverse_edges"]["outerWs"][arc.id] = 0.03
+            result["reverse"]["outerWs"] = result["worst"] = 0.03
+        return result
+
+    monkeypatch.setattr(mesh_module.fidelity, "measure", reverse_error)
+    mesh = generate_mesh(project)
+    refined = mesh["meshing"]["attempts"][0]["refined"]
+    assert [entry["edge"] for entry in refined] == [arc.id]
+    assert refined[0]["target_mm"] <= project.mesh.local[arc.id]
+    assert counts[1] > counts[0]
+
+
+@pytest.mark.parametrize("recombine", [True, False])
+def test_persistent_inversion_preserves_element_preference(monkeypatch, recombine):
+    project = synthetic()
+    project.mesh.recombine = recombine
+
+    def inverted(eid, conn, coords):
+        raise mesh_module.InvalidElementShape(f"Inverted element {eid}.")
+
+    monkeypatch.setattr(mesh_module, "_check_element", inverted)
+    with pytest.raises(MeshStrategyError) as raised:
+        generate_mesh(project)
+    err = raised.value
+    assert err.code == ("mesh.triangle_review_required" if recombine else "mesh.recovery_exhausted")
+    assert [attempt["algorithm"] for attempt in err.attempts] == [6, 5]
+    assert all(attempt["recombine"] == recombine and attempt["counts"] for attempt in err.attempts)
 
 
 def test_synthetic_display_extrusion_and_offset_only_for_panel():

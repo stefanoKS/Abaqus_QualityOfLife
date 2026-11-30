@@ -463,3 +463,14 @@ def test_guard_rejection_classes_are_recorded_in_the_artifact():
     assert artifact["guard"]["guard_mm"] == 0.02
     assert artifact["guard"]["continuation_mm"] > artifact["guard"]["guard_mm"]
     assert artifact["guard"]["material_rings"] >= 1
+
+
+@pytest.mark.parametrize("offset", [0.001, 0.05])
+def test_simplify_deviation_uses_nearest_segment_both_directions(offset):
+    from packages.engineering.simplify import _deviation
+
+    cad = [(0, 0), (4, 4), (0, 4)]
+    fe_ring = [(0, 0), (4, 4), (2, 4 - offset), (0, 4)]
+
+    assert _deviation(cad, fe_ring) == pytest.approx(offset)
+    assert _deviation(fe_ring, cad) == pytest.approx(offset)

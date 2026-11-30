@@ -838,6 +838,7 @@ export const en: Dictionary = {
   'mesh.title': 'Section mesh',
   'mesh.globalSize': 'Global size (mm)',
   'mesh.recombine': 'Recombine triangles into quads',
+  'mesh.triangleReview': 'Both quad meshing attempts produced an inverted element. To review a triangle-only mesh, clear “Recombine triangles into quads” and select “Generate mesh”.',
   'mesh.localEdge': 'Local edge',
   'mesh.selectEdge': 'Select an edge',
   'mesh.edgeSize': 'Edge size (mm)',

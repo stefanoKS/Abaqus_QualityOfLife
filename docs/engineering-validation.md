@@ -2,6 +2,47 @@
 
 The 29 November UI and documentation pass added no licensed case or physical measurement. Browser layout and file-binding reproductions are recorded in the [implementation report](implementation-report.md). The separate APLR partition case below is a licensed native run. For other engineering decisions, use the case-specific model, mesh, output and limitations recorded below.
 
+## Independent meshing review · 30 November 2026
+
+The original saved-file fingerprint `0b9e3054…` and the agent's retained mesh digest `7c8475fd…` matched the reported values. A fresh API portable-open and worker run on the pre-review implementation reproduced that mesh byte for byte. The forced 0.4 mm / 192-elements-per-turn inversion, both algorithm choices, the example 1.4 mm retry, and the APLR 261-label and OTR 80-label portable restores also reproduced.
+
+Two synthetic checks failed on that implementation. On a 0.035 mm strip, an FE vertex was 0.030 mm from its own wall and 0.005 mm from the opposite wall. The maximum over the ring samples was only 0.015 mm. A separate 0.010 mm strip with a point pinched to zero thickness also passed the old boundary check. The revised checker measures the first case at 0.030 mm and rejects the second for an invalid material contour. A straight, intact 0.010 mm strip meshed at 0.1 and 0.02 mm nominal size with zero measured boundary deviation. These synthetic strips use mm and plane stress.
+
+| Reviewed mesh job or case | Result |
+|---|---|
+| Supplied model, saved 0.5 mm with recombination | First-attempt job `e020c3e0-8df6-4c00-bcbd-93bf70499041`. Mesh SHA-256 `6c01c79446463ea3f3c600dec711cdf527fa0f1b2fd62674f996f9a530f7f81b`. Only the boundary evidence differs from the earlier mesh file. |
+| Saved topology | 2,514 nodes, 1,491 CPS4R, 517 CPS3 and 555 R2D2. Both cavity interiors have zero area covered by material elements. All 417 exposed seal sides match their CAD node pairs. Material area 136.883943 mm² and minimum signed corner cross product +0.00045385 mm². |
+| Supplied model with 1.0 mm global size | Worker job `7100f6c3-4201-41d3-992d-65a17de2c4d1`. Attempt 1 exceeded tolerance on arc 99 at 0.023229 mm. Attempt 2 passed at 0.017547 mm with 331 CPS3, 1,038 CPS4R and 404 R2D2. |
+| Built-in example at 1.4 mm | Pass on attempt 2 at 0.019269 mm. Corrected arc node counts give 105 CPS4R and 18 R2D2. |
+| Forced inversion | Algorithm 6 failed on element 3235. Algorithm 5 at the same size and curvature passed at 0.001505 mm with 15,880 CPS4R, 8 CPS3 and 1,694 R2D2. Explicit triangle-only mode passed at 0.001589 mm with 27,224 CPS3 and 1,694 R2D2. |
+
+Two separate failure-injection worker jobs exhausted recovery for a persistent inversion and for a persistent pinched contour. Each returned a failure diagnostic and published zero mesh artifacts. Historical portable meshes retain their original measurement records.
+
+These checks establish sampled CAD boundary fidelity and material contour topology at zero displacement. Contact onset, through-thickness resolution for a specified response, solver convergence and physical correlation require separate engineering evidence. No solver or extractor was launched for these mesh replays.
+
+## Meshing fidelity and bounded recovery · 2026-11-30
+
+The reverse fidelity check now measures the true nearest source segment. On the disposable
+`meshingTest.aqmodel` copy at 0.5 mm with recombination, one normal API → worker mesh job
+`09db7f40-6084-4654-9fd0-b663b245645e` completed on the first attempt with mesh digest
+`7c8475fdd93dfca18e4c5a4f230706e39b041141fa36f02167e448b88c48948f`: **2,514 nodes**, **1,491
+CPS4R**, **517 CPS3**, **555 R2D2**, maximum boundary deviation **0.011081 mm**, two empty
+cavities, two rigid profiles, **417** exposed seal CAD node pairs (219 outer + 198 cavity),
+material area 136.88394 mm² and minimum corner cross product +0.00045385 mm². This is an initial
+mesh-geometry assessment; no solver response, convergence or physical correlation was evaluated.
+
+A bounded recovery path is implemented for genuine failures: local refinement of the measured
+offending CAD edges/rings, one algorithm-6 → algorithm-5 retry for an inverted element, a
+triangle-review refusal for a failed quad-preferred job, and a six-attempt cap with per-attempt
+diagnostics. A local forced 0.4 mm / 192-curvature stress reproduced the algorithm-6 inversion and
+accepted the algorithm-5 result (15,880 CPS4R, 8 CPS3, 1,694 R2D2, 0.001505 mm). Explicit
+triangle-only mode remained triangles (27,224 CPS3). The example model at 1.4 mm first measured
+0.03274 mm and was accepted on recovery attempt 2 at 0.019269 mm (102 CPS4R, 4 CPS3, 18 R2D2). A
+deliberately coarse 1.0 mm stress exhausted the bounded sequence with its offending cavity edge
+recorded and published no mesh. The simplification distance defect was corrected separately with forward/backward ring tests
+and historical APLR (261) / OTR (80) portable fixtures still load against their original mesh
+digests. The saved 0.5 mm replay is the acceptance case for this change.
+
 ## OTR v2 partitioned bulb wall and 80-node fixture · supplied result · 2026-11-29
 
 This case reuses the supplied `tejunsho_v2` pair; **no new solver was run**. The manual is internal

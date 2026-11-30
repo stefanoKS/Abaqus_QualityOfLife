@@ -3169,6 +3169,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   {failedMesh && (
                     <div className="notice" role="alert" data-testid="mesh-failure">
                       <strong>{t('mesh.generationFailed')}</strong>
+                      {failedMesh.diagnostic?.startsWith('mesh.triangle_review_required:') && (
+                        <p>{t('mesh.triangleReview')}</p>
+                      )}
                       {invalidElementShape && <p>{t('mesh.invalidElementRecovery')}</p>}
                       {failedMesh.diagnostic && <small>{failedMesh.diagnostic}</small>}
                     </div>

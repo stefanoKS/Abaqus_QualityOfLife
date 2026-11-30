@@ -25,7 +25,13 @@ test('Mesh explains an inverted element in either language and clears the warnin
   await expect(warning).toContainText('element 435')
   await page.locator('.lang-button').click()
   await expect(warning).toContainText('「全体サイズ (mm)」を変更')
+  diagnostic = 'mesh.triangle_review_required: algorithm 5 failed.'
+  await page.reload()
+  await page.locator('[data-stage="mesh"]').click()
+  await expect(warning).toContainText('To review a triangle-only mesh')
+  await expect(page.getByLabel('Recombine triangles into quads')).toBeChecked()
   await page.locator('.lang-button').click()
+  await expect(warning).toContainText('三角形のみのメッシュ')
 
   // A historical job can have the same diagnostic without the worker's code.
   diagnostic = detail

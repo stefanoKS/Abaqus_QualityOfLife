@@ -5,26 +5,26 @@ is supposed to prove. These helpers evaluate the source curve independently
 (analytic line/arc, or the canonical spline) and measure the distance from those
 samples to the mesh boundary polyline, between nodes as well as at nodes.
 
-Both directions are measured. A straight source chord's distance to a convex FE
-boundary segment peaks at one of its endpoints, so a line is sampled exactly by
-its two ends; arcs and splines are sampled densely enough that the sagitta is far
-below the criterion. The FE -> source direction samples the actual FE boundary
-segments, including the interior of a simplified span.
+Both directions are measured. Arc and spline samples follow the canonical curve.
+Reverse probes stay on the FE chain assigned to the corresponding CAD edge.
 
-When the mesher used a simplified span, the span segment is the FE boundary for
-its whole run. The per-edge measurement still reports each source edge against
-that span, so no removed source vertex is claimed to own an FE node.
+When the mesher used a simplified span, the projected interval on the span is the FE
+boundary for each source edge, so no removed source vertex is claimed to own an FE node.
 """
 
 import math
 
-from shapely.geometry import LineString, Point
-from shapely.strtree import STRtree
+from shapely import distance, points
+from shapely.geometry import LineString, Polygon
 
 from .spline import curve as spline_curve
 
 DEFAULT_SAMPLES = 400
 REVERSE_SAMPLES = 7  # samples across each FE boundary segment
+
+
+class InvalidMeshContour(ValueError):
+    """A candidate FE contour crosses itself or pinches a material wall closed."""
 
 
 def _lerp(a, b, t):
@@ -83,14 +83,15 @@ def polyline_deviation(samples, polyline):
     return worst
 
 
-def edge_polyline(mesh, edge_id, closed=False):
+def edge_polyline(mesh, edge_id, closed=False, *, coordinates=None):
     """Ordered boundary polyline of one edge, closed when the edge is a loop.
 
     A closed curve shares its start and end vertex, so the mesh stores the seam
     node once; the final segment that returns to it has to be restored before the
     boundary can be compared with the source curve.
     """
-    coordinates = {node["id"]: node["xyz"] for node in mesh["nodes"]}
+    if coordinates is None:
+        coordinates = {node["id"]: node["xyz"] for node in mesh["nodes"]}
     labels = mesh["edge_nodes"].get(edge_id, [])
     points = [coordinates[label] for label in labels if label in coordinates]
     if closed and len(points) > 2:
@@ -107,125 +108,88 @@ def _span_lookup(mesh):
     return by_edge
 
 
-def _ring_polyline(project, mesh, loop, spans):
-    """FE boundary polyline of one face loop, spans included, in loop order."""
-    coordinates = {node["id"]: node["xyz"] for node in mesh["nodes"]}
-    points = []
-    for token in loop:
-        edge_id = token.lstrip("-")
-        span = spans.get(edge_id)
-        if span is not None:
-            entry = span[0]
-            a = (entry["a"][0], entry["a"][1], 0.0)
-            b = (entry["b"][0], entry["b"][1], 0.0)
-            if not points or math.dist(points[-1][:2], a[:2]) > 1e-9:
-                points.append(a)
-            points.append(b)
-            continue
-        labels = mesh["edge_nodes"].get(edge_id, [])
-        ordered = [coordinates[label] for label in labels if label in coordinates]
-        if token.startswith("-"):
-            ordered = list(reversed(ordered))
-        for point in ordered:
-            if not points or math.dist(points[-1][:2], point[:2]) > 1e-9:
-                points.append(point)
-    if len(points) > 1 and math.dist(points[0][:2], points[-1][:2]) <= 1e-9:
-        points.pop()
-    return points
-
-
-def _reverse_deviation(source_lines, fe_points):
-    """Worst FE-boundary distance to the source linework, between FE nodes."""
-    if not source_lines or not fe_points:
-        return math.inf
-    tree = STRtree(source_lines)
-    worst = 0.0
-    for a, b in zip(fe_points, fe_points[1:] + fe_points[:1]):
-        for step in range(REVERSE_SAMPLES):
-            t = step / (REVERSE_SAMPLES - 1)
-            probe = Point(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-            candidates = tree.query(probe)
-            if not len(candidates):
-                candidates = [tree.nearest(probe)]
-            worst = max(
-                worst,
-                min(probe.distance(source_lines[int(index)]) for index in candidates),
+def _reverse_deviation(source, fe_points):
+    """Maximum sampled FE-to-CAD error on one ordered, owned edge."""
+    line = LineString([p[:2] for p in source])
+    # For a straight source segment distance is convex along any FE side.
+    probes = [pt[:2] for pt in fe_points]
+    if len(source) > 2:
+        for a, b in zip(fe_points, fe_points[1:]):
+            probes.extend(
+                _lerp(a, b, i / (REVERSE_SAMPLES - 1))[:2] for i in range(1, REVERSE_SAMPLES - 1)
             )
-    return worst
+    return float(distance(points(probes), line).max())
 
 
 def measure(project, mesh, samples=DEFAULT_SAMPLES):
-    """Per-edge and per-group boundary error in millimetres, both directions.
-
-    Groups: the outer weatherstrip boundary, the cavities, and the rigid
-    door/body profiles. ``worst`` is the largest error over every measured
-    boundary in either direction. ``forward`` is CAD -> FE; ``reverse`` is
-    FE -> CAD. ``simplification`` reports the mesh-only span budget separately.
-    """
+    """Measure each analysed FE boundary against its own CAD edge in both directions."""
     roles = {component.id: component.role for component in project.components}
     edges = {edge.id: edge for edge in project.edges}
     spans = _span_lookup(mesh)
-    outer, cavity, rigid = {}, {}, {}
-    outer_reverse = 0.0
-    cavity_reverse = 0.0
-    for face in project.material_regions:
-        for position, loop in enumerate(face.loops):
-            target = outer if position == 0 else cavity
-            for token in loop:
-                edge_id = token.lstrip("-")
-                edge = edges.get(edge_id)
-                if edge is None:
-                    continue
-                span = spans.get(edge_id)
-                if span is not None:
-                    entry = span[0]
-                    polyline = [
-                        (entry["a"][0], entry["a"][1], 0.0),
-                        (entry["b"][0], entry["b"][1], 0.0),
-                    ]
-                else:
-                    polyline = edge_polyline(mesh, edge_id, closed=edge.start == edge.end)
-                if len(polyline) < 2:
-                    continue
-                target[edge_id] = polyline_deviation(
-                    source_samples(project, edge, samples), polyline
-                )
-            ring = _ring_polyline(project, mesh, loop, spans)
-            source_lines = []
-            for token in loop:
-                curve = source_samples(project, edges[token.lstrip("-")], samples)
-                if token.startswith("-"):
-                    curve = curve[::-1]
-                for first, second in zip(curve, curve[1:]):
-                    source_lines.append(
-                        LineString([(first[0], first[1]), (second[0], second[1])])
-                    )
-            value = _reverse_deviation(source_lines, ring)
-            if position == 0:
-                outer_reverse = max(outer_reverse, value)
+    coordinates = {node["id"]: node["xyz"] for node in mesh["nodes"]}
+    groups = ["outerWs", "cavity", "door"]
+    if project.analysis.mode == "body_then_door":
+        groups.append("body")
+    forward = {group: {} for group in groups}
+    reverse = {group: {} for group in groups}
+    boundaries = {}
+
+    def measure_edge(edge_id, group):
+        if edge_id not in boundaries:
+            edge = edges[edge_id]
+            source = source_samples(project, edge, samples)
+            if edge_id in spans:
+                span, t0, t1 = spans[edge_id]
+                # Each retained straight span represents several source edges.
+                # Its projection interval is the FE geometry owned by this edge.
+                chain = [_lerp(span["a"], span["b"], t) for t in (t0, t1)]
+                if math.dist(chain[-1][:2], source[0][:2]) < math.dist(chain[0][:2], source[0][:2]):
+                    chain.reverse()
             else:
-                cavity_reverse = max(cavity_reverse, value)
+                chain = edge_polyline(mesh, edge_id, edge.start == edge.end, coordinates=coordinates)
+            if len(chain) < 2:
+                raise ValueError(f"Missing FE boundary discretization for {edge_id}.")
+            boundaries[edge_id] = (
+                chain, polyline_deviation(source, chain), _reverse_deviation(source, chain)
+            )
+        chain, cad_error, fe_error = boundaries[edge_id]
+        forward[group][edge_id] = cad_error
+        reverse[group][edge_id] = fe_error
+        return chain
+
+    for face in project.material_regions:
+        rings = []
+        for position, loop in enumerate(face.loops):
+            ring = []
+            for token in loop:
+                chain = measure_edge(token.lstrip("-"), "outerWs" if position == 0 else "cavity")
+                oriented = chain[::-1] if token.startswith("-") else chain
+                ring.extend(point[:2] for point in oriented[:-1])
+            rings.append(ring)
+        polygon = Polygon(rings[0], rings[1:])
+        # A point contact between two different rings can be a valid GEOS
+        # polygon but pinches the material thickness to zero.
+        if polygon.is_empty or not polygon.is_valid or not polygon.boundary.is_simple:
+            raise InvalidMeshContour(
+                f"{face.name}: FE contours cross, collapse or close a wall or cavity."
+            )
+
     for edge in project.edges:
-        if roles.get(edge.component) != "moving_panel":
-            continue
-        polyline = edge_polyline(mesh, edge.id, closed=edge.start == edge.end)
-        if len(polyline) < 2:
-            continue
-        rigid[edge.id] = polyline_deviation(
-            source_samples(project, edge, samples), polyline
-        )
-    forward = {
-        "outerWs": max(outer.values(), default=0.0),
-        "cavity": max(cavity.values(), default=0.0),
-        "door": max(rigid.values(), default=0.0),
-    }
-    reverse = {"outerWs": outer_reverse, "cavity": cavity_reverse, "door": 0.0}
+        role = roles[edge.component]
+        if role == "moving_panel":
+            measure_edge(edge.id, "door")
+        elif role == "vehicle_body" and "body" in forward:
+            measure_edge(edge.id, "body")
+
+    forward_max = {k: max(v.values(), default=0.0) for k, v in forward.items()}
+    reverse_max = {k: max(v.values(), default=0.0) for k, v in reverse.items()}
     meshing = mesh.get("meshing") or {}
     return {
-        "groups": forward,
-        "reverse": reverse,
-        "worst": max([*forward.values(), *reverse.values()], default=0.0),
-        "edges": {"outerWs": outer, "cavity": cavity, "door": rigid},
+        "groups": forward_max,
+        "reverse": reverse_max,
+        "worst": max(*forward_max.values(), *reverse_max.values()),
+        "edges": forward,
+        "reverse_edges": reverse,
         "faces": len(project.faces),
         "simplification": {
             "algorithm": meshing.get("algorithm"),

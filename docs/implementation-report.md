@@ -2,6 +2,85 @@
 
 The repository delivers the OTR 手順書, Word master and 19 replacement figures in `docs/manual/internal/`. The PDF has 12 A4 pages. A clean client clone passed the pull, file integrity and guide-link checks. The Windows launcher built release `228ecc91d752` from that checkout and served its dashboard, entry JavaScript and projects API on an isolated data root. The focused startup and file-document suites passed 52 tests. Translation parity and source encoding passed. A26 below records the earlier full Python and Edge suite runs. [Client update instructions](../README.md#internal-client-checkout)
 
+## A27. Meshing fidelity, bounded recovery and simplification distance · 2026-11-30
+
+The subsequent [independent review](engineering-validation.md#independent-meshing-review--30-november-2026) identified two close-wall cases and an arc sizing error in this delivery. Current code checks each owned FE chain against its CAD edge in both directions, includes active door and body profiles, and verifies the assembled material contours. Local recovery uses the measured offending edge and requests N + 1 Gmsh nodes for N arc segments. Each arc retry respects global and local sizes and increases resolution from the preceding candidate. The Mesh warning for a failed quad retry now gives the triangle-only controls in both languages. The results below describe the earlier delivery.
+
+### Confirmed defect and correction
+
+`fidelity._reverse_deviation` took the minimum over every STRtree **bounding-box** hit and
+called `tree.nearest` only when that list was empty. On `meshingTest.aqmodel` the Cavity 2 probe
+at (21.338699, 24.778503) falls inside the axis-aligned box of the diagonal chord
+`e8b1b0ce8ef_103` and was reported at 3.193018 mm instead of the true 0.005735 mm. The function now
+uses `int(tree.nearest(probe))` for every sample and measures that segment, keeping the sampling
+and 0.02 mm gate. `simplify._deviation` repeated the same defect in both directions; its
+`nearest_distance` now uses the exact nearest segment too.
+
+The synthetic ring regression was run against both versions. Old code: **4 failed** (fidelity
+0.001/0.05 and simplification forward/backward both wrong). Corrected code: **4 passed** with
+0.001 mm and 0.05 mm maxima.
+
+### Saved-model replay
+
+Disposable copy of `meshingTest.aqmodel` (container SHA-256 `0b9e3054…`), isolated `SEAL_DATA`,
+normal `POST /api/files/model/open` then `POST /api/meshes` and one worker job
+**`09db7f40-6084-4654-9fd0-b663b245645e`**. Saved settings 0.5 mm + recombination. Status
+**Completed on the first attempt**; mesh digest
+`7c8475fdd93dfca18e4c5a4f230706e39b041141fa36f02167e448b88c48948f`.
+
+| Check | Value |
+|---|---|
+| Nodes | 2,514 |
+| Elements | 1,491 CPS4R, 517 CPS3, 555 R2D2 |
+| Maximum boundary deviation | 0.011081 mm (limit 0.02) |
+| Boundary groups | outerWs 0.011081, cavity 0.010331, door 0.009774 |
+| Material area | 136.88394 mm² (CAD 136.88007) |
+| Minimum corner cross product | +0.00045385 mm² |
+| Cavities | 2, both empty |
+| Rigid profiles | 2 (door and body R2D2) |
+| Exposed seal sides | 417 = outerWs 219 + cavity 198 CAD node pairs |
+| First failed attempt | none; the candidate was validated and published |
+
+### Bounded recovery
+
+The first attempt is byte-for-byte unchanged. On a measured boundary excess, the mesher now
+identifies every CAD edge/ring over tolerance and sets a local transfinite spacing on the
+**arcs** of those shared OCC curves (chord `2*sqrt(t*(2r-t))` with 20% headroom, never coarser than
+a user local size); spline and line curves use the bounded global curvature fallback so Gmsh's
+surface triangulation is not forced into a pathological transfinite count. A genuine
+`InvalidElementShape` on algorithm 6 gets exactly one algorithm-5 retry at the same size, curvature
+and recombination. A quad-preferred job that still fails is refused with
+`mesh.triangle_review_required`; it is never switched to all triangles silently. Explicit
+triangle-only mode stays triangles. Total attempts are capped at 6, rejected candidates are never
+written, and the accepted mesh records each attempt, setting, counts, failure class, edge and
+measurement under `meshing.attempts` (only when recovery is used, so the first-attempt digest is
+unchanged). Failures raise `MeshStrategyError` with the attempt summary.
+
+Local stress results (proprietary/synthetic models, not CI):
+- Forced 0.4 mm / 192 curvature elements: algorithm 6 inverted element 3235; algorithm 5 accepted
+  15,880 CPS4R, 8 CPS3, 1,694 R2D2 at 0.001505 mm.
+- Same forced case with explicit triangle-only mode: accepted 27,224 CPS3, no silent strategy
+  switch.
+- The example model at 1.4 mm (the Edge auto-save action) exceeded the gate at 0.03274 mm;
+  local arc refinement was accepted on attempt 2 at **0.019269 mm** (102 CPS4R, 4 CPS3,
+  18 R2D2), and the focused Edge test passed.
+- A 1.0 mm coarse-size boundary stress exhausted the bounded sequence with the offending cavity
+  edge and measurements recorded; it was not published.
+
+### Simplification compatibility
+
+The simplification distance fix has forward and backward ring tests. Historical portable opens
+were checked in an isolated root: the APLR model still loads mesh digest `5af492bf…` with its 261
+fixture labels, and the OTR v2 model loads `5db3ff0b…` with its 80 labels. The focused portable,
+restore and fixture-concurrency suites passed (30 tests). New meshes may select different spans
+after the correction; existing mesh bytes and fixtures are unchanged by opening them, and a
+reviewed fixture remains tied to its mesh digest.
+
+- Full Edge: **216 passed, 11 skipped, 0 failed** (20.4 min), including the previously failing
+  auto-save action at the recovered 1.4 mm size.
+- Python: **543 passed, 5 skipped** (626.42 s) on the final code; the synthetic ring tests are
+  included.
+
 ## A26. OTR v2 illustrated manual and production preflight · 2026-11-29
 
 Executed the **Final handoff · v2 illustrated 手順書 and production preflight** with the supplied
