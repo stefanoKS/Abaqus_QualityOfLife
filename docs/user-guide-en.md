@@ -109,8 +109,7 @@ The header shows one language button labelled with the destination language (`En
    library supports linear elastic, hyperfoam test data and a **compressible neo-Hookean** solid
    rubber card (C10 in MPa, D1 in MPa⁻¹).
 6. **Motion** — the step sequence is **derived from the assigned roles** and shown as a readable summary:
-   one seal plus one door panel is a single Closing step; one participating body panel as well gives
-   Body seating then Closing. There is no manual mode selector. Set a nonnegative **stroke** and an
+   door panels share one Closing step. Including body panels adds a shared Body seating step before Closing. There is no manual mode selector. Set a nonnegative **stroke** and an
    in-plane **direction angle** (0° = +X, 90° = +Y, positive counterclockwise); the Δ vector is shown for
    both the door and body. A stroke of **0 mm is a valid hold** and reports the assembled role direction.
    New doors default to 10 mm at −90° (downward) over 1.0 s; a held body is 0 mm. This is a prescribed
@@ -260,8 +259,7 @@ validation and sibling-file publication; 100% appears only when the validated re
 `.aqresult` is published. A failed or cancelled solver ends explicitly at its last achieved percentage,
 a partial result stays below 100%, and a publication failure keeps **Retry saving result** visible.
 
-**Run a two-step body panel seating analysis.** Assign exactly one seal, one door panel and one body
-panel in Components; the step sequence is derived from those roles (Body seating, then Closing). In
+**Run a two-step body panel seating analysis.** Assign the seals, door panels and body panels in Components. The assigned roles determine the sequence. In
 Motion set the body panel stroke and direction angle plus its seating duration, then the door panel
 stroke, direction angle and duration. Step 1 moves the body panel and holds the door panel; step 2
 holds the body panel at its seated position and closes the door panel, carrying the seal and contact
@@ -272,6 +270,10 @@ SPOS face from the locally measured first-contact neighborhood. A branched, disc
 self-intersecting or contact-side-ambiguous profile is refused with a typed reason before Prepare.
 Results offer a curve-step selector so the body panel and door panel travel/force curves are read
 separately. The [validation record](engineering-validation.md) includes a licensed synthetic two-panel oblique case with measured reaction and displacement. Physical correlation and mesh/time sensitivity remain open.
+
+**Compress multiple weatherstrips in one section.** Give each separate weatherstrip the seal role. Keep bonded material regions and cavities within their physical strip. Assign each rigid profile the door or body role. In Mounting, select fixed nodes on the first strip and use **Add** for each additional strip. Fixed nodes stay at their original coordinates during both steps. Enter one angle, stroke and duration per role. To keep all body panels stationary, set their seating stroke to zero.
+
+**Export several graphs and deformed sections.** In Results, select a step and use **Panel reaction** to view an individual panel or the sum for that step. Choose a displayed frame and open **Component exports**. Check the desired strips and panels and click **Download graphs and deformation (ZIP)**. The ZIP includes individual and overlaid SVG force graphs, synchronized force CSVs, and profile pressure CSVs and graphs where pressure was measured. Each component with complete displacement data has a deformed DXF in millimetres and an SVG image. Each component image fits that component. The assembly image shows the selected components together. All images use the same displacement colour scale. The nodal CSV uses true displacement. DXF and SVG geometry use the displayed deformation scale. Batch forces and pressures use the recorded sign and reporting basis. The manifest identifies the run, step, frame, units, scale and selected components. A single W/S works with one door, with or without a body. Single-set solver results that identify the active panel for each step can use the same ZIP download. Their pressure export covers the recorded door profile. A shared door contacting several strips has one combined reference-point force curve. Each strip has its own deformation export.
 
 **Change travel or friction and rerun with the same mounting.** Open the model → Motion (or Contact) →
 change the value. The edit is saved automatically, the mesh stays compatible, Mounting stays visible

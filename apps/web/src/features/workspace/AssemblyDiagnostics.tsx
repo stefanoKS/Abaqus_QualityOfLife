@@ -103,7 +103,7 @@ export function AssemblyDiagnostics({
   function issueText(issue: AssemblyIssue): string {
     const details = issue.details ?? {}
     const vars = {
-      label: roleName(
+      label: details.component ? issue.label : roleName(
         typeof details.label === 'string'
           ? details.label
           : typeof issue.label === 'string'
@@ -256,7 +256,8 @@ export function AssemblyDiagnostics({
     )
   }
 
-  const shortfalls = [measured?.door, measured?.body].filter(
+  const motions = measured?.panels ?? [measured?.door, measured?.body].filter((m): m is AssemblyMotion => !!m)
+  const shortfalls = motions.filter(
     (motion): motion is AssemblyMotion =>
       !!motion && motion.hold !== true && motion.reaches_initial_gap !== true
   )
@@ -308,18 +309,12 @@ export function AssemblyDiagnostics({
           {t('assembly.needsMesh')}
         </p>
       )}
-      {measured?.door && (
-        <>
-          <h4>{t('assembly.role.door')}</h4>
-          {motionRows(measured.door)}
-        </>
-      )}
-      {measured?.body && (
-        <>
-          <h4>{t('assembly.role.body')}</h4>
-          {motionRows(measured.body)}
-        </>
-      )}
+      {motions.map(motion => (
+        <div key={motion.instance}>
+          <h4>{roleName(motion.role)}{motion.label && ' · ' + motion.label}</h4>
+          {motionRows(motion)}
+        </div>
+      ))}
       {shortfalls.map((motion) => {
         const gap = precise(
           motion.minimum_clearance_mm ?? motion.final_clearance_mm ?? motion.clearance_mm,
@@ -329,10 +324,10 @@ export function AssemblyDiagnostics({
           motion.reference_near_contact?.uncertainty_mm ?? motion.reference_uncertainty_mm,
         )
         return (
-          <div key={motion.role}>
+          <div key={motion.instance}>
             <p className="notice" data-testid={'assembly-short-' + motion.role}>
               {t('assembly.gapNotReached', {
-                label: roleName(motion.role),
+                label: motion.label || roleName(motion.role),
                 travel: formatNumber(motion.stroke_mm ?? Math.abs(motion.travel_mm)),
                 gap,
               })}
@@ -349,7 +344,7 @@ export function AssemblyDiagnostics({
         )
       })}
       {measured &&
-        [measured.door, measured.body].some(
+        motions.some(
           (motion) => motion?.reaches_initial_gap && motion.hold !== true,
         ) && (
           <p className="quality-note subtle" data-testid="assembly-contact-caveat">

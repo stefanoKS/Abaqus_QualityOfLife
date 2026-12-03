@@ -2,6 +2,38 @@
 
 The 29 November UI and documentation pass added no licensed case or physical measurement. Browser layout and file-binding reproductions are recorded in the [implementation report](implementation-report.md). The separate APLR partition case below is a licensed native run. For other engineering decisions, use the case-specific model, mesh, output and limitations recorded below.
 
+## Single-set compatibility and 20 to 24 weatherstrips · 3 December 2026
+
+Six synthetic 2D plane-stress cases ran through portable model open, mesh preparation, mesh-node mounting, deck preparation, one-CPU Abaqus/Standard 2026, native ODB extraction and portable result publication. Every solver and extractor completed. Each W/S was a 4 × 3 mm rectangle with its bottom edge fixed. Adjacent strips were 12 mm apart by origin. Each door closed 0.8 mm at −120° from +X. Where fitted, each body first seated 0.36 mm at the same angle and held during Closing. Each step lasted 0.2 s. The nominal mesh size was 0.8 mm. The force column is the final signed door reaction along the closing direction for a 100 mm reporting width and 1 mm solver thickness.
+
+| W/S | Doors | Bodies | Solver job | Frames | Final door reaction (N) | ZIP members |
+|---:|---:|---:|---|---:|---:|---:|
+| 1 | 1 | 0 | `14abff4e-0aea-49fb-adaa-23bf844599b7` | 21 | 464.568629 | 13 |
+| 1 | 1 | 1 | `4d661773-d777-40d2-bd26-dad3582b71c2` | 42 | 476.405510 | 19 |
+| 20 | 1 continuous | 0 | `32f37f14-f420-4810-ab3f-a4ab0888bf84` | 21 | 9291.449994 | 70 |
+| 20 | 20 | 0 | `60c40977-d033-4ea0-b202-ffd516e66305` | 21 | 9291.601906 | 184 |
+| 20 | 20 | 20 | `91213525-f65c-493c-81ae-efa924b9cfe4` | 42 | 9529.503252 | 306 |
+| 24 | 24 | 24 | `630f5f79-fbe9-4195-9b8e-f3ba8ac72b97` | 42 | 11435.104110 | 366 |
+
+A separate read-only Abaqus Python pass checked every exported panel force sample, each selected total, each rigid reference's step-end displacement, and final-frame nodal U and CPRESS against the ODB. Numerical tolerance was 10⁻⁶ × max(1, |reference|), with native MPa converted to kPa. All strips had nodes in the fixed set in every frame. The largest displacement at a fixed node was below 1.3 × 10⁻³⁶ mm. The 24-set case had 1,008 individual force samples, 1,296 exported geometric nodes and 288 recorded final pressure samples across 48 profiles. The single-set deck requests profile pressure on the door. Each single-set step still has its own measured active-panel reaction. The continuous door had one reaction curve, and all 20 independently mounted strips displaced by more than 0.45 mm in the closing Y direction at one or more nodes.
+
+The largest relative difference between a multi-strip final force and the corresponding single-strip force multiplied by the strip count was 0.0147% (rounded up). This is a repeated-section comparison at one mesh size and time setting. Mesh sensitivity, real-section correlation and target-version Abaqus 2024 verification remain open. The project schema permits 512 components in total. Mesh and CAD complexity limits also apply. The largest case exercised here used 72 components.
+
+Chromium reopened all six portable results in an isolated data root and downloaded their final-frame ZIPs. The three repeated-panel runs selected the last panel for a force or pressure graph and excluded the first door from their downloads. Their browser ZIPs contained 39, 59 and 71 selected components respectively. The individual deformation images fit their own sections and the assembly image preserves their spacing. All-component ZIPs and the six native ODBs remain in the ignored local verification directories.
+
+## Multiple weatherstrips and shared panel motions · 3 December 2026
+
+Two synthetic 2D plane-stress assemblies ran locally through the API, worker, Abaqus/Standard 2026 and read-only ODB extraction on one CPU. Each had two rectangular strips, two rigid door profiles and two rigid body profiles. Seven mounting nodes on each strip were fixed in space. Both steps lasted 1.0 s. Coordinates are in mm, forces in N, time in s and mass in tonne. Angle is counterclockwise from +X. The solver section thickness was 1 mm. Displayed forces below use a 100 mm reporting width and the signed projection of the active reference reactions onto the prescribed direction.
+
+| Case | Job and evidence | Measured results |
+|---|---|---|
+| Different initial door gaps | `c96709c5-8e6f-45d7-8d39-633214073553`, INP SHA-256 `71e50658…`, ODB `c2062415…` | Both bodies went +0.2 mm in Y without contacting. Both doors went −0.6 mm in Y. The first saved samples above 1 µN raw projected reaction occurred at strokes 0.204 and 0.408 mm for initial gaps of 0.2 and 0.4 mm. Final door RF2 values were −4.025207 and −1.806601 N. The combined reported closing load was 583.180845 N. Solver and extraction succeeded, 102 frames. |
+| Both groups at −120° with contacting bodies | `cc9c99e3-6241-485c-8ca7-cf9f063f3b5c`, INP SHA-256 `d482d6fd9a9a4b03964e19d6cffdfba00584fda77805088dcbb21e61c0027b6d`, ODB `966cde31591dbf73921c210b416166adf3fbe0bd355a72351f182390f47639cd` | Both bodies attained (−0.180000, −0.311769) mm and held during Closing. Both doors attained (−0.400000, −0.692820) mm. At the end of seating, body loads were 52.343386 and 52.464528 N. At the end of Closing, door loads were 485.069558 and 266.322832 N, totaling 751.392389 N. Maximum fixed-node displacement across both steps was 9.47 × 10⁻³⁷ mm (rounded up). Solver and extraction succeeded, 102 frames. |
+
+An earlier oblique execution (`fbf61d54-cb34-499f-a33d-e65d3e7a4f4f`) completed with pressure requested on the two doors. The final oblique result recorded nodal CPRESS on all four rigid profiles. Run-wide peaks for PANEL-1, PANEL-2, BODY-1 and BODY-2 were 2259.191, 1148.828, 487.794 and 441.070 kPa. At the final frame, every available pressure CSV entry agreed with the ODB general-contact nodal field after the MPa-to-kPa conversion. All 108 exported geometric-node U1/U2 pairs and all synchronized force CSV samples agreed with independently read ODB values within a tolerance of 10⁻⁶ × max(1, |reference|). Both step-end motions were checked for all four references. Each selected DXF reopened with millimetre units and polyline geometry. A new local data root reopened the saved model and result. Browser verification covered fixed-node selection on both instances, switching panel histories, selecting a body pressure profile and downloading a subset ZIP.
+
+The two-step oblique run reported four data-file warnings concerning double-sided general contact, out-of-plane thickness and exact output times, plus two message-file warnings about six initially unconnected regions. The vertical case also completed with four data-file and two message-file warnings. These cases exercise solver execution, extraction and file interchange. Mesh/time sensitivity, contact between two touching weatherstrips, correlation to physical measurements and an Abaqus 2024 run remain separate checks.
+
 ## Independent meshing review · 30 November 2026
 
 The original saved-file fingerprint `0b9e3054…` and the agent's retained mesh digest `7c8475fd…` matched the reported values. A fresh API portable-open and worker run on the pre-review implementation reproduced that mesh byte for byte. The forced 0.4 mm / 192-elements-per-turn inversion, both algorithm choices, the example 1.4 mm retry, and the APLR 261-label and OTR 80-label portable restores also reproduced.

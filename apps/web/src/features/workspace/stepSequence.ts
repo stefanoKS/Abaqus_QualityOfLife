@@ -33,14 +33,10 @@ export function stepPlan(project: Project): StepPlan {
   if (counts.unassigned) findings.push({ code: 'components.unassigned', count: counts.unassigned })
   if (!counts.seal) findings.push({ code: 'components.no_seal', count: 0 })
   if (!counts.moving_panel) findings.push({ code: 'components.no_moving_panel', count: 0 })
-  else if (counts.moving_panel > 1)
-    findings.push({ code: 'components.duplicate_moving_panel', count: counts.moving_panel })
-  if (counts.vehicle_body > 1)
-    findings.push({ code: 'components.duplicate_moving_body', count: counts.vehicle_body })
   const mode: StepMode =
     counts.seal >= 1 &&
-    counts.moving_panel === 1 &&
-    counts.vehicle_body === 1 &&
+    counts.moving_panel >= 1 &&
+    counts.vehicle_body >= 1 &&
     counts.unassigned === 0
       ? 'body_then_door'
       : 'door_only'

@@ -5,6 +5,19 @@ import type { Dictionary } from './ja'
  * missing or extra key, so this file can never drift from `ja.ts`.
  */
 export const en: Dictionary = {
+  'readiness.fixture.component_empty': 'Select fixed nodes on {label}.',
+  'run.panelCurve': 'Panel reaction',
+  'run.panelTotal': 'Sum of participating panels',
+  'run.batchTitle': 'Component exports',
+  'run.batchDownload': 'Download graphs and deformation (ZIP)',
+  'run.panelPressure': 'Panel contact pressure',
+  'run.panelPressureHelp': 'The curve shows nodal CPRESS along the selected rigid profile at the displayed frame. Arrows use CNORMF at those nodes.',
+  'run.panelProfile': 'Panel profile',
+  'run.panelDistanceAxis': 'Distance along panel (mm)',
+  'run.exportPanelPressure': 'Export panel pressure CSV (2 rows)',
+  'motion.panelPressureHelp': 'Request pressure and normal contact force on every participating door and body profile.',
+  'mesh.fixedCount': '{count} fixed nodes',
+  'contact.multiPairs': 'Each seal can contact every participating rigid profile. The seal–seal coefficient applies both within a strip and between strips.',
   'app.name': 'Abaqus QOL',
 
   // Frontend/API compatibility. One message, one recovery action.
@@ -50,7 +63,7 @@ export const en: Dictionary = {
     'No door panel is assigned. Assign the door panel role in Components.',
   'readiness.components.no_seal': 'No seal is assigned. Give the seal component its role.',
   'readiness.components.no_moving_body':
-    'Body-then-door analysis needs exactly one body panel. Assign the body panel role in Components.',
+    'Assign a body panel in Components to include the seating step.',
   'readiness.motion.body_travel_missing':
     'Step 1 body panel travel is zero. Set the body panel seating travel in Motion.',
   'readiness.material.unassigned':
@@ -684,7 +697,7 @@ export const en: Dictionary = {
   'motion.step1Body': 'Step 1 — Body seating (body panel)',
   'motion.step2Door': 'Step 2 — Closing (door panel)',
   'motion.needsBody':
-    'Assign exactly one component the body panel role in Components before using this mode.',
+    'Assign a body panel in Components before using this mode.',
   'motion.bodyOffset': 'Body panel initial Y offset (mm)',
   'motion.bodyTravel': 'Body panel travel (mm, signed)',
   'motion.bodyTravelHint': '0 holds; otherwise the sign follows the mounted side',
@@ -1263,8 +1276,8 @@ export const en: Dictionary = {
   'readiness.panel.closed_profile': 'The {label} profile is closed. The template needs one open chain with two endpoints.',
   'readiness.panel.self_intersecting_profile': 'The {label} profile intersects itself, so one contact side cannot be assigned. Repair the drawing.',
   'readiness.panel.contact_side_ambiguous': 'The {label} profile does not have one unambiguous seal-facing side at first contact. Review the drawing or its placement.',
-  'readiness.components.one_moving_panel': 'Select exactly one moving panel.',
-  'readiness.components.unsupported_role': 'This template supports seal regions, one moving panel and an excluded body profile.',
+  'readiness.components.one_moving_panel': 'Assign at least one door panel.',
+  'readiness.components.unsupported_role': 'Assign each component the seal, door panel or body panel role.',
   'readiness.components.rigid_role': 'A rigid edge must belong to an analysed rigid profile. Review the component roles.',
   'readiness.template.unsupported': 'Only the 2D plane-stress closing template can generate a solver input.',
   'readiness.template.units': 'Confirm N-mm-s-tonne units before generating the input.',

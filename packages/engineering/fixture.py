@@ -43,30 +43,40 @@ def parse(label):
     return instance, int(number)
 
 
+def seal_instances(mesh):
+    instances = mesh.get("component_instances", {})
+    owners = {}
+    for element in mesh["elements"]:
+        if element["type"] != RIGID_ELEMENT:
+            instance = instances.get(element["component"], SEAL_INSTANCE) if instances else SEAL_INSTANCE
+            owners.setdefault(instance, set()).update(element["nodes"])
+    return owners
+
+
 def normalize(labels, mesh):
     """Validate, deduplicate and deterministically order the fixed-node labels.
 
     An empty selection is accepted here; prepare-deck validates that it is not
     empty, so the mesh stage can legitimately run before a fixture exists.
     """
-    deformable = deformable_nodes(mesh)
+    owners = seal_instances(mesh)
     rigid = rigid_nodes(mesh)
     chosen = set()
     for label in labels:
         instance, number = parse(label)
-        if instance != SEAL_INSTANCE:
+        if instance not in owners:
             raise ValueError(
                 f"Fixed-node label '{label}' refers to another instance. "
-                f"Only {SEAL_INSTANCE} nodes can be fixed."
+                f"Eligible instances: {', '.join(owners)}."
             )
         if number in rigid:
             raise ValueError(
                 f"Node {label} belongs to the rigid panel and cannot be fixed."
             )
-        if number not in deformable:
+        if number not in owners[instance]:
             raise ValueError(f"Node {label} does not exist in this mesh.")
-        chosen.add(number)
-    return [f"{SEAL_INSTANCE}:{number}" for number in sorted(chosen)]
+        chosen.add((instance, number))
+    return [f"{instance}:{number}" for instance, number in sorted(chosen)]
 
 
 def from_edges(mesh, edge_ids):
@@ -79,11 +89,12 @@ def from_edges(mesh, edge_ids):
         if not chain:
             missing.append(edge)
         else:
-            nodes.update(int(node) for node in chain)
+            instance = mesh.get("edge_instances", {}).get(edge, SEAL_INSTANCE)
+            nodes.update((instance, int(node)) for node in chain)
     if missing:
         raise ValueError(
             "The stored mounting edges are not present in this mesh: "
             + ", ".join(missing)
             + ". Reselect the fixed nodes."
         )
-    return [f"{SEAL_INSTANCE}:{number}" for number in sorted(nodes)]
+    return [f"{instance}:{number}" for instance, number in sorted(nodes)]

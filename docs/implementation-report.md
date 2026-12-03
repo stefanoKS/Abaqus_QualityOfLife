@@ -1,3 +1,11 @@
+## Shared-motion multi-component compression · 3 December 2026
+
+The section importer separates disconnected rigid profiles on a common PANEL layer. Each weatherstrip retains its own bonded material regions and fixed nodes. New multi-component meshes store the component-to-instance and CAD-edge-to-instance mapping. The solver generates a rigid reference per panel, imposes the shared group motion, and requests contact and reaction output by instance. Body seating and Closing carry their contact state in the same analysis.
+
+The result viewer switches between individual panel reactions and the sum for the active group. Batch download reads the displayed field frame from the selected result generation and produces force and pressure graphs, nodal CSVs, deformed DXFs and comparable SVG images. The manifest records selection, units, projection and scale. The example section and measured verification results are in the [engineering validation record](engineering-validation.md#multiple-weatherstrips-and-shared-panel-motions--3-december-2026).
+
+Single-set solver results with a recorded panel identity for each step now use the same batch download. The exporter associates each measured history with its original active panel and renders each individual deformation SVG at a readable size. Verification included single-strip, 20-strip and 24-strip licensed assemblies and one continuous door spanning 20 strips. [Compatibility and scale measurements](engineering-validation.md#single-set-compatibility-and-20-to-24-weatherstrips--3-december-2026)
+
 ## Internal client checkout
 
 The repository delivers the OTR 手順書, Word master and 19 replacement figures in `docs/manual/internal/`. The PDF has 12 A4 pages. A clean client clone passed the pull, file integrity and guide-link checks. The Windows launcher built release `228ecc91d752` from that checkout and served its dashboard, entry JavaScript and projects API on an isolated data root. The focused startup and file-document suites passed 52 tests. Translation parity and source encoding passed. A26 below records the earlier full Python and Edge suite runs. [Client update instructions](../README.md#internal-client-checkout)

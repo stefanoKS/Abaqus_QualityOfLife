@@ -1,17 +1,4 @@
-"""Role-derived step sequence for new editable setups.
-
-The step sequence is a property of the engineering roles the user assigned, not
-a separate manual switch. One valid seal assembly plus a door panel closes; a
-single participating body panel seats first and then the door closes. Roles are
-counted by component: a rigid panel participates through its profile edges, a
-seal assembly participates through at least one solid (non-cavity) region, and
-partition children or multiple material regions still belong to one seal.
-
-Ambiguous assignments never silently drop a body: they keep the legacy door-only
-step sequence and return a finding code that readiness and the browser can show.
-Historical revisions keep their stored mode; this module is only applied to
-new-format setups.
-"""
+"""Derive shared body-seating and door-closing steps from participating components."""
 
 from typing import Iterable, Mapping
 
@@ -36,6 +23,28 @@ def _id(item):
 
 def _role(item):
     return _value(item, "role")
+
+
+def component_instances(project):
+    """Give each participating physical component a deterministic Abaqus name."""
+    solids = {face.component for face in project.material_regions}
+    curves = {edge.component for edge in project.edges}
+    mapping = {}
+    for role, prefix in ((SEAL, "WS"), (DOOR, "PANEL"), (BODY, "BODY")):
+        if role == BODY and project.analysis.mode != BODY_THEN_DOOR:
+            continue
+        ids = solids if role == SEAL else curves
+        participants = [c for c in project.components if c.role == role and c.id in ids]
+        for number, component in enumerate(participants, 1):
+            mapping[component.id] = f"{prefix}-{number}"
+    return mapping
+
+
+def multi_instances(project):
+    if project.schema_version < 4:
+        return {}
+    instances = component_instances(project)
+    return instances if any(name.endswith("-2") for name in instances.values()) else {}
 
 
 def counts(components: Iterable, edges: Iterable, faces: Iterable) -> dict[str, int]:
@@ -72,25 +81,20 @@ def findings(components: Iterable, edges: Iterable, faces: Iterable) -> list[dic
         result.append({"code": "components.no_seal", "count": 0})
     if tally[DOOR] == 0:
         result.append({"code": "components.no_moving_panel", "count": 0})
-    elif tally[DOOR] > 1:
-        result.append({"code": "components.duplicate_moving_panel", "count": tally[DOOR]})
-    if tally[BODY] > 1:
-        result.append({"code": "components.duplicate_moving_body", "count": tally[BODY]})
     return result
 
 
 def derive_mode(components: Iterable, edges: Iterable, faces: Iterable) -> str:
     """The step sequence implied by the participating roles.
 
-    Only a complete, unambiguous assignment enables the two-step template. Every
-    other combination keeps the legacy door-only sequence, so an incomplete or
-    duplicated assignment is actionable rather than a partially built analysis.
+    A complete setup with participating bodies seats every body first. All doors
+    then close together. Unassigned components remain visible to readiness.
     """
     tally = counts(components, edges, faces)
     if (
         tally[SEAL] >= 1
-        and tally[DOOR] == 1
-        and tally[BODY] == 1
+        and tally[DOOR] >= 1
+        and tally[BODY] >= 1
         and tally[UNASSIGNED] == 0
     ):
         return BODY_THEN_DOOR

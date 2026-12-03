@@ -14,6 +14,7 @@ from threading import Lock
 
 import gmsh
 
+from .roles import multi_instances
 from . import fidelity
 from . import simplify
 from .geometry import face_polygon, sample_edges
@@ -70,17 +71,17 @@ def generate_mesh(project):
         )
     if any(c.role not in ("seal", "moving_panel", "vehicle_body") for c in project.components):
         raise ValueError(
-            "The mesh supports a seal, one door panel and an optional body panel. "
+            "Assign every component a seal, door panel or body panel role. "
             "Assign a supported component role."
         )
     panels = [c for c in project.components if c.role == "moving_panel"]
-    if len(panels) != 1:
-        raise ValueError("Assign exactly one open rigid profile as the door panel.")
+    if not panels or (project.schema_version < 4 and len(panels) != 1):
+        raise ValueError("Assign an open rigid profile to each participating door panel.")
     mode = project.analysis.mode
     body = [c.id for c in project.components if c.role == "vehicle_body"]
     if mode == "body_then_door":
-        if len(body) != 1:
-            raise ValueError("Body-then-door analysis needs exactly one body panel profile.")
+        if not body or (project.schema_version < 4 and len(body) != 1):
+            raise ValueError("Body seating requires a participating body panel profile.")
         if not any(edge.component in body for edge in project.edges):
             raise ValueError("The body panel needs an open rigid profile before meshing.")
         excluded = []
@@ -107,23 +108,25 @@ def generate_mesh(project):
         raise ValueError("Non-manifold interface. At most two regions may use a section edge.")
     if any(e.id not in faces_at_edge for e in project.edges if roles[e.component] == "seal"):
         raise ValueError("Every seal edge must belong to a material region.")
-    # Require a single bonded network. Point contact does not bond regions together.
+    # Each physical seal has its own bonded network. Point contact does not bond regions together.
     adjacency = defaultdict(set)
     for uses in faces_at_edge.values():
         if len(uses) == 2:
             a, b = uses
             adjacency[a].add(b)
             adjacency[b].add(a)
-    pending, visited = [project.material_regions[0].id], set()
-    while pending:
-        face_id = pending.pop()
-        if face_id not in visited:
-            visited.add(face_id)
-            pending.extend(adjacency[face_id] - visited)
-    if len(visited) != len(project.material_regions):
-        raise ValueError(
-            "Disconnected seal regions. Bonded material regions must share a complete CAD edge."
-        )
+    regions = defaultdict(set)
+    for face in project.material_regions:
+        regions[face.component].add(face.id)
+    for component, region_ids in regions.items():
+        pending, visited = [min(region_ids)], set()
+        while pending:
+            face_id = pending.pop()
+            if face_id not in visited:
+                visited.add(face_id)
+                pending.extend((adjacency[face_id] & region_ids) - visited)
+        if visited != region_ids:
+            raise ValueError(f"Disconnected seal regions in {component}. Bonded material regions must share a complete CAD edge.")
     curves = sample_edges(project)
     polygons = [face_polygon(face, curves) for face in project.material_regions]
     smallest = min([project.mesh.size, *project.mesh.local.values()])
@@ -138,7 +141,12 @@ def generate_mesh(project):
         try:
             gmsh.option.setNumber("General.Terminal", 0)
             gmsh.option.setNumber("General.NumThreads", 1)
-            return _build(project, faces_at_edge, excluded)
+            mesh = _build(project, faces_at_edge, excluded)
+            instances = multi_instances(project)
+            if instances:
+                mesh["component_instances"] = instances
+                mesh["edge_instances"] = {e.id: instances[e.component] for e in project.edges if e.component in instances}
+            return mesh
         except ValueError:
             raise
         except Exception as exc:

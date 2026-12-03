@@ -45,7 +45,7 @@ test('the step sequence is derived from the assigned roles, not a mode switch', 
   await expect(page.getByLabel('Door panel stroke (mm)')).toBeVisible()
 })
 
-test('a duplicated door role is reported instead of silently choosing one panel', async ({
+test('two doors share one closing step', async ({
   page,
   request,
 }) => {
@@ -54,7 +54,7 @@ test('a duplicated door role is reported instead of silently choosing one panel'
       data: { name: 'Duplicate roles', example: true, template: 'two-panel' },
     })
   ).json()
-  // Turn the body component into a second door: the assignment is ambiguous.
+  // Turn the body component into a second door: both doors share the closing step.
   const edited = structuredClone(revision.setup)
   for (const component of edited.components) {
     if (component.role === 'vehicle_body') component.role = 'moving_panel'
@@ -69,7 +69,7 @@ test('a duplicated door role is reported instead of silently choosing one panel'
   const workflow = page.getByRole('navigation', { name: 'Workflow' })
   await workflow.getByRole('button', { name: 'Motion' }).click()
   await expect(page.getByTestId('step-plan')).toContainText('One step')
-  await expect(page.getByTestId('step-plan-components.duplicate_moving_panel')).toBeVisible()
+  await expect(page.getByTestId('step-plan-components.duplicate_moving_panel')).toHaveCount(0)
   // The server also derives door-only: a stale manual mode is not persisted.
   const again = await (await request.get('/api/revisions/' + stored.id)).json()
   expect(again.setup.analysis.mode).toBe('door_only')

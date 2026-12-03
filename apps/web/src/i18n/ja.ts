@@ -6,6 +6,19 @@
  * values (IDs, element types, solver keywords, file extensions) are never keys.
  */
 export const ja = {
+  'readiness.fixture.component_empty': '{label} の固定節点を選択してください。',
+  'run.panelCurve': 'パネル反力',
+  'run.panelTotal': '対象パネルの合計',
+  'run.batchTitle': '部品別の出力',
+  'run.batchDownload': 'グラフと変形を一括出力（ZIP）',
+  'run.panelPressure': 'パネル接触圧',
+  'run.panelPressureHelp': '表示フレームで選択パネルの節点接触圧 CPRESS をプロファイルに沿って表示します。矢印には同じ節点の CNORMF を使用します。',
+  'run.panelProfile': 'パネルのプロファイル',
+  'run.panelDistanceAxis': 'パネルに沿った距離 (mm)',
+  'run.exportPanelPressure': 'パネル接触圧 CSV を出力（2 行）',
+  'motion.panelPressureHelp': '解析対象の全ドア・ボデーパネルについて、節点の接触圧と法線接触力を出力します。',
+  'mesh.fixedCount': '固定節点 {count} 個',
+  'contact.multiPairs': '各シールは解析対象のすべての剛体パネルと接触できます。シール間の摩擦係数は、各シールの自己接触と別のシールとの接触に適用されます。',
   'app.name': 'Abaqus QOL',
 
   // Frontend/API compatibility. One message, one recovery action.
@@ -52,7 +65,7 @@ export const ja = {
   'readiness.components.no_seal':
     'シールがありません。Components でシールのコンポーネントに役割を割り当ててください。',
   'readiness.components.no_moving_body':
-    'ボディ先行解析にはボデーパネルが 1 つ必要です。Components でボデーパネルの役割を割り当ててください。',
+    '着座ステップを含めるには、構成部品でボデーパネルの役割を割り当ててください。',
   'readiness.motion.body_travel_missing':
     'ステップ 1 のボデーパネル移動量が 0 です。Motion でボデーパネル着座の移動量を設定してください。',
   'readiness.material.unassigned':
@@ -677,7 +690,7 @@ export const ja = {
   'motion.step1Body': 'ステップ 1 — ボデー着座（ボデーパネル）',
   'motion.step2Door': 'ステップ 2 — 閉じ（ドアパネル）',
   'motion.needsBody':
-    'このモードを使う前に、Components で 1 つの構成部品にボデーパネルの役割を割り当ててください。',
+    'このモードを使うには、構成部品でボデーパネルの役割を割り当ててください。',
   'motion.bodyOffset': 'ボデーパネル初期 Y オフセット (mm)',
   'motion.bodyTravel': 'ボデーパネル移動量 (mm、符号付き)',
   'motion.bodyTravelHint': '0 は保持。0 以外は取付側に合わせた符号',
@@ -1249,8 +1262,8 @@ export const ja = {
   'readiness.panel.closed_profile': '{label} プロファイルが閉じています。2 端点を持つ開いた鎖が必要です。',
   'readiness.panel.self_intersecting_profile': '{label} プロファイルが自己交差しているため、接触側を 1 つに決められません。図面を修正してください。',
   'readiness.panel.contact_side_ambiguous': '{label} プロファイルの初期接触部でシール向きの接触側が一意に決まりません。図面または配置を確認してください。',
-  'readiness.components.one_moving_panel': '可動パネルを 1 つだけ選択してください。',
-  'readiness.components.unsupported_role': 'このテンプレートはシール領域、可動パネル 1 つ、除外するボデープロファイルに対応します。',
+  'readiness.components.one_moving_panel': 'ドアパネルを 1 つ以上割り当ててください。',
+  'readiness.components.unsupported_role': '各部品にシール、ドアパネル、ボデーパネルの役割を割り当ててください。',
   'readiness.components.rigid_role': '剛体エッジは解析対象の剛体プロファイルに属する必要があります。部品の役割を確認してください。',
   'readiness.template.unsupported': 'ソルバー入力を作成できるのは 2D 平面応力の閉じテンプレートのみです。',
   'readiness.template.units': '入力を作成する前に N-mm-s-tonne 単位を確認してください。',

@@ -24,7 +24,7 @@ from datetime import datetime, timezone
 
 from packages.engineering.model import Project
 from packages.engineering.roles import findings as role_findings
-from packages.engineering.roles import step_plan
+from packages.engineering.roles import multi_instances, step_plan
 from services import store
 
 # Severity vocabulary: only ``blocker`` prevents an action.
@@ -179,11 +179,12 @@ def _assembly(active, setup, findings):
                 finding(code, stage, BLOCKER, params, artifact=artifact)
             )
         two_step = setup.analysis.mode == "body_then_door"
-        for role in ("door", "body"):
-            part = result.get(role)
+        panels = result.get("panels") or [result[r] for r in ("door", "body") if result.get(r)]
+        for part in panels:
+            role = part.get("role") or ("door" if part is result.get("door") else "body")
             if not part:
                 continue
-            label = role
+            label = part.get("label") or role
             basis = part.get("assessment_basis")
             common = {
                 "role": role,
@@ -604,6 +605,12 @@ def evaluate(rid):
     if mesh_usable and fixture_count == 0:
         findings.append(finding("mounting.missing", "mounting", BLOCKER))
     if mesh_usable and fixture_count:
+        mounted = {label.split(":")[0] for label in fixture["labels"]}
+        for component, instance in multi_instances(setup).items():
+            if instance.startswith("WS-") and instance not in mounted:
+                owner = next(c for c in setup.components if c.id == component)
+                findings.append(finding("fixture.component_empty", "mounting", BLOCKER,
+                                        {"label": owner.alias or owner.name, "component": component}))
         findings.append(
             finding(
                 "mounting.reviewed",
@@ -926,7 +933,7 @@ def _document(revision, setup, findings, counts, latest_run, head_id, assembly=N
         bool(setup.faces)
         and bool(roles)
         and "unassigned" not in roles
-        and roles.count("moving_panel") == 1
+        and "moving_panel" in roles
     )
     mesh_usable = (counts or {}).get("mesh_artifact") == "ok"
     fixture_count = (counts or {}).get("fixture_count", 0) or 0

@@ -9,6 +9,7 @@ export interface MeshElement {
 }
 
 export interface MeshFile {
+  component_instances?: Record<string, string>
   nodes: { id: number; xyz: number[] }[]
   elements: MeshElement[]
   edge_nodes: Record<string, number[]>

@@ -296,6 +296,14 @@ def mesh_parts(project, mesh):
 
 
 def _mesh_parts(project, mesh):
+    nodes, ws, panel, body = _validated_elements(project, mesh)
+    return (
+        nodes, ws, panel_order(panel, nodes, role="door", label="door"),
+        panel_order(body, nodes, role="body", label="body") if body else [],
+    )
+
+
+def _validated_elements(project, mesh):
     if project.dimension != "2D" or project.formulation != "plane_stress":
         raise PreparationError(
             "template.unsupported",
@@ -320,17 +328,16 @@ def _mesh_parts(project, mesh):
     roles = {c.id: c.role for c in project.components}
     faces = {f.id: f for f in project.faces}
     materials = {m.id: m for m in project.materials}
-    if sum(role == "moving_panel" for role in roles.values()) != 1:
+    if "moving_panel" not in roles.values():
         raise PreparationError(
             "components.one_moving_panel",
-            "Select exactly one moving panel.",
+            "Assign at least one door panel.",
             stage="components",
         )
     if any(role not in ("seal", "moving_panel", "vehicle_body") for role in roles.values()):
         raise PreparationError(
             "components.unsupported_role",
-            "This solver template supports seal regions, one moving panel and an "
-            "excluded body profile.",
+            "Assign each component the seal, door panel or body panel role.",
             stage="components",
         )
     ws, panel, body = [], [], []
@@ -434,12 +441,7 @@ def _mesh_parts(project, mesh):
             stage="components",
             role="body",
         )
-    return (
-        nodes,
-        ws,
-        panel_order(panel, nodes, role="door", label="door"),
-        panel_order(body, nodes, role="body", label="body") if body else [],
-    )
+    return nodes, ws, panel, body
 
 
 def exterior(ws):
@@ -1582,6 +1584,9 @@ def assembly_assessment(project, mesh):
     written. Raises :class:`ClearanceError` for a real geometric rejection so
     the caller can report the same condition the deck writer enforces.
     """
+    if mesh.get("component_instances"):
+        from .multiple import assess
+        return assess(project, mesh)
     nodes, ws, panel, body = _mesh_parts(project, mesh)
     boundary = exterior(ws)
     two_step = project.analysis.mode == "body_then_door"
@@ -1976,7 +1981,7 @@ MISS_TIE_MM = 1e-6
 NEAR_CONTACT_REFERENCE_MM = 0.02
 
 
-def reference_surfaces(project):
+def reference_surfaces(project, component=None):
     """Canonical source boundary and rigid profiles in the assembled pose.
 
     The FE mesh is the solver's geometry; this is the drawing's geometry. It is
@@ -2007,6 +2012,8 @@ def reference_surfaces(project):
     roles = {component.id: component.role for component in project.components}
     profiles = {"door": [], "body": []}
     for edge in project.edges:
+        if component is not None and edge.component != component:
+            continue
         role = roles.get(edge.component)
         if role not in ("moving_panel", "vehicle_body"):
             continue
@@ -2280,7 +2287,7 @@ def orient_toward(
     return oriented
 
 
-def _contact_properties(project, has_body):
+def _contact_properties(project, has_body, surfaces=None):
     """Contact interactions and surface assignments for the selected basis.
 
     Legacy revisions keep the exact single ``SEAL_CONTACT`` property and
@@ -2327,6 +2334,16 @@ def _contact_properties(project, has_body):
         pairs.append((name, mu))
     lines.append("*Contact")
     lines.append("*Contact Inclusions")
+    if surfaces is not None:
+        pairs = []
+        for i, seal in enumerate(surfaces["seal"]):
+            pairs.extend((seal, rigid, "DOOR_SEAL") for rigid in surfaces["door"])
+            pairs.extend((seal, rigid, "BODY_SEAL") for rigid in surfaces["body"])
+            pairs.extend((seal, other, "SEAL_SELF") for other in surfaces["seal"][i:])
+        lines.extend(f"{a}, {b}" for a, b, _ in pairs)
+        lines.append("*Contact Property Assignment")
+        lines.extend(f"{a}, {b if a != b else ''}, {prop}" for a, b, prop in pairs)
+        return lines
     lines.append(f"{seal}, {door}")
     if has_body:
         lines.append(f"{seal}, {body}")
@@ -2349,7 +2366,36 @@ def _motion_boundary_legacy(travel, reference):
     return [f"{reference}, 2, 2, {scalar(travel)}"]
 
 
+def solid_sections(project, nodes, ws, seal_nodes):
+    lines = []
+    lines += [f"{n}, {scalar(nodes[n][0])}, {scalar(nodes[n][1])}" for n in seal_nodes]
+    by_face = defaultdict(list)
+    for kind in ("CPS3", "CPS4", "CPS4R"):
+        elements = [e for e in ws if e["type"] == kind]
+        if elements:
+            lines.append(f"*Element, type={kind}")
+            for e in elements:
+                lines.append(", ".join(map(str, [e["id"], *e["nodes"]])))
+                by_face[e["entity"]].append(e["id"])
+    mat_names = {m.id: f"MAT_{i + 1}" for i, m in enumerate(project.materials)}
+    for i, face in enumerate(project.faces, 1):
+        if face.id not in by_face:
+            continue
+        if face.material not in mat_names:
+            raise ValueError("Assign a material to every meshed seal region.")
+        name = f"REGION_{i}"
+        lines += set_lines(f"*Elset, elset={name}", by_face[face.id])
+        lines += [
+            f"*Solid Section, elset={name}, material={mat_names[face.material]}",
+            f"{scalar(project.analysis.thickness)},",
+        ]
+    return lines, by_face, mat_names
+
+
 def write_inp(project, mesh, fixture=None):
+    if mesh.get("component_instances"):
+        from .multiple import write_assembly
+        return write_assembly(project, mesh, fixture)
     if project.analysis.mode == "body_then_door":
         return write_two_step_inp(project, mesh, fixture)
     nodes, ws, panel = mesh_parts(project, mesh)
@@ -2420,27 +2466,8 @@ def write_inp(project, mesh, fixture=None):
         "*Part, name=WS",
         "*Node",
     ]
-    lines += [f"{n}, {scalar(nodes[n][0])}, {scalar(nodes[n][1])}" for n in seal_nodes]
-    by_face = defaultdict(list)
-    for kind in ("CPS3", "CPS4", "CPS4R"):
-        elements = [e for e in ws if e["type"] == kind]
-        if elements:
-            lines.append(f"*Element, type={kind}")
-            for e in elements:
-                lines.append(", ".join(map(str, [e["id"], *e["nodes"]])))
-                by_face[e["entity"]].append(e["id"])
-    mat_names = {m.id: f"MAT_{i + 1}" for i, m in enumerate(project.materials)}
-    for i, face in enumerate(project.faces, 1):
-        if face.id not in by_face:
-            continue  # Material-free cavity and other non-meshed faces have no section.
-        if face.material not in mat_names:
-            raise ValueError("Assign a material to every meshed seal region.")
-        name = f"REGION_{i}"
-        lines += set_lines(f"*Elset, elset={name}", by_face[face.id])
-        lines += [
-            f"*Solid Section, elset={name}, material={mat_names[face.material]}",
-            f"{scalar(project.analysis.thickness)},",
-        ]
+    solid_lines, by_face, mat_names = solid_sections(project, nodes, ws, seal_nodes)
+    lines += solid_lines
     edge_sets = defaultdict(list)
     component_role = {c.id: c.role for c in project.components}
     for i, edge in enumerate(project.edges, 1):
@@ -2615,27 +2642,8 @@ def write_two_step_inp(project, mesh, fixture=None):
         "*Part, name=WS",
         "*Node",
     ]
-    lines += [f"{n}, {scalar(nodes[n][0])}, {scalar(nodes[n][1])}" for n in seal_nodes]
-    by_face = defaultdict(list)
-    for kind in ("CPS3", "CPS4", "CPS4R"):
-        elements = [e for e in ws if e["type"] == kind]
-        if elements:
-            lines.append(f"*Element, type={kind}")
-            for e in elements:
-                lines.append(", ".join(map(str, [e["id"], *e["nodes"]])))
-                by_face[e["entity"]].append(e["id"])
-    mat_names = {m.id: f"MAT_{i + 1}" for i, m in enumerate(project.materials)}
-    for i, face in enumerate(project.faces, 1):
-        if face.id not in by_face:
-            continue
-        if face.material not in mat_names:
-            raise ValueError("Assign a material to every meshed seal region.")
-        name = f"REGION_{i}"
-        lines += set_lines(f"*Elset, elset={name}", by_face[face.id])
-        lines += [
-            f"*Solid Section, elset={name}, material={mat_names[face.material]}",
-            f"{scalar(project.analysis.thickness)},",
-        ]
+    solid_lines, by_face, mat_names = solid_sections(project, nodes, ws, seal_nodes)
+    lines += solid_lines
     lines += edge_sets["seal"]
     lines += ["*Surface, type=ELEMENT, name=SEAL_EXTERIOR"]
     lines += [f"{eid}, S{side}" for eid, side in boundary.values()]
@@ -2765,7 +2773,7 @@ def door_profile_labels(panel):
     return sorted({node for element in panel for node in element["nodes"]})
 
 
-def output_cards(project, duration=None, references=("PANEL_RP",)):
+def output_cards(project, duration=None, references=("PANEL_RP",), pressure_set="DOOR_PROFILE_NODES"):
     """Field/history output for one step.
 
     Door-panel contact pressure is requested once per step. When global
@@ -2791,9 +2799,9 @@ def output_cards(project, duration=None, references=("PANEL_RP",)):
     if door:
         if "CSTRESS" in outputs:
             lines += ["*Contact Output", "CSTRESS"]
-            lines += ["*Contact Output, nset=DOOR_PROFILE_NODES", "CFORCE"]
+            lines += [f"*Contact Output, nset={pressure_set}", "CFORCE"]
         else:
-            lines += ["*Contact Output, nset=DOOR_PROFILE_NODES", "CFORCE, CSTRESS"]
+            lines += [f"*Contact Output, nset={pressure_set}", "CFORCE, CSTRESS"]
     elif "CSTRESS" in outputs:
         lines += ["*Contact Output", "CSTRESS"]
     lines.append(f"*Output, history, time interval={interval}")

@@ -285,7 +285,7 @@ def test_optional_nested_material_fills_only_on_assignment():
     }
 
 
-def test_disconnected_bonded_regions_require_shared_edges(tmp_path):
+def test_separate_weatherstrips_mesh_and_bonded_regions_require_shared_edges(tmp_path):
     def drawing(m):
         m.add_circle((0, 0), 1)
         m.add_circle((5, 0), 1)
@@ -298,8 +298,29 @@ def test_disconnected_bonded_regions_require_shared_edges(tmp_path):
         c.role = "moving_panel" if c.id == "panel" else "seal"
     for f in p.faces:
         f.material = p.materials[0].id
+    mesh = generate_mesh(p)
+    assert set(mesh["component_instances"].values()) == {"WS-1", "WS-2", "PANEL-1"}
+    # For one physical seal, two material regions still need a shared interface.
+    for face in p.faces:
+        face.component = "section"
+    for edge in p.edges:
+        if edge.component == "section2":
+            edge.component = "section"
     with pytest.raises(ValueError, match="Disconnected seal regions"):
         generate_mesh(p)
+
+
+def test_disconnected_rigid_profiles_on_one_import_layer(tmp_path):
+    def drawing(model):
+        model.add_circle((0, 0), 1)
+        for y in (3, -3):
+            model.add_line((-2, y), (0, y), dxfattribs={"layer": "PANEL"})
+            model.add_line((0, y), (2, y), dxfattribs={"layer": "PANEL"})
+
+    project = import_dxf(save_drawing(tmp_path, drawing), "Two rigid profiles")
+    assert [c.id for c in project.components] == ["section", "panel", "panel2"]
+    for identifier in ("panel", "panel2"):
+        assert len([e for e in project.edges if e.component == identifier]) == 2
 
 
 def test_true_arc_intersection_between_display_samples(tmp_path):

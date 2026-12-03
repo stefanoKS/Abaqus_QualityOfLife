@@ -31,6 +31,7 @@ export interface ReadinessFinding {
 /** One measured rigid-profile placement on the assembled mesh. */
 export interface AssemblyMotion {
   role: 'door' | 'body'
+  label?: string
   instance: string
   /** Measured contact side; a curved/oblique profile can sit left or right. */
   side: 'above' | 'below' | 'left' | 'right'
@@ -109,6 +110,7 @@ export interface AssemblyIssue {
  * never that contact occurs.
  */
 export interface AssemblyAssessment {
+  panels?: AssemblyMotion[]
   door: AssemblyMotion | null
   body: AssemblyMotion | null
   /** Every independent role blocker; a door failure never hides the body. */

@@ -1544,10 +1544,7 @@ def _display_metadata_payload(job, generation=None):
     return {**derived, "source": "derived"}
 
 
-@app.get("/api/jobs/{jid}/profile.dwg", response_class=Response)
-def deformed_profile(jid: UUID, generation: int, frame: int, scale: float = 1.0):
-    from integrations.dwg.profile import render
-
+def _result_frame(jid, generation, frame):
     job = store.job(jid)
     if not job["result"]["available"]:
         raise store.Conflict("No measured result is available.")
@@ -1562,6 +1559,29 @@ def deformed_profile(jid: UUID, generation: int, frame: int, scale: float = 1.0)
     if not re.fullmatch(r"frame-\d+\.json", member) or not (root / member).is_file():
         raise HTTPException(422, "The selected field frame is unavailable.")
     data = json.loads((root / member).read_text(encoding="utf-8"))
+    return index, data
+
+
+@app.get("/api/jobs/{jid}/component-exports.zip", response_class=Response)
+def component_exports(jid: UUID, generation: int, frame: int, instances: str, scale: float = 1.0):
+    from services.component_exports import export
+
+    index, data = _result_frame(jid, generation, frame)
+    try:
+        content = export(index, data, set(instances.split(",")), scale,
+                         {"job": str(jid), "generation": generation, "frame": frame})
+    except (ValueError, dwg.DwgError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    name = f"compression-{jid}-g{generation}-f{frame}.zip"
+    return Response(content, media_type="application/zip",
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
+@app.get("/api/jobs/{jid}/profile.dwg", response_class=Response)
+def deformed_profile(jid: UUID, generation: int, frame: int, scale: float = 1.0):
+    from integrations.dwg.profile import render
+
+    index, data = _result_frame(jid, generation, frame)
     try:
         binary = render(index, data, scale)
     except dwg.DwgError as exc:

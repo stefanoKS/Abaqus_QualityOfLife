@@ -91,7 +91,7 @@ def _door_pressure_metadata(project, panel):
     }
 
 
-def _metadata(project, nodes, ws, panel, fixture=None, body=None):
+def _metadata(project, nodes, ws, panel, fixture=None, body=None, assessments=None):
     roles = {c.id: c.role for c in project.components}
     instance = {c: "PANEL-1" if role == "moving_panel" else "WS-1" for c, role in roles.items()}
     if body is not None:
@@ -121,7 +121,7 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None):
     # Each rigid profile keeps its own measured contact side and projection
     # direction. A bottom-mounted body projects along +Y while the door above
     # it projects along -Y; neither direction is assumed from the other.
-    door = motion_assessment(
+    door = assessments["door"] if assessments else motion_assessment(
         nodes,
         boundary,
         panel,
@@ -131,7 +131,7 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None):
         label="door",
         schema_version=project.schema_version,
     )
-    seated = (
+    seated = assessments.get("body") if assessments else (
         motion_assessment(
             nodes,
             boundary,
@@ -322,6 +322,44 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None):
 
 
 def write_metadata(project, mesh, job_dir, fixture=None):
+    if mesh.get("component_instances"):
+        from .multiple import checked_parts
+
+        nodes, parts = checked_parts(project, mesh)
+        seals = [p for p in parts if p.role == "seal"]
+        doors = [p for p in parts if p.role == "door"]
+        bodies = [p for p in parts if p.role == "body"]
+        solids = [e for p in seals for e in p.elements]
+        metadata = _metadata(project, nodes, solids, doors[0].elements, fixture,
+                             bodies[0].elements if bodies else None,
+                             {"door": doors[0].assessment, "body": bodies[0].assessment if bodies else None})
+        owners = mesh["component_instances"]
+        metadata["components"] = [
+            dict(instance=p.instance, component=p.component, alias=p.alias, role=p.role) for p in parts
+        ]
+        metadata["regions"] = {p.instance: {str(e["id"]): e["entity"] for e in p.elements} for p in parts}
+        metadata["sets"]["edges"] = {e.id: f"{owners[e.component]}.EDGE_{i}" for i, e in enumerate(project.edges, 1)
+                                     if e.id in mesh["edge_nodes"]}
+        metadata["sets"]["regions"] = {f.id: f"{owners[f.component]}.REGION_{i}" for i, f in enumerate(project.faces, 1)
+                                       if f.material and f.component in owners}
+        metadata["assembly"]["panels"] = [p.assessment for p in doors + bodies]
+        for step in metadata["steps"]:
+            # Shared-motion histories use a single reporting axis, including holds.
+            # Individual surface normals remain in the placement measurements.
+            direction = motion_policy.unit_vector(step["angle_deg"])
+            step["direction"] = direction
+            metadata["body" if step["role"] == "body" else "closing"]["direction"] = direction
+            step["references"] = [dict(component=p.component, instance=p.instance, alias=p.alias, label=p.reference)
+                                  for p in parts if p.role == step["role"]]
+        pressure = metadata["door_pressure"]
+        if pressure["enabled"]:
+            pressure["instances"] = [c for c in metadata["components"] if c["role"] in ("door", "body")]
+            pressure["request"]["nset"] = "PANEL_PROFILE_NODES"
+            pressure["scope"] = "participating_panels"
+            pressure["contact_attribution"] = {"kind": "rigid_panel_contact", "label": "panel contact",
+                                               "basis": "Nodal contact output on each submitted rigid profile."}
+        write_json(Path(job_dir) / "result-metadata.json", metadata)
+        return
     nodes, ws, panel, body = _mesh_parts(project, mesh)
     write_json(
         Path(job_dir) / "result-metadata.json",
@@ -337,6 +375,8 @@ def write_playback(project, mesh, job_dir, fixture=None, mode="DEMO", notice=Non
     ``notice`` then makes the manufactured provenance explicit. The library is
     never reachable through the HTTP API for a new submission.
     """
+    if mesh.get("component_instances"):
+        raise ValueError("Manufactured playback does not model multi-component compression.")
     if project.analysis.mode == "body_then_door":
         raise ValueError(
             "Manufactured playback does not model body-then-door contact; "

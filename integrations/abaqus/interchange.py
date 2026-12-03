@@ -375,8 +375,12 @@ def result_header(metadata, mode, instances):
         # Measured per-profile clearance, contact side and projection direction.
         "assembly": metadata.get("assembly"),
         "fixture": metadata.get("fixture"),
+        **({"components": metadata["components"]} if "components" in metadata else {}),
         "history_components": list(COMPONENTS),
         "history_description": (
+            "Participating reference reactions summed at common times within each step. "
+            "Panel histories preserve the individual U1/U2/RF1/RF2."
+            if metadata.get("components") else
             "Door reference point U1/U2/RF1/RF2 aligned by time within each step; "
             "the chart projects reaction and travel onto the closing direction."
         ),

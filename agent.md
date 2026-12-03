@@ -2,6 +2,24 @@
 
 The client installs and updates from a private Git repository. See the [Windows startup and update instructions](README.md#internal-client-checkout). The maintained 手順書 has a [12-page Japanese PDF](docs/manual/internal/simulation-guide-ja.pdf), an [editable Word master](docs/manual/internal/simulation-guide-ja.docx) and 19 replacement figures.
 
+## Single W/S and 20-plus compatibility · 2026-12-03
+
+All six licensed synthetic cases completed on the local Abaqus/Standard 2026 installation. Coverage includes one W/S with and without a body, 20 W/S with one continuous door, 20 with separate doors with and without bodies, and 24 with 24 doors and 24 bodies. Each mount remained fixed. Native ODB comparison covered all exported force samples, step-end reference motions, final geometric-node displacements and recorded final nodal pressures. See the [case matrix and job IDs](docs/engineering-validation.md#single-set-compatibility-and-20-to-24-weatherstrips--3-december-2026). The largest verified result and all-component ZIP are under `.local/scale-24-1-b42767/`.
+
+Single-set results with recorded per-step panel identity now support the same ZIP. Individual deformation images fit each component. A Chromium run reopened all six portable results and verified the downloaded component selection. Full Python regression passed 530 with 32 skipped. The subsequently added 24-set deck/fixture/metadata regression passed in the eight-test multi-component suite. Focused browser regressions passed eight with eight skipped. Translation parity, encoding, TypeScript and the release build passed.
+
+Next verification slice is to repeat the 24-set fixture on the target 2024 solver, then compare selected closing-force and pressure samples on a finer mesh for a representative production section. Only the 2026 launcher was found in the local installation. A shared rigid door provides one force history across its strips.
+
+## Shared-motion compression and batch export · 2026-12-03
+
+The working tree supports several fixed weatherstrips, rigid doors and rigid bodies in one plane-stress assembly. Door profiles share their Closing motion. Body profiles share their seating motion and hold during Closing. Instance-qualified fixture nodes, contact profiles, panel histories and field-frame exports survive portable reopen. [Measured synthetic cases](docs/engineering-validation.md#multiple-weatherstrips-and-shared-panel-motions--3-december-2026) · [English guide](docs/user-guide-en.md) · [日本語ガイド](docs/user-guide-ja.md)
+
+The local Abaqus/Standard 2026 oblique example is under `.local/multi-b02955455d/models/`. Open `Shared-compression.aqmodel` or its sibling result. The verified all-component export is `.local/shared-compression-oblique.zip`. Both groups move at −120°. The two door reactions total 751.392389 N at a represented width of 100 mm.
+
+Verification covered the API/worker/solver/extractor path, native ODB values, model/result reopen, browser rectangle selection on both strips, individual panel graphs and a selected-component ZIP download. The full Python run passed 526 with 31 skipped, including a pass on the opt-in manufactured ODB check. Two additional no-body/held-body regression cases passed in the four-test multi-component suite. Translation parity, encoding, TypeScript and build passed. The Chromium browser run passed 206 and skipped 19. Two OTR workflow tests failed during file selection because `examples/OTR.dwg` and `examples/OTR_single.dwg` were absent. The focused browser rerun passed all 15.
+
+Next verification slice: run the synthetic oblique model on the target Abaqus/Standard 2024 installation, then repeat at a finer mesh with a chosen force or pressure tolerance. For the proprietary browser regressions, supply the exact OTR drawings identified in the validation record. The licensed 2026 cases used separated strips with individual mounts. Production-section correlation and contacting strip-to-strip response still need evidence.
+
 ## Meshing review · 2026-11-30
 
 The saved-model replay and inversion fallback were independently reproduced. Two additional regressions exposed false acceptance near an opposing wall and at a zero-thickness pinch. The checker now measures each edge in both directions against its CAD owner, uses the source interval on a simplified span, and checks the assembled FE material contours and included rigid profiles. The acceptance limit remains 0.02 mm.

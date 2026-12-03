@@ -301,6 +301,8 @@ def test_installed_runtime_roundtrip(tmp_path, model_mesh):
     meta_path = tmp_path / "result-metadata.json"
     metadata = json.loads(meta_path.read_bytes())
     metadata["panel_reference"]["label"] = 1
+    metadata["closing"]["reference_label"] = 1
+    metadata["steps"][0]["reference_label"] = 1
     metadata["regions"] = {"WS-1": {"1": "bulb"}, "PANEL-1": {"1": "panel"}}
     meta_path.write_text(json.dumps(metadata))
     with (tmp_path / "extraction.log").open("wb") as log:
@@ -310,7 +312,9 @@ def test_installed_runtime_roundtrip(tmp_path, model_mesh):
     results = json.loads((tmp_path / "results.json").read_bytes())
     assert results["mode"] == "ABAQUS"
     assert results["history"][1]["displacement"] == 1
-    assert results["history"][1]["u2"] == -2
+    assert results["history"][1]["time"] == 0.5
+    assert results["history"][1]["u2"] == -1
+    assert results["history"][-1]["u2"] == -2
     assert set(results["unavailable"]) >= {"CPRESS", "LE"}
     frame = json.loads((tmp_path / results["frames"][-1]["file"]).read_bytes())
     assert frame["displacements"]["PANEL-1"][0] == [1, 0, -2, 0]

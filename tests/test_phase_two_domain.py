@@ -250,13 +250,12 @@ def test_changing_only_width_leaves_the_deck_identical(rigid):
     assert interaction.splitlines()[0].strip() == "1"
 
 
-def test_role_derived_steps_and_ambiguity(rigid):
+def test_role_derived_steps_with_shared_motion(rigid):
     project, _, _ = rigid
     assert derive_mode(project.components, project.edges, project.faces) == "door_only"
     two = engineering.two_panel_section("Two", body_y=-1.0, body_travel=5.0)
     assert derive_mode(two.components, two.edges, two.faces) == "body_then_door"
-    # A second door is ambiguous: the sequence stays door-only and the duplicate
-    # is reported instead of silently choosing one panel.
+    # Both doors follow the closing step after the common seating step.
     two.components.append(
         type(two.components[0])(id="door2", name="Second door", role="moving_panel")
     )
@@ -270,9 +269,9 @@ def test_role_derived_steps_and_ambiguity(rigid):
         )
     )
     validated = Project.model_validate(two.model_dump(mode="json"))
-    assert validated.analysis.mode == "door_only"
+    assert validated.analysis.mode == "body_then_door"
     codes = [item["code"] for item in findings(validated.components, validated.edges, validated.faces)]
-    assert "components.duplicate_moving_panel" in codes
+    assert not codes
 
     # Removing the body returns to one step and changes the mesh identity.
     without_body = engineering.synthetic("No body")

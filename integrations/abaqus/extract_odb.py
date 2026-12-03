@@ -299,7 +299,7 @@ def _door_frame(fields, displacement, door):
     return frame
 
 
-def _history(step, metadata, start_time):
+def _history(step, metadata, start_time, reference=None):
     """History from the reference point that owns this step.
 
     Legacy metadata has only ``panel_reference``/``closing``; two-step metadata
@@ -322,7 +322,7 @@ def _history(step, metadata, start_time):
         # Never project an unknown step onto the door reference: that would
         # label body seating as a door response.
         return []
-    ref = (
+    ref = reference or (
         {"instance": motion["instance"], "label": motion["reference_label"]}
         if motion and "reference_label" in motion
         else metadata["panel_reference"]
@@ -522,7 +522,26 @@ def extract(odb, metadata, directory):
             )
             seen.update(available)
         try:
-            result["history"].extend(_history(step, metadata, step.totalTime))
+            references = matched.get("references") if matched else None
+            if references:
+                per_panel = {}
+                for ref in references:
+                    rows = _history(step, metadata, step.totalTime, ref)
+                    result.setdefault("panel_history", {}).setdefault(ref["instance"], []).extend(rows)
+                    if not rows:
+                        result["unavailable"].append(f"{display_name}: {ref['instance']} reference history")
+                    per_panel[ref["instance"]] = {row["time"]: row for row in rows}
+                # Only synchronized measured samples contribute to an assembly total.
+                common = set.intersection(*(set(rows) for rows in per_panel.values()))
+                for time in sorted(common):
+                    rows = [series[time] for series in per_panel.values()]
+                    total = dict(rows[0])
+                    for key in ("force", "total_force_N", "rf1", "rf2"):
+                        values = [row[key] for row in rows]
+                        total[key] = sum(values) if None not in values else None
+                    result["history"].append(total)
+            else:
+                result["history"].extend(_history(step, metadata, step.totalTime))
         except Exception as error:  # noqa: BLE001 - a missing history keeps its reason
             skipped.append(
                 {

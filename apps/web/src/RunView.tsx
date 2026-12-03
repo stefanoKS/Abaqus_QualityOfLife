@@ -89,6 +89,8 @@ interface Closing {
 }
 
 interface Index {
+  components?: { component: string; instance: string; alias: string; role: string }[]
+  panel_history?: Record<string, HistoryRow[]>
   notice: string
   mode: string
   units?: string
@@ -127,6 +129,7 @@ interface Index {
     name: string
     id?: string
     role: string
+    references?: { instance: string; alias: string; label: number }[]
     instance?: string
     reference_label?: number
     direction?: number[]
@@ -158,6 +161,7 @@ interface DoorProfileDefinition {
 }
 
 interface DoorPressureIndex {
+  scope?: string
   enabled: boolean
   profiles?: DoorProfileDefinition[]
   instances?: { instance: string; component?: string | null; alias?: string }[]
@@ -764,6 +768,20 @@ export function RunView({
     }
   }, [id, n, index])
   const [curveStep, setCurveStep] = useState<string | null>(null)
+  const [curvePanel, setCurvePanel] = useState('')
+  const [excludedExports, setExcludedExports] = useState<string[]>([])
+  useEffect(() => { setCurvePanel(''); setExcludedExports([]) }, [id, indexGeneration])
+  // Single-set extractions identify each moving panel on its step.
+  const singleSetExport = index?.mode === 'ABAQUS' && !!index.steps?.length &&
+    index.steps.every(s => (s.id === 'closing' || s.id === 'bodyseating') &&
+      !!s.instance && [index.closing?.instance, index.body?.instance].includes(s.instance))
+  const availableExports = index?.components ?? (singleSetExport
+    ? index.instances.filter(i => ['WS-1', 'PANEL-1', 'BODY-1'].includes(i.name)).map(i => ({
+        instance: i.name,
+        alias: [index.closing, index.body].find(p => p?.instance === i.name)?.panel_name ?? i.name,
+      }))
+    : [])
+  const exportComponents = availableExports.filter(c => !excludedExports.includes(c.instance))
   const stepOptions = index?.steps?.length
     ? index.steps
     : (index?.closing?.steps ?? [])
@@ -827,11 +845,13 @@ export function RunView({
   const stepBlock = stepRole === 'body' ? index?.body : index?.closing
   const stepDirection = curveStepEntry?.direction ?? stepBlock?.direction ?? null
   const stepAngle = curveStepEntry?.angle_deg ?? stepBlock?.angle_deg
-  const stepReference =
+  const references = index?.steps?.find(s => s.name === curveStepName)?.references
+  const chosenPanel = references?.find(r => r.instance === curvePanel)
+  const stepReference = chosenPanel?.label ?? (
     curveStepEntry?.reference_label ??
-    (stepRole === 'body' ? index?.body?.reference_label : index?.closing?.reference_label)
-  const stepInstance =
-    curveStepEntry?.instance ?? (stepRole === 'body' ? 'BODY-1' : 'PANEL-1')
+    (stepRole === 'body' ? index?.body?.reference_label : index?.closing?.reference_label))
+  const stepInstance = chosenPanel?.instance ?? (references ? references.map(r => r.instance).join(' + ') :
+    curveStepEntry?.instance ?? (stepRole === 'body' ? 'BODY-1' : 'PANEL-1'))
   const stepProvenance = curveStepEntry
     ? 'step'
     : stepBlock
@@ -878,14 +898,15 @@ export function RunView({
   const shortTravelAxis = t('run.displacementAxis')
   const shortForceAxis = t('run.forceAxis', { unit: forceUnit }) + factorTag
   const plotDescription = `${travelAxisLabel} · ${forceAxisLabel}`
+  const sourceHistory = chosenPanel ? index?.panel_history?.[chosenPanel.instance] : index?.history
   const historyRows = useMemo(
     () =>
       curveStep
-        ? (index?.history ?? []).filter((row) =>
+        ? (sourceHistory ?? []).filter((row) =>
             row.step_id ? row.step_id === curveStep : row.step === curveStepName,
           )
-        : (index?.history ?? []),
-    [index, curveStep, curveStepName],
+        : (sourceHistory ?? []),
+    [sourceHistory, curveStep, curveStepName],
   )
   const curve = useMemo(
     () => displayedCurve(historyRows, reverseX, reverseY, multiplier),
@@ -1111,6 +1132,7 @@ export function RunView({
   ]
   // --- Door-panel contact pressure -----------------------------------------
   const doorIndex = index?.door_pressure ?? null
+  const allPanelPressures = doorIndex?.scope === 'participating_panels'
   const doorProfiles = useMemo(
     () =>
       (doorIndex?.profiles ?? []).filter(
@@ -1513,6 +1535,20 @@ export function RunView({
     },
     [index, historyRows],
   )
+  async function exportComponentsZip() {
+    if (!job || displayedFrame === null || indexGeneration !== resultGeneration || !exportComponents.length) return
+    const query = new URLSearchParams({
+      generation: String(indexGeneration), frame: String(displayedFrame), scale: String(deformationScale),
+      instances: exportComponents.map(c => c.instance).join(','),
+    })
+    try {
+      const response = await fetch('/api/jobs/' + id + '/component-exports.zip?' + query)
+      if (!response.ok) throw new Error((await response.json()).detail)
+      download(safeName(job.name) + '-g' + indexGeneration + '-f' + displayedFrame + '.zip', await response.blob())
+    } catch (error) {
+      notify(err(error))
+    }
+  }
   async function exportProfile() {
     if (!job || !deformed || displayedFrame === null || indexGeneration !== resultGeneration) return
     const frameId = displayedFrame
@@ -1563,7 +1599,7 @@ export function RunView({
         : `dx${formatNumber(pressureSpacingValue)}mm`
     const frame = `frame-${String(shownFrame).padStart(5, '0')}`
     const filename =
-      'door-pressure-' +
+      (allPanelPressures ? 'panel-pressure-' : 'door-pressure-') +
       id.slice(0, 8) +
       '-' +
       safeName(pressureEntry.id) +
@@ -1577,7 +1613,7 @@ export function RunView({
       (multiplier === 1 ? '' : '-x' + formatNumber(multiplier)) +
       (resultPartial ? '-partial' : '') +
       '.csv'
-    download(filename, twoRowCsv('door station(mm)', pressureExportLabel, pressureExportPoints))
+    download(filename, twoRowCsv(allPanelPressures ? 'panel station(mm)' : 'door station(mm)', pressureExportLabel, pressureExportPoints))
   }
   if (!job) return <main className="page">{t('run.opening')}</main>
   // A history-only or entirely empty generation has no playable frame. Playback,
@@ -2193,7 +2229,7 @@ export function RunView({
           <aside className="card">
             <div className="panel-title">
               <Activity />
-              {t('run.doorResponse')}
+              {t(index?.components ? 'run.panelResponse' : 'run.doorResponse')}
             </div>
             <div className="property-body">
               <div className="result-multiplier" data-testid="result-multiplier">
@@ -2255,6 +2291,13 @@ export function RunView({
                   </select>
                 </label>
               )}
+              {references && <label>
+                {t('run.panelCurve')}
+                <select aria-label={t('run.panelCurve')} value={chosenPanel?.instance ?? ''} onChange={e => setCurvePanel(e.target.value)}>
+                  <option value="">{t('run.panelTotal')}</option>
+                  {references.map(r => <option key={r.instance} value={r.instance}>{r.alias} · {r.instance}</option>)}
+                </select>
+              </label>}
               {historyRows.length ? (
                 <>
                   <p
@@ -2283,7 +2326,7 @@ export function RunView({
                       })}
                     </p>
                     <p data-testid="selected-rp">
-                      {t('run.referencePoint', {
+                      {references && !chosenPanel ? t('run.panelTotal') + ' · ' + stepInstance : t('run.referencePoint', {
                         instance: stepInstance,
                         label: String(stepReference ?? '—'),
                       })}
@@ -2388,15 +2431,15 @@ export function RunView({
               {/* Door-panel contact pressure is a separate spatial view. Its
                   curve and its glyphs read the same displayed frame, so a
                   scrub, playback step or delayed frame cannot desynchronize. */}
-              <h2>{t('run.doorPressure')}</h2>
-              <p>{t('run.doorPressureHelp')}</p>
+              <h2>{t(allPanelPressures ? 'run.panelPressure' : 'run.doorPressure')}</h2>
+              <p>{t(allPanelPressures ? 'run.panelPressureHelp' : 'run.doorPressureHelp')}</p>
               {doorProfiles.length ? (
                 <>
                   {doorProfiles.length > 1 && (
                     <label>
-                      {t('run.pressureProfile')}
+                      {t(allPanelPressures ? 'run.panelProfile' : 'run.pressureProfile')}
                       <select
-                        aria-label={t('run.pressureProfile')}
+                        aria-label={t(allPanelPressures ? 'run.panelProfile' : 'run.pressureProfile')}
                         data-testid="pressure-profile"
                         value={pressureEntry?.id ?? ''}
                         onChange={(event) => setPressureProfile(event.target.value)}
@@ -2436,7 +2479,7 @@ export function RunView({
                         data-testid="pressure-caption"
                       >
                         <span>{pressureAxisLabel}</span>
-                        <span className="plot-caption-x">{t('run.pressureDistanceAxis')}</span>
+                        <span className="plot-caption-x">{t(allPanelPressures ? 'run.panelDistanceAxis' : 'run.pressureDistanceAxis')}</span>
                       </p>
                       {pressureStationsOk && pressureMapping.ok ? (
                         <div
@@ -2452,10 +2495,10 @@ export function RunView({
                           <Plot
                             x={pressureCurve.x}
                             y={pressureCurve.y}
-                            xlabel={t('run.pressureDistanceAxis')}
+                            xlabel={t(allPanelPressures ? 'run.panelDistanceAxis' : 'run.pressureDistanceAxis')}
                             ylabel={pressureAxisLabel}
                             label={
-                              pressureAxisLabel + ' · ' + t('run.pressureDistanceAxis')
+                              pressureAxisLabel + ' · ' + t(allPanelPressures ? 'run.panelDistanceAxis' : 'run.pressureDistanceAxis')
                             }
                             describedBy="pressure-plot-caption"
                             active={pressureStation ?? undefined}
@@ -2604,7 +2647,7 @@ export function RunView({
                         }
                       >
                         <Download />
-                        {t('run.exportPressureTwoRows')}
+                        {t(allPanelPressures ? 'run.exportPanelPressure' : 'run.exportPressureTwoRows')}
                       </button>
                       {pressureExportIssue ? (
                         <p className="notice" data-testid="pressure-export-issue">
@@ -2672,6 +2715,19 @@ export function RunView({
                   </dd>
                 </div>
               </dl>
+              {!!availableExports.length && <fieldset>
+                <legend>{t('run.batchTitle')}</legend>
+                {availableExports.map(c => <label key={c.instance}>
+                  <input type="checkbox" checked={!excludedExports.includes(c.instance)}
+                    onChange={e => setExcludedExports(prev => e.target.checked
+                      ? prev.filter(x => x !== c.instance) : [...prev, c.instance])} />
+                  {c.alias === c.instance ? c.instance : c.alias + ' · ' + c.instance}
+                </label>)}
+                <button type="button" onClick={exportComponentsZip}
+                  disabled={!exportComponents.length || displayedFrame === null || indexGeneration !== resultGeneration}>
+                  <Download /> {t('run.batchDownload')}
+                </button>
+              </fieldset>}
               <a className="button" href={artifactUrl('history.csv')} download>
                 <Download />
                 {t('run.downloadCsv')}

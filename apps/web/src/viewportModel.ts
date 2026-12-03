@@ -25,6 +25,7 @@ export interface Display {
   bounds: number[]
 }
 export interface ViewMesh {
+  component_instances?: Record<string, string>
   nodes: { id: number; xyz: number[] }[]
   elements: {
     id: number
@@ -827,11 +828,11 @@ export function makeScene(props: ViewportProps): Scene {
       (props.rigidInstances ?? []).map((row) => [row.component, row])
     )
     for (const element of props.mesh.elements) {
-      let instance = 'WS-1'
+      let instance = props.mesh.component_instances?.[element.component] ?? 'WS-1'
       let offset = 0
       if (element.type === 'R2D2') {
         const rigid = rigidByComponent.get(element.component)
-        instance = rigid?.instance ?? 'PANEL-1'
+        instance = props.mesh.component_instances?.[element.component] ?? rigid?.instance ?? 'PANEL-1'
         offset = rigid?.offset ?? (props.panelOffset ?? 0)
       }
       let group = groups.get(instance)

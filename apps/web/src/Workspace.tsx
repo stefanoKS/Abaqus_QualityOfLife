@@ -857,6 +857,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
     [readiness, readinessLoading, dirtyStages, fixturePending, invalidField],
   )
   const plan = useMemo(() => stepPlan(p), [p])
+  const multiComponent = plan.counts.seal > 1 || plan.counts.moving_panel > 1 || plan.counts.vehicle_body > 1
   const twoStep = plan.mode === 'body_then_door'
   // A measured motion rejection (penetration, wrong direction, missing X
   // overlap) is shown next to the motion fields, not only as a toast.
@@ -877,8 +878,8 @@ export default function Workspace({ initial, locked, notify }: Props) {
     [p.components, p.analysis.mode],
   )
   const panelEdges = useMemo(() => {
-    const panel = p.components.find((component) => component.role === 'moving_panel')
-    return panel ? p.edges.filter((edge) => edge.component === panel.id) : []
+    const panels = new Set(p.components.filter((c) => c.role === 'moving_panel').map((c) => c.id))
+    return p.edges.filter((edge) => panels.has(edge.component))
   }, [p.components, p.edges])
   const bodyNames = useMemo(
     () => p.components.filter((c) => c.role === 'vehicle_body').map(componentLabel),
@@ -925,23 +926,25 @@ export default function Workspace({ initial, locked, notify }: Props) {
     setCutDraft(null)
     setCutArmed(false)
   }, [activeCutFace?.id])
-  const previewComponent = preview
-    ? p.components.find(
-        (component) =>
-          component.role === (preview.role === 'door' ? 'moving_panel' : 'vehicle_body'),
-      )
-    : undefined
   const previewTranslation = useMemo(() => {
-    if (!preview || !previewComponent) return undefined
+    if (!preview) return undefined
     const motion = preview.role === 'door' ? p.motion : p.motion.body
+    const role = preview.role === 'door' ? 'moving_panel' : 'vehicle_body'
     const [dx, dy] = motionDelta(motion.stroke, motion.angle)
-    return {
-      [previewComponent.id]: [
-        dx * previewProgress,
-        dy * previewProgress,
-      ] as [number, number],
+    return Object.fromEntries(p.components.filter((c) => c.role === role)
+      .map((c) => [c.id, [dx * previewProgress, dy * previewProgress] as [number, number]]))
+  }, [preview, p.components, previewProgress, p.motion])
+  const fixtureByInstance = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const label of shownFixture) {
+      const instance = label.split(':')[0]
+      counts.set(instance, (counts.get(instance) ?? 0) + 1)
     }
-  }, [preview, previewComponent, previewProgress, p.motion, p.motion.body])
+    return counts
+  }, [shownFixture])
+  const sealInstances = useMemo(() => meshFile?.component_instances
+    ? Object.values(meshFile.component_instances).filter((name) => name.startsWith('WS-'))
+    : ['WS-1'], [meshFile])
   /**
    * Display-only assembly overlays for Motion/Review: the prescribed motion
    * arrow from the measured clearance witness, the predicted first-contact
@@ -956,9 +959,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
     if (!assembly || readinessLoading || readinessError || mismatch || dirty) return null
     const vectors: DiagnosticVector[] = []
     const points: DiagnosticPoint[] = []
-    for (const role of ['door', 'body'] as const) {
-      const motion = assembly[role]
+    for (const motion of assembly.panels ?? [assembly.door, assembly.body]) {
       if (!motion) continue
+      const role = motion.role
       // A separated path's nearest approach is the closest pair over the whole
       // motion; the initial nearest-point witness would put the marker in the
       // wrong place. Fall back to the clearance witness only when no pair exists.
@@ -2038,7 +2041,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               onSelect={(hit) => {
                 select(hit)
                 message('')
-                if (stage === 'mounting' && fixtureMode && hit?.kind === 'node' && hit.instance === 'WS-1' && hit.label != null) {
+                if (stage === 'mounting' && fixtureMode && hit?.kind === 'node' && hit.instance && sealInstances.includes(hit.instance) && hit.label != null) {
                   boxSelect([hit.instance + ':' + hit.label])
                   return
                 }
@@ -2059,7 +2062,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               boxSelect={fixtureMode && !!compatibleMesh}
               boxOperation={boxOperation}
               selectedNodes={shownFixture}
-              nodeInstances={['WS-1']}
+              nodeInstances={sealInstances}
               onBoxSelect={boxSelect}
               previewTranslation={previewTranslation}
               cut={
@@ -2689,6 +2692,12 @@ export default function Workspace({ initial, locked, notify }: Props) {
                     {fixtureError ? t('status.saveFailed') : fixturePending ? t('hint.fixturePending') : t('mounting.saved', { count: shownFixture.length })}
                   </p>
                   <small data-testid="fixture-count">{shownFixture.length}</small>
+                  {sealInstances.length > 1 && <Facts rows={p.components.flatMap(c => {
+                    const instance = meshFile?.component_instances?.[c.id]
+                    if (!instance || c.role !== 'seal') return []
+                    return [[componentLabel(c) + ' · ' + instance,
+                      t('mesh.fixedCount', { count: fixtureByInstance.get(instance) ?? 0 })] as [string, string]]
+                  })} />}
                   {fixture && !locked && <small>{t('mesh.sourceNodes')}</small>}
                   <p>{t('mounting.help')}</p>
                   <small>{t('mesh.regenerateClears')}</small>
@@ -2741,7 +2750,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           })
                         }
                       />
-                      <small>{t('contact.pairHelp')}</small>
+                      <small>{t(multiComponent ? 'contact.multiPairs' : 'contact.pairHelp')}</small>
                     </>
                   )}
                   {!twoStep && bodyNames.length > 0 && (
@@ -2757,7 +2766,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       [t('contact.normal'), t('contact.hard')],
                       [t('contact.domain'), t('contact.pairsDomain')],
                       [t('contact.participants'), participantNames.join(', ') || t('contact.none')],
-                      [t('contact.excluded'), bodyNames.join(', ') || t('contact.none')],
+                      [t('contact.excluded'), (!twoStep && bodyNames.join(', ')) || t('contact.none')],
                     ]}
                   />
                   <small>{t('contact.autoSaved')}</small>
@@ -2906,10 +2915,10 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           })
                         }
                       />
-                      {t('motion.doorPressureOutput')}
+                      {t(multiComponent ? 'run.panelPressure' : 'motion.doorPressureOutput')}
                     </label>
                     <small data-testid="door-pressure-output-help">
-                      {t('motion.doorPressureOutputHelp')}
+                      {t(multiComponent ? 'motion.panelPressureHelp' : 'motion.doorPressureOutputHelp')}
                     </small>
                     <Facts
                       rows={[

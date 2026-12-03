@@ -174,6 +174,15 @@ def _assign_components(project, components, faces):
             edge.component = labels.get(edge.start, edge.component)
     for face in faces:
         face.component = by_id[face.loops[0][0].lstrip("-")].component
+    # PANEL is an import layer. Its disconnected profiles can belong to
+    # different physical doors or bodies, just like open curves on other layers.
+    panel_edges = [edge for edge in project.edges if edge.component == "panel"]
+    for number, (group, _) in enumerate(_curve_groups(panel_edges), 1):
+        if number > 1:
+            owner = f"panel{number}"
+            components.append(Component(id=owner, name=f"Panel profile {number}", role="unassigned"))
+            for edge_id in group:
+                by_id[edge_id].component = owner
     return components
 
 
@@ -185,6 +194,16 @@ def chains(edges):
     reversed or unordered set of LINE entities still closes its contour while an
     accidental near-touch does not join two separate profiles.
     """
+    closed, opened = set(), []
+    for group, is_open in _curve_groups(edges):
+        if is_open:
+            opened.append(group)
+        else:
+            closed.update(group)
+    return closed, opened
+
+
+def _curve_groups(edges):
     incident = defaultdict(set)
     degree = Counter()
     by_id = {}
@@ -194,8 +213,6 @@ def chains(edges):
         degree[edge.start] += 1
         degree[edge.end] += 1
         by_id[edge.id] = edge
-    if not incident:
-        return set(), []
     adjacency = defaultdict(set)
     for vertex, edge_ids in incident.items():
         for edge_id in edge_ids:
@@ -203,7 +220,6 @@ def chains(edges):
             other = edge.end if edge.start == vertex else edge.start
             adjacency[edge_id].update(incident.get(other, set()) - {edge_id})
     seen = set()
-    closed, opened = set(), []
     for edge in edges:
         if edge.id in seen:
             continue
@@ -221,11 +237,7 @@ def chains(edges):
             for vertex in incident
             if degree[vertex] == 1 and incident[vertex] & members
         ]
-        if dangling:
-            opened.append(group)
-        else:
-            closed.update(group)
-    return closed, opened
+        yield group, bool(dangling)
 
 
 def assemble(builder, name, source, *, allow_open_profiles=False):
