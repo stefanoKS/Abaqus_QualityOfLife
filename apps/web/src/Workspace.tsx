@@ -22,7 +22,6 @@ import {
   Save,
   SaveAll,
   ScanLine,
-  FolderOpen,
   SlidersHorizontal,
   Waypoints,
 } from 'lucide-react'
@@ -49,6 +48,7 @@ import {
   type Job,
   type LibraryDetail,
   type LibrarySummary,
+  type PickedPath,
   type Project,
   type Revision,
 } from './api'
@@ -82,10 +82,11 @@ import {
 } from './features/workspace/stages'
 import { freshCard, materialIssues } from './features/materials/MaterialEditor'
 import { meshQuality, type MeshFile } from './features/mesh/meshQuality'
+import { WeltPathDiagram } from './features/workspace/WeltPathDiagram'
 import { MeshReview } from './features/mesh/MeshReview'
 
 type Mesh = ViewMesh & MeshFile
-type Props = { initial: Revision; locked?: Job; notify: (msg: string) => void }
+type Props = { initial: Revision; locked?: Job; startSaveAs?: boolean; notify: (msg: string) => void }
 
 /**
  * Effective motion policy for the stored schema. Version 4 validates stroke,
@@ -198,14 +199,14 @@ function changedStages(a: Project, b: Project): Set<StageId> {
     changed.add('components')
   const materials = (p: Project) => [p.materials, p.faces.map((face) => [face.id, face.material])]
   if (differs(materials(a), materials(b))) changed.add('materials')
-  if (differs([a.mesh], [b.mesh])) changed.add('mesh')
+  if (differs(a.mesh, b.mesh) || (a.formulation === 'welt_followability' && differs(a.extrusion, b.extrusion))) changed.add('mesh')
   if (differs([a.selections, a.mounting], [b.selections, b.mounting])) changed.add('mounting')
   if (differs([a.contact], [b.contact])) changed.add('contact')
   if (differs([a.motion, a.analysis], [b.motion, b.analysis])) changed.add('motion')
   return changed
 }
 
-export default function Workspace({ initial, locked, notify }: Props) {
+export default function Workspace({ initial, locked, startSaveAs, notify }: Props) {
   const { t } = useI18n()
   const compatibility = useCompatibility()
   const [rev, setRev] = useState(initial),
@@ -253,6 +254,11 @@ export default function Workspace({ initial, locked, notify }: Props) {
       ? { kind: 'component', id: p.components[0].id, component: p.components[0].id }
       : null
   })
+  const welt = p.formulation === 'welt_followability'
+  const [profileMeshView, setProfileMeshView] = useState(false)
+  const editingProfile = welt && (stage === 'components' || stage === 'materials')
+  const profileView = editingProfile || (welt && stage === 'mesh' && profileMeshView)
+  const viewDimension = profileView ? '2D' : p.dimension
   const [hidden, hide] = useState<string[]>([]),
     [display, setDisplay] = useState<Display | null>(null)
   const [meshJobs, setMeshJobs] = useState<Job[]>([]),
@@ -288,13 +294,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
   // The revision actually packaged into ``filePath``. It is tracked separately
   // from the working head so Close can tell "the file is behind the model".
   const [fileRevision, setFileRevision] = useState('')
-  const [fileDialog, setFileDialog] = useState(false)
-  const [folderDraft, setFolderDraft] = useState('')
-  const [nameDraft, setNameDraft] = useState('')
   const [fileBusy, setFileBusy] = useState(false)
-  // A Run chose Save model and run… for an unsaved model: resume exactly once
-  // after the save dialog succeeds. Cancelling the dialog queues no run.
-  const pendingSubmit = useRef(false)
+  const savingFile = useRef(false)
+  const workspaceOpen = useRef(true)
   // Narrow and zoomed layouts can collapse the workflow/properties panes so the
   // canvas and the primary actions remain reachable without clipping.
   const [panesOpen, setPanesOpen] = useState(true)
@@ -430,9 +432,10 @@ export default function Workspace({ initial, locked, notify }: Props) {
   ])
   // Ctrl+S flushes the current model to the portable file. A ref keeps the
   // listener stable while the handler sees the newest path and head.
-  const saveShortcut = useRef<() => void>(() => undefined)
-  saveShortcut.current = saveModel
+  const saveShortcut = useRef<(choosePath?: boolean) => void>(() => undefined)
+  saveShortcut.current = saveFile
   useEffect(() => {
+    workspaceOpen.current = true
     const handler = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 's') {
         event.preventDefault()
@@ -440,8 +443,17 @@ export default function Workspace({ initial, locked, notify }: Props) {
       }
     }
     window.addEventListener('keydown', handler)
-    return () => window.removeEventListener('keydown', handler)
+    return () => {
+      workspaceOpen.current = false
+      window.removeEventListener('keydown', handler)
+    }
   }, [])
+  useEffect(() => {
+    if (startSaveAs && location.hash.endsWith('/save-as')) {
+      replaceRouteSilent('workspace/' + initial.id)
+      saveShortcut.current(true)
+    }
+  }, [startSaveAs, initial.id])
   const problem = useCallback(
     (e: unknown) => {
       setIssue(err(e))
@@ -557,7 +569,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
   const displayedRevision = useRef<string | null>(null)
   useEffect(() => {
     const ac = new AbortController()
-    request<Display>('/api/display', 'POST', p, ac.signal)
+    request<Display>(profileView ? '/api/display?section=true' : '/api/display', 'POST', p, ac.signal)
       .then((next) => {
         displayedRevision.current = rev.id
         setDisplay(next)
@@ -572,7 +584,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
         problem(e)
       })
     return () => ac.abort()
-  }, [p, rev.id, problem])
+  }, [p, rev.id, problem, profileView])
   const active = anyActive([...meshJobs, ...deckJobs, ...related])
   useEffect(() => {
     let live = true
@@ -839,7 +851,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
       ),
     [p],
   )
-  const quality = useMemo(() => (meshFile ? meshQuality(meshFile, p) : null), [meshFile, p])
+  const quality = useMemo(() => (meshFile && !welt ? meshQuality(meshFile, p) : null), [meshFile, p, welt])
   const invalidMaterials = useMemo(
     () => p.materials.filter((material) => materialIssues(material).errors.length > 0),
     [p.materials],
@@ -1317,6 +1329,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
       revision: r.id,
       token: crypto.randomUUID(),
     })
+    if (welt) setProfileMeshView(false)
     setShowMesh(true)
     setFixtureMode(false)
     setPendingFixture(null)
@@ -1436,25 +1449,10 @@ export default function Workspace({ initial, locked, notify }: Props) {
   async function submit() {
     assertNumericDrafts()
     if (!deckReady || !deck) return
-    if (!filePath) {
-      // Unsaved model: the Submit action is "Save model and run…". The chosen
-      // .aqmodel file is the only place the result may be published.
-      pendingSubmit.current = true
-      beginSaveAs()
-      return
+    const written = await saveFile()
+    if (written && workspaceOpen.current) {
+      await runWithFile(written.path, written.sha256, written.head)
     }
-    const written = await writeModel(filePath)
-    if (!written) return
-    await runWithFile(written.path, written.sha256, written.head)
-  }
-  function sanitizedFile(name: string) {
-    return (
-      name
-        .trim()
-        .replace(/[^0-9A-Za-z._-]+/g, '-')
-        .replace(/^-+|-+$/g, '')
-        .slice(0, 60) || 'model'
-    )
   }
   /**
    * Package a file. This is the one save path for the Save button, Ctrl+S,
@@ -1465,9 +1463,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
    */
   async function writeModel(
     path: string,
+    baseSha: string,
     overwrite = false,
   ): Promise<{ head: string; path: string; sha256: string } | null> {
-    setFileBusy(true)
     try {
       if (!(await fixtureSave.current)) throw new Error(t('status.saveFailed'))
       const head = await save()
@@ -1477,7 +1475,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
         {
           revision: head.id,
           path,
-          base_sha: fileSha || undefined,
+          base_sha: baseSha || undefined,
           overwrite,
         },
       )
@@ -1519,53 +1517,38 @@ export default function Workspace({ initial, locked, notify }: Props) {
       const message = err(error)
       if (!overwrite && /differs from the version/i.test(message)) {
         if (window.confirm(t('file.overwriteConfirm', { path }))) {
-          setFileBusy(false)
-          return await writeModel(path, true)
+          return await writeModel(path, baseSha, true)
         }
       } else {
         // Keep the draft and the document open when the disk write fails.
         notify(message)
       }
       return null
-    } finally {
-      setFileBusy(false)
     }
   }
-  function saveModel() {
-    if (locked || archivedModel || fileBusy) return
-    if (filePath) {
-      void writeModel(filePath)
-      return
-    }
-    beginSaveAs()
-  }
-  function beginSaveAs() {
-    setFolderDraft(filePath ? filePath.replace(/[\\/][^\\/]*$/, '') : '')
-    setNameDraft(filePath ? filePath.split(/[\\/]/).pop() || '' : sanitizedFile(rev.setup.name) + '.aqmodel')
-    setFileDialog(true)
-  }
-  async function chooseSaveFolder() {
+  async function saveFile(choosePath = false) {
+    if (locked || archivedModel || savingFile.current) return null
+    savingFile.current = true
+    setFileBusy(true)
     try {
-      const picked = await request<{ path: string }>(
-        '/api/files/pick?mode=folder&title=' + encodeURIComponent(t('file.chooseFolder')),
-      )
-      if (picked.path) setFolderDraft(picked.path)
+      if (filePath && !choosePath) return await writeModel(filePath, fileSha)
+      const suggested = latestDraft.current.name.trim()
+        .replace(/[<>:"/\\|?*]/g, '-').slice(0, 100) || 'model'
+      const query = new URLSearchParams({
+        mode: 'save',
+        title: t('file.saveAs'),
+        suffix: '.aqmodel',
+        initial: filePath || suggested + '.aqmodel',
+      })
+      const picked = await request<PickedPath>('/api/files/pick?' + query)
+      if (!picked.path || !workspaceOpen.current) return null
+      return await writeModel(picked.path, picked.sha256 || '')
     } catch (error) {
       notify(err(error))
-    }
-  }
-  async function commitSaveAs() {
-    const folder = folderDraft.trim().replace(/[\\/]+$/, '')
-    const name = nameDraft.trim()
-    if (!folder || !name) return
-    const path = folder + '/' + (name.toLowerCase().endsWith('.aqmodel') ? name : name + '.aqmodel')
-    setFileDialog(false)
-    const resume = pendingSubmit.current
-    pendingSubmit.current = false
-    const written = await writeModel(path)
-    if (written && resume) {
-      // A successful save resumes the pending submit exactly once.
-      await runWithFile(written.path, written.sha256, written.head)
+      return null
+    } finally {
+      savingFile.current = false
+      setFileBusy(false)
     }
   }
   async function importFile(f: File) {
@@ -1678,7 +1661,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
       ? t('compat.writesDisabled')
       : archivedModel
         ? t('workspace.archivedReadOnly')
-        : dimension
+        : dimension && !welt
           ? t('workspace.extrusionPreview')
           : blockedReason
             ? blockedReason
@@ -1740,7 +1723,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               <Axis3D />
               {p.dimension}
             </span>
-            <span>{dimension ? t('workspace.extrusionPreview') : t('workspace.planeStress')}</span>
+            <span>{welt ? t('welt.name') : dimension ? t('workspace.extrusionPreview') : t('workspace.planeStress')}</span>
             <i />
             N–mm–s–tonne
             <i />
@@ -1826,7 +1809,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                 type="button"
                 data-testid="model-save"
                 disabled={fileBusy || archivedModel}
-                onClick={saveModel}
+                onClick={() => void saveFile()}
                 title={t('file.saveHint')}
               >
                 <Save />
@@ -1836,7 +1819,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                 type="button"
                 data-testid="model-save-as"
                 disabled={fileBusy || archivedModel}
-                onClick={beginSaveAs}
+                onClick={() => void saveFile(true)}
               >
                 <SaveAll />
                 {t('file.saveAs')}
@@ -1919,7 +1902,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
             <Waypoints />
             {t('workspace.workflow')}
           </div>
-          <WorkflowNavigation stage={stage} states={states} onSelect={changeStage} />
+          <WorkflowNavigation welt={welt} stage={stage} states={states} onSelect={changeStage} />
           <div className="panel-title tree-title">
             <Boxes />
             {t('workspace.assemblyTree')}
@@ -1945,6 +1928,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               // Components owns region selection. Choosing a face no longer
               // routes to Materials automatically; the explicit "Assign
               // material" action does that.
+              if (welt && kind === 'edge') setProfileMeshView(true)
               setStage(kind === 'edge' ? 'mesh' : 'components')
               select({ kind, id, entity: id, component: componentId })
             }}
@@ -1962,19 +1946,23 @@ export default function Workspace({ initial, locked, notify }: Props) {
             {t('workspace.geometryViewport')}
             <div className="spacer" />
             <span className="view-label">
-              {dimension ? t('workspace.view3d') : t('workspace.view2d')}
+              {profileView ? t('welt.profile') : dimension ? t('workspace.view3d') : t('workspace.view2d')}
             </span>
           </div>
           <div className="canvas-toolbar">
             <div className="segment">
-              {(['2D', '3D'] as const).map((d) => (
+              {(welt && stage !== 'mesh' ? [viewDimension] : ['2D', '3D'] as const).map((d) => (
                 <button
                   key={d}
-                  disabled={!!locked && p.dimension !== d}
-                  className={p.dimension === d ? 'active' : ''}
-                  aria-pressed={p.dimension === d}
+                  disabled={!welt && !!locked && p.dimension !== d}
+                  className={viewDimension === d ? 'active' : ''}
+                  aria-pressed={viewDimension === d}
                   onClick={() => {
-                    if (d !== p.dimension) switchDimension(d)
+                    if (welt) {
+                      setProfileMeshView(d === '2D')
+                      if (d === '2D' && (mode === 'node' || mode === 'element')) target('edge')
+                    }
+                    else if (d !== p.dimension) switchDimension(d)
                   }}
                 >
                   {d}
@@ -1990,9 +1978,9 @@ export default function Workspace({ initial, locked, notify }: Props) {
                 onChange={(e) => target(e.target.value as SelectionMode)}
               >
                 <option value="component">{t('sel.component')}</option>
-                <option value="face">{dimension ? t('sel.face') : t('sel.region')}</option>
+                <option value="face">{viewDimension === '3D' ? t('sel.face') : t('sel.region')}</option>
                 <option value="edge">{t('sel.edge')}</option>
-                {meshFile && showMesh && (
+                {meshFile && showMesh && !profileView && (
                   <>
                     <option value="element">{t('sel.element')}</option>
                     <option value="node">{t('sel.node')}</option>
@@ -2001,7 +1989,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
               </select>
             </label>
             <div className="spacer" />
-            {meshFile && compatibleMesh && (
+            {meshFile && compatibleMesh && !welt && (
               <button
                 className={'icon ' + (fixtureMode ? 'active' : '')}
                 title={t('mesh.fixedNodesMode')}
@@ -2017,7 +2005,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                 <CircleDot />
               </button>
             )}
-            {meshFile && (
+            {meshFile && !profileView && (
               <button
                 className={'icon ' + (showMesh ? 'active' : '')}
                 title={t('workspace.toggleMesh')}
@@ -2034,7 +2022,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
             data-readiness-settled={readinessSettled ? 'true' : 'false'}
           >
             <Viewport
-              dimension={p.dimension}
+              dimension={viewDimension}
               display={display}
               mode={mode}
               selection={pick}
@@ -2052,11 +2040,14 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   if (stage === 'components') setCutTarget(hit.id)
                   else if (stage !== 'materials') setStage('components')
                 }
-                if (hit?.kind === 'edge' && stage === 'components') setStage('mesh')
+                if (hit?.kind === 'edge' && stage === 'components') {
+                  if (welt) setProfileMeshView(true)
+                  setStage('mesh')
+                }
               }}
               colors={colors}
               hidden={hidden}
-              mesh={showMesh ? meshFile : null}
+              mesh={showMesh && !profileView ? meshFile : null}
               panelOffset={p.motion.offset}
               rigidInstances={rigidInstances}
               boxSelect={fixtureMode && !!compatibleMesh}
@@ -2100,15 +2091,15 @@ export default function Workspace({ initial, locked, notify }: Props) {
                 {m.name}
               </span>
             ))}
-            <span>
-              <b style={{ background: '#50616e' }} />
-              {t('workspace.rigidPanel')}
-            </span>
+            {!profileView && <span>
+              <b style={{ background: welt ? '#235ad7' : '#50616e' }} />
+              {t(welt ? 'welt.guide' : 'workspace.rigidPanel')}
+            </span>}
           </div>
           <div className="canvas-footer">
             <span>
               <MousePointer2 />
-              {dimension ? t('workspace.hint3d') : t('workspace.hint2d')}
+              {profileView ? t('workspace.hint2d') : welt ? t('welt.guide') : dimension ? t('workspace.hint3d') : t('workspace.hint2d')}
             </span>
             <span>
               {t('workspace.selectionCounts', { regions: p.faces.length, edges: p.edges.length })}
@@ -2228,7 +2219,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           }
                         >
                           {(
-                            ['seal', 'moving_panel', 'vehicle_body', 'unassigned'] as const
+                            welt ? ['seal', 'unassigned'] as const : ['seal', 'moving_panel', 'vehicle_body', 'unassigned'] as const
                           ).map((role) => (
                             <option key={role} value={role}>
                               {t(('role.' + role) as TranslationKey)}
@@ -2285,8 +2276,8 @@ export default function Workspace({ initial, locked, notify }: Props) {
                           type="button"
                           className="primary wide"
                           data-testid="cut-region"
-                          disabled={busy || !!locked || dimension}
-                          title={dimension ? t('workspace.extrusionPreview') : undefined}
+                          disabled={busy || !!locked || viewDimension === '3D'}
+                          title={viewDimension === '3D' ? t('workspace.extrusionPreview') : undefined}
                           onClick={startCut}
                         >
                           <ScanLine />
@@ -3048,7 +3039,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   />
                 </>
               )}
-      {dimension && stage !== 'results' && (
+              {dimension && (welt ? stage === 'mesh' || stage === 'import' : stage !== 'results') && (
                 <>
                   <h3>{t('extrusion.title')}</h3>
                   <NumberInput
@@ -3062,7 +3053,25 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       })
                     }
                   />
-                  <NumberInput
+                  {welt && <label>
+                    {t('welt.axialMethod')}
+                    <select value={p.extrusion.axial_size == null ? 'count' : 'size'}
+                      onChange={e => {
+                        const useSize = e.target.value === 'size'
+                        edit(n => {
+                          n.extrusion.axial_size = useSize
+                            ? Math.max(0.01, Math.min(10000, n.extrusion.length / n.extrusion.subdivisions))
+                            : null
+                        })
+                      }}>
+                      <option value="size">{t('welt.bySize')}</option>
+                      <option value="count">{t('extrusion.subdivisions')}</option>
+                    </select>
+                  </label>}
+                  {welt && p.extrusion.axial_size != null ? (
+                    <NumberInput label={t('welt.axialSize')} unit="mm" min={0.01} max={10000}
+                      value={p.extrusion.axial_size} onChange={v => edit(n => { n.extrusion.axial_size = v })} />
+                  ) : <NumberInput
                     label={t('extrusion.subdivisions')}
                     step="1"
                     min={1}
@@ -3073,15 +3082,23 @@ export default function Workspace({ initial, locked, notify }: Props) {
                         n.extrusion.subdivisions = v
                       })
                     }
-                  />
-                  <small>{t('extrusion.previewOnly')}</small>
+                  />}
+                  {welt ? <>
+                    <NumberInput label={t('welt.radius')} unit="mm" min={0.001} value={p.extrusion.radius}
+                      onChange={v => edit(n => { n.extrusion.radius = v })} />
+                    <NumberInput label={t('welt.angle')} unit="°" min={0} max={180} value={p.extrusion.tangent_angle}
+                      onChange={v => edit(n => { n.extrusion.tangent_angle = v })} />
+                    <WeltPathDiagram spec={p.extrusion} />
+                    <small>{t('welt.pathHelp')}</small>
+                    <small>{t('welt.symmetryFace')}</small>
+                  </> : <small>{t('extrusion.previewOnly')}</small>}
                 </>
               )}
-              {stage === 'mesh' && !dimension && (
+              {stage === 'mesh' && (!dimension || welt) && (
                 <>
                   <h2>{t('mesh.title')}</h2>
                   <NumberInput
-                    label={t('mesh.globalSize')}
+                    label={t(welt ? 'welt.profileSize' : 'mesh.globalSize')}
                     unit="mm"
                     min={0.01}
                     max={10000}
@@ -3125,7 +3142,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       ))}
                     </select>
                   </label>
-                  {panelEdges.length > 0 ? (
+                  {!welt && (panelEdges.length > 0 ? (
                     <>
                       <NumberInput
                         label={t('mesh.panelSize')}
@@ -3144,7 +3161,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                     </>
                   ) : (
                     <small>{t('mesh.panelSizeMissing')}</small>
-                  )}
+                  ))}
                   {!twoStep && bodyNames.length > 0 && (
               <small>{t('mesh.bodyPreviewOnly')}</small>
             )}
@@ -3162,17 +3179,17 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       }
                     />
                   )}
-                  <fieldset className="enforced-setting" data-testid="reduced-integration-policy">
+                  {!welt && <fieldset className="enforced-setting" data-testid="reduced-integration-policy">
                     <legend>{t('mesh.reducedIntegration')}</legend>
                     <label className="check">
                       <input type="checkbox" checked disabled readOnly />
                       {t('mesh.reducedIntegrationLabel')}
                     </label>
                     <small>{t('mesh.reducedIntegrationHelp')}</small>
-                  </fieldset>
+                  </fieldset>}
                 </>
               )}
-              {stage === 'mesh' && !dimension && (
+              {stage === 'mesh' && (!dimension || welt) && (
                 <>
                   <h3>{t('mesh.meshSection')}</h3>
                   {failedMesh && (
@@ -3213,7 +3230,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       disabled={busy || !!blockedReason}
                       title={blockedReason || undefined}
                       onClick={() => {
-                        if (fixtureReviewed && compatibleMesh) setConfirmRegenerate(true)
+                        if (!welt && fixtureReviewed && compatibleMesh) setConfirmRegenerate(true)
                         else void execute(generate)
                       }}
                     >
@@ -3234,18 +3251,18 @@ export default function Workspace({ initial, locked, notify }: Props) {
                       <h3>{t('mesh.identity')}</h3>
                       <Facts
                         rows={[
-                          [t('review.meshNodes'), quality?.nodes ?? '—'],
-                          [t('review.meshElements'), quality?.elements ?? '—'],
+                          [t('review.meshNodes'), meshFile?.nodes.length ?? '—'],
+                          [t('review.meshElements'), meshFile?.elements.length ?? '—'],
                           [
-                            t('review.fixedNodes'),
+                            welt ? t('welt.baseNodes') : t('review.fixedNodes'),
                             fixture ? fixture.count : t('hint.fixtureRequired'),
                           ],
                         ]}
                       />
-                      <p>{t('review.meshOwnedByMesh')}</p>
+                      {!welt && <p>{t('review.meshOwnedByMesh')}</p>}
                     </>
                   )}
-                  {quality && meshFile && compatibleMesh && (
+                  {!welt && quality && meshFile && compatibleMesh && (
                     <MeshReview
                       quality={quality}
                       project={p}
@@ -3259,7 +3276,7 @@ export default function Workspace({ initial, locked, notify }: Props) {
                   <h3>{t('review.archivedMesh')}</h3>
                   {archived.mesh ? (
                     <Facts
-                      rows={[[t('review.fixedNodes'), archivedFixture?.length ?? 0]]}
+                      rows={[[welt ? t('welt.baseNodes') : t('review.fixedNodes'), archivedFixture?.length ?? 0]]}
                     />
                   ) : (
                     <p className="error-text" data-testid="archive-mesh-error">
@@ -3398,76 +3415,6 @@ export default function Workspace({ initial, locked, notify }: Props) {
             : t('status.localProject')}
         </span>
       </div>
-      {fileDialog && (
-        <div className="dialog-backdrop" role="presentation">
-          <form
-            className="dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={t('file.saveAs')}
-            data-testid="save-as-dialog"
-            onSubmit={(event) => {
-              event.preventDefault()
-              commitSaveAs()
-            }}
-          >
-            <h2>{t('file.saveAs')}</h2>
-            <p>{t('file.saveAsHelp')}</p>
-            {pendingSubmit.current && (
-              <p className="notice" data-testid="derived-result-path">
-                {t('file.derivedResult', {
-                  folder: folderDraft.trim() || t('file.noFolder'),
-                  name:
-                    nameDraft.trim().replace(/\.aqmodel$/i, '') ||
-                    t('review.defaultRunName'),
-                })}
-              </p>
-            )}
-            <label>
-              {t('file.folder')}
-              <input
-                data-testid="save-as-folder"
-                value={folderDraft}
-                placeholder="C:\\models"
-                onChange={(event) => setFolderDraft(event.target.value)}
-              />
-            </label>
-            <button type="button" onClick={() => void chooseSaveFolder()}>
-              <FolderOpen /> {t('file.browse')}
-            </button>
-            <label>
-              {t('file.fileName')}
-              <input
-                data-testid="save-as-name"
-                value={nameDraft}
-                maxLength={120}
-                onChange={(event) => setNameDraft(event.target.value)}
-              />
-            </label>
-            <div className="row-actions">
-              <button
-                type="button"
-                onClick={() => {
-                  // Cancelling Save model and run… leaves the model editable and
-                  // queues exactly zero analyses.
-                  pendingSubmit.current = false
-                  setFileDialog(false)
-                }}
-              >
-                {t('common.cancel')}
-              </button>
-              <button
-                type="submit"
-                className="primary"
-                data-testid="save-as-confirm"
-                disabled={!folderDraft.trim() || !nameDraft.trim()}
-              >
-                {t('file.save')}
-              </button>
-            </div>
-          </form>
-        </div>
-      )}
     </main>
   )
 }

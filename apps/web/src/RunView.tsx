@@ -32,6 +32,7 @@ import {
 export type { FieldId } from './features/run/fields'
 import { Plot } from './Plot'
 import { progressOf } from './features/run/progress'
+import { RunningPreview } from './features/run/RunningPreview'
 import { ProgressSummary } from './features/run/ProgressSummary'
 import {
   DEFAULT_STATION_INTERVAL_MM,
@@ -89,6 +90,9 @@ interface Closing {
 }
 
 interface Index {
+  sets?: { xy_symmetry?: string }
+  welt?: { length: number; radius: number; tangent_angle: number; reference_height: number;
+    target: number[][]; measurements: { time: number; rows: (number | null)[][] }[] }
   components?: { component: string; instance: string; alias: string; role: string }[]
   panel_history?: Record<string, HistoryRow[]>
   notice: string
@@ -215,8 +219,6 @@ interface DisplayMeta {
 }
 
 type Component = 'magnitude' | 'U1' | 'U2' | 'U3'
-
-const COMPONENTS: Component[] = ['magnitude', 'U1', 'U2', 'U3']
 
 type RangeMode = 'fixed' | 'auto' | 'manual'
 type RangeKind = 'stress' | 'displacement' | 'contact'
@@ -401,6 +403,9 @@ export function RunView({
   const [materialOutlines, setMaterialOutlines] = useState(false)
   const [deformationScale, setDeformationScale] = useState(1)
   const [scaleDraft, setScaleDraft] = useState('1')
+  const [weltExport, setWeltExport] = useState<'solid.stl' | 'section-xy.dxf'>('solid.stl')
+  const [mirrorWelt, setMirrorWelt] = useState(false)
+  const [exportingWelt, setExportingWelt] = useState(false)
   const [displayedFrame, setDisplayedFrame] = useState<number | null>(null)
   const [pendingFrame, setPendingFrame] = useState<number | null>(null)
   const [frameError, setFrameError] = useState<number | null>(null)
@@ -500,6 +505,7 @@ export function RunView({
     request<Index>(artifact(id, 'results.json', resultGeneration), 'GET', undefined, ac.signal)
       .then((payload) => {
         setIndex(payload)
+        if (payload.welt) setRangeModes(modes => ({ ...modes, displacement: 'auto', stress: 'auto' }))
         setIndexGeneration(resultGeneration)
       })
       .catch((e) => {
@@ -770,7 +776,7 @@ export function RunView({
   const [curveStep, setCurveStep] = useState<string | null>(null)
   const [curvePanel, setCurvePanel] = useState('')
   const [excludedExports, setExcludedExports] = useState<string[]>([])
-  useEffect(() => { setCurvePanel(''); setExcludedExports([]) }, [id, indexGeneration])
+  useEffect(() => { setCurvePanel(''); setExcludedExports([]); setMirrorWelt(false) }, [id, indexGeneration])
   // Single-set extractions identify each moving panel on its step.
   const singleSetExport = index?.mode === 'ABAQUS' && !!index.steps?.length &&
     index.steps.every(s => (s.id === 'closing' || s.id === 'bodyseating') &&
@@ -942,6 +948,7 @@ export function RunView({
   const loadBasis = loadBasisTag(index ?? {})
   // The frame identity that is actually on screen, not the one being requested.
   const shownFrame = displayedFrame ?? n
+  const weltRows = displayedFrame == null ? [] : index?.welt?.measurements[displayedFrame]?.rows ?? []
   const shownEntry = index?.frames[shownFrame]
   const frameStep = shownEntry?.step
   const activeSample =
@@ -1041,7 +1048,7 @@ export function RunView({
     return rows
   }, [setup, faceMaterials])
   const displacementKey: Component =
-    field === 'U1' ? 'U1' : field === 'U2' ? 'U2' : 'magnitude'
+    field === 'U1' || field === 'U2' || field === 'U3' ? field : 'magnitude'
   const rangeKey: Component | 'mises' | 'S11' | 'S22' | 'S33' | 'S12' | 'CNormf' =
     fieldIsContact
       ? 'CNormf'
@@ -1090,7 +1097,7 @@ export function RunView({
     if (fieldIsStress)
       return Object.values(displayElementValues ?? {}).flatMap((values) => Object.values(values))
     if (!frame) return []
-    const axis = displacementKey === 'U1' ? 0 : displacementKey === 'U2' ? 1 : -1
+    const axis = displacementKey === 'U1' ? 0 : displacementKey === 'U2' ? 1 : displacementKey === 'U3' ? 2 : -1
     const values: number[] = []
     for (const rows of Object.values(frame.displacements ?? {}))
       for (const row of rows) {
@@ -1129,6 +1136,7 @@ export function RunView({
     ...(stressAvailable ? stressOptions : []),
     ...(contactAvailable ? (['CNormf'] as FieldId[]) : []),
     ...DISPLACEMENT_FIELDS,
+    ...(index?.welt ? ['U3'] as const : []),
   ]
   // --- Door-panel contact pressure -----------------------------------------
   const doorIndex = index?.door_pressure ?? null
@@ -1549,6 +1557,25 @@ export function RunView({
       notify(err(error))
     }
   }
+  async function exportWelt() {
+    if (!job || !index?.welt || !displacementAvailable || displayedFrame === null ||
+        indexGeneration !== resultGeneration || exportingWelt) return
+    setExportingWelt(true)
+    const mirrored = weltExport === 'solid.stl' && mirrorWelt && index.sets?.xy_symmetry === 'XY_SYMM'
+    const query = new URLSearchParams({
+      generation: String(indexGeneration), frame: String(displayedFrame), mirror: String(mirrored),
+    })
+    try {
+      const response = await fetch('/api/jobs/' + id + '/welt-export/' + weltExport + '?' + query)
+      if (!response.ok) throw new Error((await response.json()).detail)
+      download(safeName(job.name) + '-' + id.slice(0, 8) + '-g' + indexGeneration + '-f' + displayedFrame +
+        (mirrored ? '-mirrored-' : '-') + weltExport, await response.blob())
+    } catch (error) {
+      notify(err(error))
+    } finally {
+      setExportingWelt(false)
+    }
+  }
   async function exportProfile() {
     if (!job || !deformed || displayedFrame === null || indexGeneration !== resultGeneration) return
     const frameId = displayedFrame
@@ -1619,6 +1646,7 @@ export function RunView({
   // A history-only or entirely empty generation has no playable frame. Playback,
   // scrub, probe and field-only controls are not offered at all; the CLD curve
   // and its exports remain available from the measured history.
+  const showRunningPreview = job.mode === 'ABAQUS' && active && !resultOpen
   const runProgress = progressOf(job, setup)
   const hasFrames = (index?.frames.length ?? 0) > 0
   const disabled = index?.unavailable ?? []
@@ -1710,7 +1738,7 @@ export function RunView({
       return identity + ' · ' + field + ' ' + t('run.uUnavailable')
     if (field === 'Umag')
       return identity + ' · |U| ' + Math.hypot(...probe.slice(1)).toPrecision(4) + ' mm'
-    const axis = field === 'U1' ? 1 : 2
+    const axis = field === 'U1' ? 1 : field === 'U3' ? 3 : 2
     const value = probe[axis]
     // A missing component stays identifiable instead of becoming a zero.
     if (value === undefined || value === null)
@@ -1723,7 +1751,7 @@ export function RunView({
       ? t('run.legendStress', { field: fieldLabel, unit })
       : t('run.legendTitle', { variable: 'U', component: fieldLabel })
   return (
-    <main className="page run-view">
+    <main className={"page run-view" + (showRunningPreview ? " running-result-view" : "")}>
       <div className="crumb">
         <button onClick={() => go('dashboard')}>{t('nav.dashboard')}</button>
         <ChevronRight />
@@ -1870,6 +1898,9 @@ export function RunView({
                 <option value="element">{t('run.probeElement')}</option>
               </select>
             </div>
+            {index.welt && displayMeta && stressUnavailable && (
+              <p className="notice" data-testid="welt-stress-unavailable">{t('welt.stressMissing')}</p>
+            )}
             {fieldIsStress && stressUnavailable && (
               <p className="notice" data-testid="stress-unavailable">
                 {t('run.stressUnavailable')}
@@ -1888,11 +1919,11 @@ export function RunView({
             <div className="result-viewport">
               <Viewport
                 display={null}
-                dimension="2D"
+                dimension={index.welt ? '3D' : '2D'}
                 mode={mode}
                 selection={sel}
                 onSelect={select}
-                results={{ instances: index.instances, frame, bounds: displayMeta?.bounds?.extent ?? null }}
+                results={{ instances: index.instances, frame, guide: index.welt?.target, bounds: displayMeta?.bounds?.extent ?? null }}
                 deformed={deformed}
                 deformationScale={deformationScale}
                 elementValues={fieldIsStress ? displayElementValues : undefined}
@@ -2074,10 +2105,10 @@ export function RunView({
                   />
                   {t('run.deformed')}
                 </label>
-                <button type="button" onClick={() => void exportProfile()} data-testid="export-profile"
+                {!index.welt && <button type="button" onClick={() => void exportProfile()} data-testid="export-profile"
                   disabled={!deformed || !displacementAvailable || !Object.values(frame?.displacements ?? {}).some((rows) => rows.length) || displayedFrame === null || indexGeneration !== resultGeneration}>
                   {t('run.exportProfile')}
-                </button>
+                </button>}
                 <label>
                   {t('run.deformationScale')}
                   <input
@@ -2097,7 +2128,7 @@ export function RunView({
               {/* Pressure arrows live with the other field-visualization
                   controls below the viewport. One compact group serves every
                   field; its calibration is independent of zoom and deformation. */}
-              <div
+              {!index.welt && <div
                 className="arrow-controls"
                 data-testid="arrow-controls"
                 role="group"
@@ -2166,7 +2197,7 @@ export function RunView({
                     {t('run.pressureArrowsUnavailable')}
                   </small>
                 )}
-              </div>
+              </div>}
               {/* Material outlines are an independent display preference (default
                   off). They are separate from mesh edges, node markers, the
                   selected field and the deformation scale. */}
@@ -2226,7 +2257,36 @@ export function RunView({
               )}
             </div>
           </section>
-          <aside className="card">
+          {index.welt ? <aside className="card" data-testid="welt-result">
+            <div className="panel-title"><Activity /> {t('welt.name')}</div>
+            <div className="property-body">
+              <p>{t('welt.guide')} · {index.welt.length} mm · R {index.welt.radius} mm · {index.welt.tangent_angle}°</p>
+              <p>{t('welt.heightHelp', { height: formatNumber(index.welt.reference_height) })}</p>
+              <Plot x={weltRows.map(r => r[0] ?? NaN)} y={weltRows.map(r => r[8] ?? NaN)}
+                xlabel={t('welt.station')} ylabel={t('welt.height')} label={t('welt.height')} />
+              <a className="button" href={artifactUrl('history.csv')} download><Download /> {t('welt.csv')}</a>
+              <fieldset className="result-controls">
+                <legend>{t('welt.exportTitle')}</legend>
+                <label>
+                  {t('welt.exportShape')}
+                  <select value={weltExport} onChange={e => setWeltExport(e.target.value as typeof weltExport)}>
+                    <option value="solid.stl">{t('welt.solidStl')}</option>
+                    <option value="section-xy.dxf">{t('welt.sectionDxf')}</option>
+                  </select>
+                </label>
+                {weltExport === 'solid.stl' && index.sets?.xy_symmetry === 'XY_SYMM' && <label className="check">
+                  <input type="checkbox" checked={mirrorWelt} onChange={e => setMirrorWelt(e.target.checked)} />
+                  {t('welt.mirrorExport')}
+                </label>}
+                <small>{t('welt.exportScale')}</small>
+                <button type="button" data-testid="welt-export"
+                  disabled={exportingWelt || !displacementAvailable || displayedFrame === null || indexGeneration !== resultGeneration}
+                  onClick={() => void exportWelt()}>
+                  <Download /> {t(exportingWelt ? 'welt.exporting' : 'welt.downloadGeometry')}
+                </button>
+              </fieldset>
+            </div>
+          </aside> : <aside className="card">
             <div className="panel-title">
               <Activity />
               {t(index?.components ? 'run.panelResponse' : 'run.doorResponse')}
@@ -2740,12 +2800,15 @@ export function RunView({
                 </>
               )}
             </div>
-          </aside>
+          </aside>}
         </div>
         </>
       ) : (
         <>
           <ProgressSummary job={job} setup={setup} now={now} notify={notify} />
+          {showRunningPreview && (
+            <RunningPreview key={id} id={id} running={!['Succeeded', 'Failed', 'Cancelled'].includes(job.solver)} />
+          )}
           <div className="result-grid">
           <section className="card">
             <div className="panel-title">

@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="16 19 144 144">
+  <title>Abaqus-Lite</title>
+  <defs>
+    <linearGradient id="violet" x1="25" y1="0" x2="151" y2="0" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#67649b"/>
+      <stop offset=".22" stop-color="#6e6da8"/>
+      <stop offset=".40" stop-color="#9691bd"/>
+      <stop offset=".50" stop-color="#ada7ce"/>
+      <stop offset=".60" stop-color="#9892be"/>
+      <stop offset=".82" stop-color="#6b6ba4"/>
+      <stop offset="1" stop-color="#646295"/>
+    </linearGradient>
+  </defs>
+  <rect x="16" y="19" width="144" height="144" rx="14" fill="white"/>
+  <path fill="url(#violet)" d="M68 27h40v23c21 6 38 18 43 33H25c5-15 22-27 43-33z
+    M25 98h126c-5 15-22 28-43 33v24H68v-24c-21-5-38-18-43-33z"/>
+</svg>

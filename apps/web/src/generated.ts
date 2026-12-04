@@ -232,7 +232,7 @@ export interface paths {
         };
         /**
          * Pick Path
-         * @description Explorer-style picker through the local desktop session (loopback only).
+         * @description Open the local desktop picker. Save mode accepts a full suggested pathname.
          */
         get: operations["pick_path_api_files_pick_get"];
         put?: never;
@@ -1042,6 +1042,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{jid}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Preview Running Job */
+        post: operations["preview_running_job_api_jobs__jid__preview_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{jid}/extract": {
         parameters: {
             query?: never;
@@ -1120,6 +1137,23 @@ export interface paths {
         };
         /** Component Exports */
         get: operations["component_exports_api_jobs__jid__component_exports_zip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{jid}/welt-export/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Welt Geometry Export */
+        get: operations["welt_geometry_export_api_jobs__jid__welt_export__kind__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1274,13 +1308,13 @@ export interface components {
              * @default door_only
              * @enum {string}
              */
-            mode: "door_only" | "body_then_door";
+            mode: "door_only" | "body_then_door" | "welt_followability";
             /**
              * Template
              * @default implicit_dynamic_closing
-             * @constant
+             * @enum {string}
              */
-            template: "implicit_dynamic_closing";
+            template: "implicit_dynamic_closing" | "static_welt_followability";
             /**
              * Thickness
              * @default 1
@@ -1318,13 +1352,13 @@ export interface components {
              * @default door_only
              * @enum {string}
              */
-            mode: "door_only" | "body_then_door";
+            mode: "door_only" | "body_then_door" | "welt_followability";
             /**
              * Template
              * @default implicit_dynamic_closing
-             * @constant
+             * @enum {string}
              */
-            template: "implicit_dynamic_closing";
+            template: "implicit_dynamic_closing" | "static_welt_followability";
             /**
              * Thickness
              * @default 1
@@ -1865,11 +1899,23 @@ export interface components {
         };
         /** Extrusion */
         "Extrusion-Input": {
+            /** Axial Size */
+            axial_size?: number | null;
             /**
              * Length
              * @default 18
              */
             length: number;
+            /**
+             * Radius
+             * @default 40
+             */
+            radius: number;
+            /**
+             * Tangent Angle
+             * @default 37.4
+             */
+            tangent_angle: number;
             /**
              * Subdivisions
              * @default 4
@@ -1878,11 +1924,23 @@ export interface components {
         };
         /** Extrusion */
         "Extrusion-Output": {
+            /** Axial Size */
+            axial_size: number | null;
             /**
              * Length
              * @default 18
              */
             length: number;
+            /**
+             * Radius
+             * @default 40
+             */
+            radius: number;
+            /**
+             * Tangent Angle
+             * @default 37.4
+             */
+            tangent_angle: number;
             /**
              * Subdivisions
              * @default 4
@@ -2745,6 +2803,12 @@ export interface components {
         };
         /** NewProject */
         NewProject: {
+            /**
+             * Simulation
+             * @default compression
+             * @enum {string}
+             */
+            simulation: "compression" | "welt_followability";
             /** Name */
             name: string;
             /**
@@ -2875,6 +2939,13 @@ export interface components {
             ][];
             /** Base */
             base?: string | null;
+        };
+        /** PickedPath */
+        PickedPath: {
+            /** Path */
+            path: string;
+            /** Sha256 */
+            sha256?: string | null;
         };
         /** Plane */
         "Plane-Input": {
@@ -3020,7 +3091,7 @@ export interface components {
              * @default plane_stress
              * @enum {string}
              */
-            formulation: "plane_stress" | "extrusion_preview";
+            formulation: "plane_stress" | "extrusion_preview" | "welt_followability";
             /**
              * Units
              * @default N-mm-s-tonne
@@ -3068,7 +3139,7 @@ export interface components {
              * @default plane_stress
              * @enum {string}
              */
-            formulation: "plane_stress" | "extrusion_preview";
+            formulation: "plane_stress" | "extrusion_preview" | "welt_followability";
             /**
              * Units
              * @default N-mm-s-tonne
@@ -3959,7 +4030,7 @@ export interface operations {
     pick_path_api_files_pick_get: {
         parameters: {
             query?: {
-                mode?: string;
+                mode?: "file" | "folder" | "save";
                 title?: string;
                 initial?: string;
                 suffix?: string;
@@ -3976,7 +4047,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": unknown;
+                    "application/json": components["schemas"]["PickedPath"];
                 };
             };
             /** @description Validation Error */
@@ -4953,7 +5024,9 @@ export interface operations {
     };
     display_api_display_post: {
         parameters: {
-            query?: never;
+            query?: {
+                section?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -5506,6 +5579,37 @@ export interface operations {
             };
         };
     };
+    preview_running_job_api_jobs__jid__preview_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     extract_available_api_jobs__jid__extract_post: {
         parameters: {
             query?: never;
@@ -5614,6 +5718,40 @@ export interface operations {
             header?: never;
             path: {
                 jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    welt_geometry_export_api_jobs__jid__welt_export__kind__get: {
+        parameters: {
+            query: {
+                generation: number;
+                frame: number;
+                mirror?: boolean;
+            };
+            header?: never;
+            path: {
+                jid: string;
+                kind: "solid.stl" | "section-xy.dxf" | "base-xz.dxf";
             };
             cookie?: never;
         };

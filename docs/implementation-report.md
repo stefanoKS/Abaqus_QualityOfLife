@@ -1,3 +1,27 @@
+## Welt section export and stress contour · 4 December 2026
+
+The Welt results viewer exports the deformed seal profile on global XY at Z = 0. The STL export retains its full-solid and mirror options. Newly prepared Welt decks request integration-point stress, and the viewer displays the maximum measured von Mises value per element in MPa. Older displacement-only results remain readable and show how to obtain stress with a new solve. [Solver and DXF checks](engineering-validation.md#deformed-xy-section-and-integration-point-stress--4-december-2026)
+
+## Welt profile preparation and in-progress results · 3 December 2026
+
+Welt uses the compression workflow’s XY partition editor, material library and edge mesh controls before sweeping. Both section size and longitudinal maximum spacing are entered in mm. Existing interval-count models keep their mesh identity. The active Abaqus run view opens in manual refresh mode and can request saved frames at a user-selected interval. It displays native nodal displacement and the section-height or active panel response. Final result publication runs automatically.
+
+On the supplied drawing, native previews at the initial frame and at 0.1 s matched the published displacement arrays and all 38 section heights exactly. NX 2306 confirmed the CAD dimensions. [Native verification](engineering-validation.md#partitioned-welt-profile-and-running-frame-verification)
+
+Regression checks passed for 547 Python tests (32 skipped), schema regeneration, translation parity, encoding, TypeScript and the production build. The full Chromium run passed 210 tests, skipped 19 and failed at file selection for two missing proprietary fixtures, `examples/OTR.dwg` and `examples/OTR_single.dwg`. On the final build, the 22 focused browser checks passed, with one optional native fixture skipped. These cover the XY split, distinct material assignments, local and global section sizing, axial size/count switching, swept mesh generation, manual/three-minute refresh, layout and single/two-panel motion. The supplied Welt model and result reopened and the station CSV matched the archived bytes. The English and Japanese guides and the Japanese manual (page 14) cover the new controls.
+
+## 3D Welt W/S followability · 3 December 2026
+
+The new-model selector offers 2D compression and 3D Welt W/S followability. Both use the existing import, material assignment, meshing, saved revisions, deck preparation, worker and portable results workflows. The Welt model sweeps a single section with its cavities and bonded regions. Changing extrusion length, radius, tangent angle or longitudinal subdivisions invalidates the previous mesh. The base nodes are generated from the connected Y=0 boundary at the drawing origin and published together with the mesh.
+
+The static, geometrically nonlinear Abaqus step prescribes a progressively curved guide in the XZ plane and permits the section to warp. The 3D viewer preserves native node and element identities, displays only exterior faces and supports signed U3 probes. A frame-synchronized height graph and a station CSV report measured native displacements and section deformation. The CSV carries the final target and measured guide positions in millimetres. [Engineering model](engineering.md#welt-guide-kinematics) · [English instructions](user-guide-en.md#3d-welt-ws-followability) · [Japanese instructions](user-guide-ja.md#3d-ウェルト-ws-追従性)
+
+Verification used a rectangular synthetic section and two mesh densities on the supplied hollow seal. Both native solve and native extraction completed. The finer run had no element-distortion warning and the peak section height changed by 1.04% relative to the nominal mesh. The result files contain illustrative material properties. [Native measurements and run identifiers](engineering-validation.md#3d-welt-ws-followability--3-december-2026)
+
+The Japanese Word master and exported 14-page PDF include a new illustrated appendix on the base constraint, angle convention and interpretation of measured height.
+
+The full Python suite passed 539 tests with 32 skipped. The schema regeneration, translation parity, encoding, TypeScript and production build checks passed. In Chromium, the full run passed 206 tests, skipped 19 and reported three failures. A short-window layout check took its initial measurement before readiness had settled. After synchronizing it with the existing viewport readiness hook, all 17 tests in the layout, solid-scene and Welt selector rerun passed. The two remaining OTR workflows require the absent proprietary `examples/OTR.dwg` and `examples/OTR_single.dwg`.
+
 ## Shared-motion multi-component compression · 3 December 2026
 
 The section importer separates disconnected rigid profiles on a common PANEL layer. Each weatherstrip retains its own bonded material regions and fixed nodes. New multi-component meshes store the component-to-instance and CAD-edge-to-instance mapping. The solver generates a rigid reference per panel, imposes the shared group motion, and requests contact and reaction output by instance. Body seating and Closing carry their contact state in the same analysis.

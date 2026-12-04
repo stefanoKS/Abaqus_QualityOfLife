@@ -1,5 +1,13 @@
 # Architecture
 
+## Simulation dispatch
+
+New-model creation stores the selected formulation in each revision. Compression, legacy extrusion previews and Welt use the shared import, material, job and file lifecycle. The Welt mesh path in `packages/engineering/welt.py` defines material stations, guide nodes and the swept base. `integrations/abaqus/welt.py` builds the solid deck and its metadata. Abaqus Python combines that metadata with native displacements during extraction. The viewer draws exterior faces using the saved solid connectivity and plots native-frame section heights. [Engineering conventions](engineering.md#welt-guide-kinematics)
+
+Welt component and material editing requests the original XY section with its CAD IDs. Mesh generation sweeps the partitioned section into conforming material volumes. A separate lengthwise spacing setting controls stations. The legacy interval-count setting remains available.
+
+The active run view issues `POST /api/jobs/{jid}/preview` on a manual refresh or at the selected interval while mounted. The API serializes reads per job and runs Abaqus Python in a temporary directory beside the ODB. It opens the ODB read-only and returns one frame. The worker continues to own solve status, final extraction and portable publication.
+
 ## Runtime shape
 
 ```

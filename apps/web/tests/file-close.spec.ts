@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { expect, test, type Page } from './fixtures'
+import { selectSavePath } from './submit'
 import type { Revision } from '../src/api'
 
 function hashFile(path: string) {
@@ -27,12 +28,9 @@ async function openModel(page: Page, request: Page['request'], name: string) {
 }
 
 async function saveAs(page: Page, folder: string, name: string) {
-  await page.getByTestId('model-save').click()
-  await expect(page.getByTestId('save-as-dialog')).toBeVisible()
-  await page.getByTestId('save-as-dialog').getByLabel(/Folder|フォルダ/).fill(folder)
-  await page.getByTestId('save-as-dialog').getByLabel(/File name|ファイル名/).fill(name)
-  await page.getByTestId('save-as-confirm').click()
   const path = join(folder, name)
+  await selectSavePath(page, path)
+  await page.getByTestId('model-save').click()
   await expect.poll(() => existsSync(path), { timeout: 20000 }).toBe(true)
   // Clear the first confirmation so the next save is unambiguous.
   const dismiss = page.locator('.toast button[aria-label="Dismiss message"]')
@@ -294,11 +292,13 @@ test('Save As accepts a Japanese folder and file name', async ({ page, request }
   mkdirSync(folder)
   await page.locator('.lang-button').click()
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await page.getByTestId('model-save').click()
-  await page.getByTestId('save-as-dialog').getByLabel(/フォルダ/).fill(folder)
-  await page.getByTestId('save-as-dialog').getByLabel(/ファイル名/).fill('シール.aqmodel')
-  await page.getByTestId('save-as-confirm').click()
   const written = join(folder, 'シール.aqmodel')
+  await selectSavePath(page, written)
+  const selection = page.waitForRequest('**/api/files/pick?mode=save&**')
+  await page.getByTestId('model-save').click()
+  const params = new URL((await selection).url()).searchParams
+  expect(params.get('title')).toBe('名前を付けて保存…')
+  expect(params.get('initial')).toBe('日本語モデル.aqmodel')
   await expect.poll(() => existsSync(written), { timeout: 20000 }).toBe(true)
   await expect(page.getByTestId('model-file')).toContainText('シール.aqmodel')
 })

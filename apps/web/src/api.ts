@@ -1,6 +1,7 @@
 import type { components } from './generated'
 import { EXPECTED_API, ownEntry } from './compatibility'
 
+export type PickedPath = components['schemas']['PickedPath']
 export type Revision = components['schemas']['Revision']
 export type Project = Revision['setup']
 export type Job = components['schemas']['Job']

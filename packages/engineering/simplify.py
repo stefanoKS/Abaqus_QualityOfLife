@@ -155,6 +155,10 @@ def _protected_edges(project, faces_at_edge):
         if len(uses) > 1:
             protected.add(edge_id)
     protected.update(project.mesh.local)
+    if project.is_welt:
+        xy = {v.id: v.xyz for v in project.vertices}
+        protected.update(e.id for e in project.edges if e.kind == 'line' and
+                         max(abs(xy[e.start][1]), abs(xy[e.end][1])) < 1e-7)
     selected = {entity for selection in project.selections for entity in selection.entities}
     for edge in project.edges:
         if edge.id in selected or edge.start in selected or edge.end in selected:
@@ -826,6 +830,7 @@ def _vertex_id(project, point):
 
 def _key(project):
     return (
+        project.is_welt,
         tuple(
             (edge.id, edge.start, edge.end, edge.kind, edge.center, edge.sweep)
             for edge in project.edges

@@ -10,7 +10,7 @@ import { registerTestMaterials } from './libraryFixture'
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
-import { completeSaveDialog } from './submit'
+import { prepareRunSave } from './submit'
 import { saveRevision } from './save'
 import type { Job, Revision } from '../src/api'
 import type { Display } from '../src/viewportModel'
@@ -206,10 +206,9 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
   await page.getByLabel('Run name').fill('Gate A run')
   const submit = page.getByTestId('submit')
   await expect(submit).toBeEnabled()
+  await prepareRunSave(page)
   await submit.focus()
   await page.keyboard.press('Enter')
-  // The keyboard submit opens Save model and run… for the unsaved model.
-  await completeSaveDialog(page)
   await page.waitForURL('**/#diagnostics/*')
   const runId = page.url().split('/').pop()!
   await expect

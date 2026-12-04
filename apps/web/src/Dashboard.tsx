@@ -636,7 +636,11 @@ export default function Dashboard({ notify }: { notify: (s: string) => void }) {
                           </button>
                         )}
                         {row.kind === 'model' && row.source !== 'file' && (
-                          <button type="button" onClick={() => void openDocument(row)} disabled={busy}>
+                          <button
+                            type="button"
+                            disabled={busy || row.archived || !row.revision}
+                            onClick={() => go('workspace/' + row.revision + '/save-as')}
+                          >
                             {t('file.saveAs')}
                           </button>
                         )}

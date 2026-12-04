@@ -5,11 +5,12 @@
  * A result file is produced by the isolated worker after the page is closed,
  * which is the "tab closed" case the acceptance requires.
  */
-import { mkdtempSync, readFileSync, readdirSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, readdirSync, existsSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { randomUUID, createHash } from 'node:crypto'
 import { expect, test } from './fixtures'
+import { selectSavePath } from './submit'
 import { meshAndDeck } from './pipeline'
 import type { Job, Revision } from '../src/api'
 
@@ -27,20 +28,22 @@ test('New → Save As → edit → Save keeps the pathname and Save As keeps the
   ).json()
   await page.goto('/#workspace/' + revision.id)
 
-  // First Save prompts for a folder and a name.
-  await page.getByTestId('model-save').click()
-  await expect(page.getByTestId('save-as-dialog')).toBeVisible()
-  await page.getByTestId('save-as-dialog').getByLabel(/Folder|フォルダ/).fill(folder)
-  await page
-    .getByTestId('save-as-dialog')
-    .getByLabel(/File name|ファイル名/)
-    .fill('seal.aqmodel')
-  await page.getByTestId('save-as-confirm').click()
   const first = join(folder, 'seal.aqmodel')
+  await selectSavePath(page, first)
+  const selection = page.waitForRequest('**/api/files/pick?mode=save&**')
+  await page.getByTestId('model-save').click()
+  expect(new URL((await selection).url()).searchParams.get('initial')).toBe('File model.aqmodel')
   await expect.poll(() => existsSync(first), { timeout: 20000 }).toBe(true)
   await expect(page.getByTestId('model-file')).toContainText('seal.aqmodel')
-  const original = readFileSync(first)
   const originalHash = hashFile(first)
+
+  await selectSavePath(page, '')
+  const cancelled = page.waitForResponse('**/api/files/pick?mode=save&**')
+  await page.getByTestId('model-save-as').click()
+  await cancelled
+  await expect(page.getByTestId('model-save')).toBeEnabled()
+  await expect(page.getByTestId('model-file')).toContainText('seal.aqmodel')
+  expect(hashFile(first)).toBe(originalHash)
 
   // Edit and press Ctrl+S: the same file is replaced, not a new one.
   await page
@@ -59,14 +62,11 @@ test('New → Save As → edit → Save keeps the pathname and Save As keeps the
 
   // Save As to a second name: the original bytes are untouched.
   const editedHash = hashFile(first)
-  await page.getByTestId('model-save-as').click()
-  await page.getByTestId('save-as-dialog').getByLabel(/Folder|フォルダ/).fill(folder)
-  await page
-    .getByTestId('save-as-dialog')
-    .getByLabel(/File name|ファイル名/)
-    .fill('seal-copy.aqmodel')
-  await page.getByTestId('save-as-confirm').click()
   const copy = join(folder, 'seal-copy.aqmodel')
+  await selectSavePath(page, copy)
+  const copySelection = page.waitForRequest('**/api/files/pick?mode=save&**')
+  await page.getByTestId('model-save-as').click()
+  expect(new URL((await copySelection).url()).searchParams.get('initial')).toBe(first)
   await expect.poll(() => existsSync(copy), { timeout: 20000 }).toBe(true)
   expect(hashFile(first)).toBe(editedHash)
   expect(hashFile(copy)).not.toBe(editedHash)
@@ -80,6 +80,34 @@ test('New → Save As → edit → Save keeps the pathname and Save As keeps the
   await expect(page.getByTestId('model-file')).toContainText('seal-copy.aqmodel')
   // The copy is a new independent model; its own history starts at revision 1.
   await expect(page.locator('.run-banner, .page-heading')).toBeVisible()
+})
+
+test('Dashboard Save As honors the selected file and checks later external edits', async ({ page, request }) => {
+  const name = 'Explorer draft ' + randomUUID()
+  const revision: Revision = await (await request.post('/api/projects', { data: { name } })).json()
+  const path = join(mkdtempSync(join(tmpdir(), 'aqol-replace-')), 'existing.aqmodel')
+  writeFileSync(path, 'previous contents')
+  const approved = hashFile(path)
+  await page.goto('/#dashboard')
+  const documents = page.getByTestId('document-list')
+  await documents.getByPlaceholder('Search documents').fill(name)
+  const row = documents.getByRole('row').filter({ hasText: name })
+  await selectSavePath(page, path, approved)
+  await row.getByRole('button', { name: 'Save As…', exact: true }).click()
+  await expect(page.getByTestId('model-file')).toContainText('existing.aqmodel')
+  await expect(page).toHaveURL(new RegExp(revision.id + '$'))
+  expect(hashFile(path)).not.toBe(approved)
+
+  writeFileSync(path, 'changed after saving')
+  const conflict = page.waitForEvent('dialog').then(async (prompt) => {
+    const message = prompt.message()
+    await prompt.dismiss()
+    return message
+  })
+  await page.getByTestId('model-save').click()
+  expect(await conflict).toContain('changed on disk')
+  await expect(page.getByTestId('model-save')).toBeEnabled()
+  expect(readFileSync(path, 'utf8')).toBe('changed after saving')
 })
 
 test('the worker publishes a result file after extraction while the tab is closed', async ({

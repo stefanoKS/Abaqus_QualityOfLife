@@ -20,6 +20,7 @@ Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class NewProject(Contract):
+    simulation: Literal["compression", "welt_followability"] = "compression"
     name: Name
     dimension: Literal["2D", "3D"] = "2D"
     # Models live in a project group. Omitted (legacy clients) lands in the
@@ -141,6 +142,11 @@ class CaeExportRequest(Contract):
 
     folder: str = Field(min_length=1, max_length=1000)
     material_ids: list[str] = Field(default_factory=list, max_length=512)
+
+
+class PickedPath(Contract):
+    path: str
+    sha256: str | None = None
 
 
 class ModelFileRequest(Contract):

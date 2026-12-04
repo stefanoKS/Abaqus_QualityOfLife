@@ -128,7 +128,7 @@ test('two models keep same-named drawings apart across navigation and restart', 
 
   // Brand/Workspace restores the last explicitly opened model, not the first.
   await page.getByRole('button', { name: 'Dashboard' }).click()
-  await page.getByRole('button', { name: 'Open the Abaqus QOL workspace' }).click()
+  await page.getByRole('button', { name: 'Open the Abaqus-Lite workspace' }).click()
   await expect(page.locator('.crumb-model')).toContainText('Door B')
 
   // C stayed empty throughout.

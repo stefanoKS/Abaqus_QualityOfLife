@@ -51,7 +51,9 @@ export function WorkflowNavigation({
   stage,
   states,
   onSelect,
+  welt = false,
 }: {
+  welt?: boolean
   stage: StageId
   states: Record<StageId, StepStatus>
   onSelect: (id: StageId) => void
@@ -59,7 +61,7 @@ export function WorkflowNavigation({
   const t = useTranslate()
   return (
     <nav className="steps" aria-label={t('workspace.workflow')}>
-      {WORKFLOW_STEPS.map(({ id, nameKey, icon: Icon }) => {
+      {WORKFLOW_STEPS.filter(s => !welt || !['motion','contact','mounting'].includes(s.id)).map(({ id, nameKey, icon: Icon }) => {
         const status = states[id] ?? { state: 'incomplete' as const }
         const state = status.state
         const label = t(nameKey)

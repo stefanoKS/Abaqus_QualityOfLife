@@ -14,10 +14,10 @@ This file applies throughout the repository. Read the [current handoff](agent.md
 
 ## Engineering and operating constraints
 
-- This phase targets 2D plane stress and Abaqus/Standard 2024 implicit dynamics. 3D models can be grouped and previewed. The user deferred 3D simulation until 2D validation.
+- Compression targets 2D plane stress and Abaqus/Standard implicit dynamics. The separate 3D Welt followability formulation uses a geometrically nonlinear static step, a swept solid mesh and a prescribed base guide. Historical extrusion-preview models stay preview-only. Consult the validation record for solver releases exercised.
 - Keep exact submitted setups, decks, meshes and original result artifacts immutable. Preserve separate solver and extraction states. A lost heartbeat requires process reconciliation; never blindly relaunch a potentially active analysis. See [migration and recovery](docs/migration-and-recovery.md).
 - Keep the default local SQLite location and existing environment-variable precedence. Use an isolated local data directory for development runs. Keep vendor tools, proprietary fixtures, logs, databases and ODBs out of Git and external uploads.
-- Keep DEMO visibly labeled. The user authorized small local licensed synthetic verification cases for the 2D implementation. CI stays license-free. Report solver execution, extraction, numerical sensitivity and physical correlation separately.
+- Keep DEMO visibly labeled. The user authorized local licensed synthetic verification and the supplied Welt test section. Keep supplied drawings and native solver artifacts local. CI stays license-free. Report solver execution, extraction, numerical sensitivity and physical correlation separately.
 - Record unit system, thickness, force normalization, step, panel, axis/sign convention and field location when they affect a result. Missing measurements must remain identifiable. Display preferences must not rewrite solver evidence.
 
 ## Running and verifying changes

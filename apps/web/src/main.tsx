@@ -152,7 +152,13 @@ function App() {
       ) : view === 'diagnostics' || view === 'results' ? (
         <RunView key={route} id={id} resultView={view === 'results'} notify={notify} />
       ) : rev ? (
-        <Workspace key={route + rev.id} initial={rev} locked={job} notify={notify} />
+        <Workspace
+          key={route + rev.id}
+          initial={rev}
+          locked={job}
+          startSaveAs={route === 'workspace/' + rev.id + '/save-as'}
+          notify={notify}
+        />
       ) : (
         <main className="page">
           <p role="alert" className={loadingError ? 'error-text' : undefined}>

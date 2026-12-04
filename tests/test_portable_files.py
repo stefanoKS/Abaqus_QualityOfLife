@@ -5,14 +5,16 @@ files are reopened in a second, fresh data root to prove they do not depend on
 the database or on an absolute path.
 """
 
+from hashlib import sha256
 import json
 from pathlib import Path
+from subprocess import CompletedProcess
 
 import pytest
 from fastapi.testclient import TestClient
 
 from packages.engineering import portable
-from services import store
+from services import picker, store
 from services.api.main import app
 from support import bind_model, create_model, prepared, run_worker, start_run
 
@@ -33,6 +35,29 @@ def save_model(api, revision, path, **extra):
         "/api/files/model/save",
         json={"revision": revision["id"], "path": str(path), **extra},
     )
+
+
+def test_save_picker_binds_overwrite_to_selected_file(monkeypatch, tmp_path):
+    target = tmp_path / "シール.aqmodel"
+    selection = str(target)
+
+    def native_response(command, **kwargs):
+        assert command[-4:] == ["save", "Save As", str(target), ".aqmodel"]
+        return CompletedProcess(command, 0, json.dumps({"path": selection}), "")
+
+    with api_for(monkeypatch, tmp_path / "data") as api:
+        monkeypatch.setattr(picker.subprocess, "run", native_response)
+        params = {"mode": "save", "title": "Save As", "initial": str(target), "suffix": ".aqmodel"}
+        fresh = api.get("/api/files/pick", params=params).raise_for_status()
+        assert fresh.headers["Cache-Control"] == "no-store"
+        assert fresh.json() == {"path": str(target)}
+
+        target.write_bytes(b"approved version")
+        existing = api.get("/api/files/pick", params=params).raise_for_status().json()
+        assert existing["sha256"] == sha256(b"approved version").hexdigest()
+        selection = ""
+        assert api.get("/api/files/pick", params=params).raise_for_status().json() == {"path": ""}
+        assert target.read_bytes() == b"approved version"
 
 
 def test_model_round_trip_after_moving_to_a_fresh_data_root(monkeypatch, tmp_path):

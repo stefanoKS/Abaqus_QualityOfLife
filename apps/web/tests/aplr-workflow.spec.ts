@@ -13,6 +13,7 @@ import { existsSync, mkdtempSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
+import { selectSavePath } from './submit'
 import { saveRevision } from './save'
 import type { Revision } from '../src/api'
 import type { Display } from '../src/viewportModel'
@@ -260,11 +261,9 @@ test('original APLR imports one door and one body, keeps both cavities, and prep
 
   // --- Save a fresh `.aqmodel` and reopen it in the same tab.
   const folder = mkdtempSync(join(tmpdir(), 'aplr-aqmodel-'))
-  await page.getByTestId('model-save-as').click()
-  await page.getByTestId('save-as-dialog').getByLabel(/Folder|フォルダ/).fill(folder)
-  await page.getByTestId('save-as-dialog').getByLabel(/File name|ファイル名/).fill('APLR.aqmodel')
-  await page.getByTestId('save-as-confirm').click()
   const modelPath = join(folder, 'APLR.aqmodel')
+  await selectSavePath(page, modelPath)
+  await page.getByTestId('model-save-as').click()
   await expect.poll(() => existsSync(modelPath), { timeout: 30000 }).toBe(true)
   await page.getByRole('button', { name: /Dashboard|ダッシュボード/ }).first().click()
   await page.getByTestId('file-open-model').click()

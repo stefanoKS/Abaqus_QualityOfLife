@@ -3080,3 +3080,40 @@ button.destructive.solid:hover:not(:disabled) {
 .progress-compact strong { font-variant-numeric: tabular-nums; }
 .progress-compact small { color: var(--color-text-muted); grid-column: 1 / -1; }
 .progress-stage { color: var(--color-text-muted); font-size: 0.875rem; }
+
+.running-result-view .odb-preview {
+  flex: none;
+  padding: 12px 16px;
+}
+.odb-preview h3 { margin: 0 0 8px; }
+.odb-preview p { margin: 8px 0; }
+.odb-preview .preview-figures { display: grid; gap: 12px; }
+.odb-preview .preview-plot { min-width: 0; }
+@media (min-width: 900px) {
+  .odb-preview .preview-figures:has(.preview-plot) {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+@media (min-width: 1101px) {
+  .run-view.running-result-view { overflow-y: auto; }
+  .run-view.running-result-view .result-grid { flex: 0 0 auto; }
+}
+.odb-preview .preview-viewport { height: clamp(230px, 35vh, 480px); position: relative; }
+.odb-preview .seal-viewport { min-height: 0; }
+.odb-preview input[type="number"] { width: 5.5rem; }
+.odb-preview .control-row { flex-wrap: wrap; }
+
+.welt-path-diagram {
+  margin: 10px 0;
+  padding: 8px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 6px;
+}
+.welt-path-diagram figcaption { font-size: .82rem; font-weight: 600; }
+.welt-path-diagram svg { display: block; width: 100%; max-height: 180px; }
+.welt-path-diagram text { fill: currentColor; font-size: 11px; }
+.welt-path-diagram circle { fill: #155b77; }
+.welt-path-diagram .diagram-guide { stroke: #155b77; stroke-width: 2.6; }
+.welt-path-diagram .diagram-reference { stroke: #74858b; stroke-dasharray: 4 3; }
+.welt-path-diagram .diagram-axis { stroke: #829198; }
+.welt-path-diagram .diagram-radius { stroke: #a75125; stroke-width: 1.4; }

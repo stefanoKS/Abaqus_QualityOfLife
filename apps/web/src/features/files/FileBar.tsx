@@ -32,6 +32,7 @@ export function FileBar({
   const [mode, setMode] = useState<'model' | 'result' | null>(null)
   const [path, setPath] = useState('')
   const [busy, setBusy] = useState(false)
+  const [simulation, setSimulation] = useState('compression')
   const [recent, setRecent] = useState<{ path: string; kind: 'model' | 'result' }[]>([])
   // The tab's open document, and the pending Close decision when the file on
   // disk would fall behind the working head.
@@ -228,7 +229,7 @@ export function FileBar({
     setBusy(true)
     try {
       const revision = await request<Revision>('/api/projects', 'POST', {
-        name: t('file.untitled'),
+        name: t('file.untitled'), simulation,
       })
       go('workspace/' + revision.id)
     } catch (error) {
@@ -244,6 +245,10 @@ export function FileBar({
         <FileInput />
         {t('file.title')}
         <div className="spacer" />
+        <select aria-label={t('welt.simulation')} value={simulation} onChange={e => setSimulation(e.target.value)}>
+          <option value="compression">{t('welt.compression')}</option>
+          <option value="welt_followability">{t('welt.name')}</option>
+        </select>
         <button
           className="primary"
           onClick={newModel}

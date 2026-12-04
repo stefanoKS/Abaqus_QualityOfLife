@@ -359,3 +359,43 @@ test('a completed result gives the recovered height to the viewport and response
     await expect(page.getByTestId('run-complete')).toBeVisible()
   }
 })
+
+test('result refresh is manual until a custom interval is enabled and keeps the last readable frame', async ({ page }) => {
+  await page.clock.install()
+  let reads = 0
+  await page.route('**/api/jobs/' + JOB_ID + '/preview', route => {
+    reads++
+    return route.fulfill({ json: reads === 2 ? { status: 'waiting' } : {
+      status: 'ready', dimension: '2D', step: 'Body seating', step_ordinal: 0, frame_ordinal: 2, increment: 4,
+      instances: [{ name: 'WS-1', nodes: [[1,0,0],[2,1,0],[3,0,1]], elements: [{ label: 1, type: 'CPS3', connectivity: [1,2,3] }] }],
+      maximum: 0.1, frame: { time: 0.2, displacements: { 'WS-1': [[1,0,0],[2,0,0],[3,0,-0.1]] } },
+      curves: { 'BODY-1': [[0,0],[0.1,2.5]] }, force_unit: 'N',
+    } })
+  })
+  await mountLive(page, baseJob({}))
+  const preview = page.getByTestId('running-preview')
+  const auto = preview.getByRole('checkbox', { name: 'Refresh automatically' })
+  await expect(auto).not.toBeChecked()
+  await page.clock.fastForward(180000)
+  expect(reads).toBe(0)
+  await preview.getByRole('button', { name: 'Refresh result now' }).click()
+  await expect(preview.getByText(/Frame 2 · Increment 4/)).toBeVisible()
+  await expect(preview.getByTestId('vtk-viewport')).toHaveAttribute('data-dimension', '2D')
+  const frameBox = (await preview.getByTestId('vtk-viewport').boundingBox())!
+  const plotBox = (await preview.locator('.plot').boundingBox())!
+  const logBox = (await page.locator('.log-card').boundingBox())!
+  expect(Math.max(frameBox.y + frameBox.height, plotBox.y + plotBox.height)).toBeLessThanOrEqual(logBox.y)
+  await auto.check()
+  await preview.getByRole('spinbutton').fill('3')
+  await page.clock.fastForward(120000)
+  expect(reads).toBe(1)
+  await page.clock.fastForward(60001)
+  await expect(preview.getByRole('status')).toContainText('Waiting for the solver')
+  await expect(preview.getByText(/Frame 2 · Increment 4/)).toBeVisible()
+  await auto.uncheck()
+  await page.clock.fastForward(240000)
+  expect(reads).toBe(2)
+  await preview.getByRole('button', { name: 'Refresh result now' }).click()
+  await expect(preview.getByRole('status')).toContainText('most recent readable')
+  expect(reads).toBe(3)
+})

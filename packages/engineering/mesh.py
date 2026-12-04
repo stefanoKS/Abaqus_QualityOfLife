@@ -58,7 +58,13 @@ class MeshStrategyError(ValueError):
 
 
 def generate_mesh(project):
-    if project.dimension != "2D" or project.formulation != "plane_stress":
+    from . import welt
+    if project.is_welt:
+        if len(project.components) != 1 or project.components[0].role != "seal":
+            raise ValueError("Welt followability requires one connected weatherstrip section.")
+        welt.stations(project.extrusion)
+        welt.base_edges(project)
+    elif project.dimension != "2D" or project.formulation != "plane_stress":
         raise ValueError(
             "3D extrusion supports inspection only. Return to the 2D section to mesh and solve."
         )
@@ -75,7 +81,7 @@ def generate_mesh(project):
             "Assign a supported component role."
         )
     panels = [c for c in project.components if c.role == "moving_panel"]
-    if not panels or (project.schema_version < 4 and len(panels) != 1):
+    if not project.is_welt and (not panels or (project.schema_version < 4 and len(panels) != 1)):
         raise ValueError("Assign an open rigid profile to each participating door panel.")
     mode = project.analysis.mode
     body = [c.id for c in project.components if c.role == "vehicle_body"]
@@ -142,6 +148,8 @@ def generate_mesh(project):
             gmsh.option.setNumber("General.Terminal", 0)
             gmsh.option.setNumber("General.NumThreads", 1)
             mesh = _build(project, faces_at_edge, excluded)
+            if project.is_welt:
+                return welt.extrude(project, mesh)
             instances = multi_instances(project)
             if instances:
                 mesh["component_instances"] = instances
@@ -212,8 +220,13 @@ def _build(p, faces_at_edge, excluded=()):
             continue
         a, b = xyz[edge.start], xyz[edge.end]
         if edge.kind == "line":
-            tags = [occ.addLine(point(edge.start), point(edge.end))]
-            sizes = [math.dist(a, b)]
+            if p.is_welt and max(abs(a[1]), abs(b[1])) < 1e-7 and min(a[0], b[0]) < -1e-7 and max(a[0], b[0]) > 1e-7:
+                guide = occ.addPoint(0., 0., 0., meshSize=p.mesh.size)
+                tags = [occ.addLine(point(edge.start), guide), occ.addLine(guide, point(edge.end))]
+                sizes = [math.hypot(*a[:2]), math.hypot(*b[:2])]
+            else:
+                tags = [occ.addLine(point(edge.start), point(edge.end))]
+                sizes = [math.dist(a, b)]
         elif edge.kind == "arc":
             radius = math.dist(a, edge.center)
             angle = math.atan2(a[1] - edge.center[1], a[0] - edge.center[0]) + edge.sweep / 2

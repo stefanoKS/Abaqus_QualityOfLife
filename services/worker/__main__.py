@@ -157,6 +157,7 @@ def perform(row, owner):
     extracting = row["extraction"] == "Running"
     fields = {}
     imported = None
+    derived_base = None
     attempt = None
     recovery_reason = ""
     try:
@@ -201,6 +202,8 @@ def perform(row, owner):
             imported.dimension = setup.dimension
             imported.formulation = setup.formulation
             imported.extrusion = setup.extrusion
+            if setup.is_welt and len(imported.components) == 1 and imported.material_regions:
+                imported.components[0].role = "seal"
             imported.analysis = setup.analysis
             imported.motion = setup.motion
             imported.contact = setup.contact
@@ -211,6 +214,9 @@ def perform(row, owner):
             mesh = engineering.generate_mesh(setup)
             (directory / "mesh.json").write_text(store.encoded(mesh), encoding="utf-8")
             mesh_digest = store.digest(directory / "mesh.json")
+            if setup.is_welt:
+                from integrations.abaqus.welt import fixture_labels as welt_fixture
+                derived_base = welt_fixture(mesh)
             compat = engineering.mesh_compat(setup)
             (directory / "mesh-identity.json").write_text(
                 json.dumps(
@@ -274,7 +280,7 @@ def perform(row, owner):
             if row["mesh_digest"] and store.digest(directory / "mesh.json") != row["mesh_digest"]:
                 raise ValueError("Mesh digest differs from the reviewed deck.")
             store.update(
-                jid, owner, solver="Running", phase="Panel closing", manifest=manifest(directory)
+                jid, owner, solver="Running", phase="Welt followability" if setup.is_welt else "Panel closing", manifest=manifest(directory)
             )
             if row["mode"] == "DEMO":
                 log(directory, "DEMO — synthetic results, not an Abaqus analysis.")
@@ -645,6 +651,13 @@ def perform(row, owner):
                     fields.update(extraction="Pending", salvage=0)
                     if not fields.get("diagnostic") and recovery_reason:
                         fields["diagnostic"] = recovery_reason
+        elif derived_base is not None and fields.get("solver") == "Succeeded":
+            # The generated mesh and its required boundary condition become usable together.
+            db.execute(
+                "INSERT INTO fixtures VALUES (?,?,?,?,?)",
+                (jid, fields["mesh_digest"], engineering.fixture.labels_hash(derived_base),
+                 store.encoded(derived_base), time.time()),
+            )
         elif imported is not None and fields.get("solver") == "Succeeded":
             try:
                 store.append_revision(

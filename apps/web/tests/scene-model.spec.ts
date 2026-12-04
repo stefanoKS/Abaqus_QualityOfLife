@@ -152,3 +152,34 @@ test('one saturated palette is shared by the legend and the actor colours', () =
     [227, 38, 33],
   ])
 })
+
+
+test('two swept bricks expose ten faces with native element labels and measured U3', () => {
+  const nodes = [0, 1, 2].flatMap((z) =>
+    [[0, 0], [1, 0], [1, 1], [0, 1]].map(([x, y], i) => [4*z + i + 1, x, y, z]),
+  )
+  const guide = [[0, 0, 0], [1, 0, 2]]
+  const result = makeScene(props({
+    dimension: '3D',
+    elementValues: undefined,
+    resultComponent: 'U3',
+    results: {
+      guide,
+      instances: [{
+        name: 'WS-1', nodes,
+        elements: [
+          { label: 23, type: 'C3D8RH', connectivity: [1,2,3,4,5,6,7,8], region: 'seal' },
+          { label: 42, type: 'C3D8RH', connectivity: [5,6,7,8,9,10,11,12], region: 'seal' },
+        ],
+      }],
+      frame: { time: 1, displacements: { 'WS-1': nodes.map(([id]) => [id, 0, 0, -0.25]) } },
+    },
+  }))
+  const faces = surface(result, 'WS-1', 'face')
+  expect(faces.cells).toHaveLength(10)
+  expect(faces.elements?.filter(e => e.id === 23)).toHaveLength(5)
+  expect(faces.elements?.filter(e => e.id === 42)).toHaveLength(5)
+  expect(faces.magnitudes?.every(v => v === 0.25)).toBe(true)
+  expect(Math.max(...faces.points.map(xyz => xyz[2]))).toBe(1.75)
+  expect(result.surfaces.find(s => s.key === 'welt-guide')?.points).toEqual(guide)
+})

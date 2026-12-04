@@ -45,8 +45,8 @@ function switchLabel(destination: string, japanese: boolean): string {
 test('Japanese is the default interface language', async ({ page }) => {
   await page.goto('/#dashboard')
   await expect(page.locator('html')).toHaveAttribute('lang', 'ja')
-  await expect(page).toHaveTitle('Abaqus QOL')
-  await expect(page.locator('.brand-name')).toHaveText('Abaqus QOL')
+  await expect(page).toHaveTitle('Abaqus-Lite')
+  await expect(page.locator('.brand-name')).toHaveText('Abaqus-Lite')
   const nav = page.getByRole('navigation', { name: 'メインナビゲーション' })
   await expect(nav.getByRole('button', { name: '作業画面' })).toBeVisible()
   await expect(nav.getByRole('button', { name: 'ダッシュボード' })).toBeVisible()

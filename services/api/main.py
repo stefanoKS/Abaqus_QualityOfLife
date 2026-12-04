@@ -6,6 +6,7 @@ import shutil
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
+from typing import Literal
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -25,6 +26,7 @@ from services import (
     progress as progress_rules,
     readiness,
     release,
+    run_preview,
     store,
 )
 from .contracts import (
@@ -58,6 +60,7 @@ from .contracts import (
     PackageResultRequest,
     PartitionApply,
     PartitionPreview,
+    PickedPath,
     Revision,
     RevisionSummary,
     ResultFileRetry,
@@ -654,16 +657,18 @@ def export_cae_library(body: CaeExportRequest):
     return {"files": written, "skipped": skipped}
 
 
-@app.get("/api/files/pick")
+@app.get("/api/files/pick", response_model=PickedPath, response_model_exclude_none=True)
 def pick_path(
-    mode: str = "folder",
+    response: Response,
+    mode: Literal["file", "folder", "save"] = "folder",
     title: str = "Choose a folder",
     initial: str = "",
     suffix: str = "",
 ):
-    """Explorer-style picker through the local desktop session (loopback only)."""
+    """Open the local desktop picker. Save mode accepts a full suggested pathname."""
     from services import picker
 
+    response.headers["Cache-Control"] = "no-store"
     return picker.choose(mode, title, initial, suffix)
 
 
@@ -948,7 +953,19 @@ def create(body: NewProject):
         setup = engineering.synthetic(body.name)
     else:
         setup = engineering.empty(body.name)
-    if body.dimension == "3D":
+    if body.simulation == "welt_followability":
+        if body.example:
+            raise ValueError("Import a weatherstrip section for Welt followability.")
+        setup.dimension, setup.formulation = "3D", "welt_followability"
+        setup.analysis.mode, setup.analysis.template = "welt_followability", "static_welt_followability"
+        setup.analysis.outputs = ["U", "RF", "S"]
+        setup.extrusion.length = 100
+        setup.extrusion.subdivisions = 24
+        setup.extrusion.radius = 50
+        setup.extrusion.tangent_angle = 40
+        setup.extrusion.axial_size = 1.0
+        setup.mesh.size = 1.0
+    elif body.dimension == "3D":
         setup.dimension, setup.formulation = "3D", "extrusion_preview"
     return revision_payload(
         store.save(setup.model_dump(mode="json"), group=str(body.group) if body.group else None)
@@ -1018,7 +1035,7 @@ def partition_preview(body: PartitionPreview):
     return {
         "plan": result,
         "setup": candidate.model_dump(mode="json"),
-        "display": engineering.display(candidate),
+        "display": engineering.display(candidate, section=candidate.is_welt),
     }
 
 
@@ -1153,8 +1170,8 @@ def original_drawing(rid: UUID):
 
 
 @app.post("/api/display")
-def display(body: Project):
-    return engineering.display(body)
+def display(body: Project, section: bool = False):
+    return engineering.display(body, section=section)
 
 
 @app.post("/api/meshes", response_model=Job)
@@ -1167,7 +1184,7 @@ def create_mesh(body: Build):
             "This model has no drawing yet. Import a DXF or DWG at Import, assign the "
             "component roles and materials, then generate the mesh."
         )
-    if setup.dimension != "2D":
+    if setup.dimension != "2D" and not setup.is_welt:
         raise ValueError(
             "Mesh generation is available for 2D sections. The extrusion is a geometry preview."
         )
@@ -1192,7 +1209,10 @@ def save_fixture(jid: UUID, body: Fixture):
     row = store.job(jid)
     if row["mode"] != "MESH" or row["status"] != "Completed" or not row["mesh_digest"]:
         raise store.Conflict("Generate the mesh before reviewing its fixed nodes.")
-    labels = engineering.fixture.normalize(body.labels, mesh_artifact(jid))
+    mesh = mesh_artifact(jid)
+    labels = engineering.fixture.normalize(body.labels, mesh)
+    if mesh.get("welt") and {f"WS-1:{n}" for n in mesh["welt"]["base"]} != set(labels):
+        raise ValueError("The Welt base fixture is derived from the section origin.")
     # Compare and update under one SQLite write transaction. The pre-read above
     # is only a fast rejection; it is never the concurrency decision.
     return store.set_fixture_checked(
@@ -1249,7 +1269,7 @@ def create_deck(body: Deck):
             "This model has no drawing yet. Prepare the input deck only after importing a "
             "drawing, meshing it and reviewing the fixed nodes."
         )
-    if setup.dimension != "2D":
+    if setup.dimension != "2D" and not setup.is_welt:
         raise ValueError(
             "Input generation is available for 2D sections. The extrusion is a geometry preview."
         )
@@ -1325,6 +1345,14 @@ def submit(body: Submit):
                 "reusing the earlier request."
             )
         return prior
+    if setup.is_welt:
+        from integrations.abaqus.welt import deck_issue
+
+        issue = deck_issue(store.job_dir(str(body.deck)))
+        if issue == "deck.welt_stress":
+            raise store.Conflict("Prepare a new Welt input deck with stress output before submitting.")
+        if issue:
+            raise store.Conflict("Prepare a new Welt input deck with XY-face symmetry before submitting.")
     # A new run requires a saved .aqmodel binding. The output folder is derived
     # from that exact file's folder on the server; a caller-supplied folder can
     # never redirect it and a missing/stale binding cannot be bypassed.
@@ -1472,6 +1500,11 @@ def retry(jid: UUID):
     return store.retry(str(jid))
 
 
+@app.post("/api/jobs/{jid}/preview")
+def preview_running_job(jid: UUID):
+    return run_preview.snapshot(str(jid))
+
+
 @app.post("/api/jobs/{jid}/extract", response_model=Job)
 def extract_available(jid: UUID):
     """Queue one extraction-only attempt for an eligible terminal run.
@@ -1577,12 +1610,31 @@ def component_exports(jid: UUID, generation: int, frame: int, instances: str, sc
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@app.get("/api/jobs/{jid}/welt-export/{kind}", response_class=Response)
+def welt_geometry_export(jid: UUID, kind: Literal["solid.stl", "section-xy.dxf", "base-xz.dxf"],
+                         generation: int, frame: int, mirror: bool = False):
+    from services.welt_exports import export
+
+    index, data = _result_frame(jid, generation, frame)
+    try:
+        content = export(index, data, kind, mirror)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    suffix = "-mirrored" if mirror else ""
+    name = f"welt-{jid}-g{generation}-f{frame}{suffix}-{kind}"
+    media = "model/stl" if kind == "solid.stl" else "application/dxf"
+    return Response(content, media_type=media,
+                    headers={"Content-Disposition": f'attachment; filename="{name}"'})
+
+
 @app.get("/api/jobs/{jid}/profile.dwg", response_class=Response)
 def deformed_profile(jid: UUID, generation: int, frame: int, scale: float = 1.0):
     from integrations.dwg.profile import render
 
     index, data = _result_frame(jid, generation, frame)
     try:
+        if index.get("welt"):
+            raise HTTPException(422, "The 2D profile export requires a plane-stress result.")
         binary = render(index, data, scale)
     except dwg.DwgError as exc:
         raise HTTPException(422, str(exc)) from exc

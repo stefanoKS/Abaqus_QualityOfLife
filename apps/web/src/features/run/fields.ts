@@ -15,6 +15,7 @@ export type FieldId =
   | 'Umag'
   | 'U1'
   | 'U2'
+  | 'U3'
   | 'CNormf'
 
 export interface FieldSample {

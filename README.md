@@ -7,8 +7,7 @@ then inspect a run's saved setup, diagnostics and frame-by-frame results.
 画面の既定言語は日本語です。英語にも切り替えられます。Abaqus QOL is a local, single-user workbench; the
 interface defaults to Japanese and can be switched to English at any time.
 
-The first milestone targets **Abaqus/Standard 2024**, with plane stress and implicit dynamic panel
-closing. The same workspace displays straight 3D extrusions for selection and property assignment.
+Choose the simulation type beside **New model**. **2D compression** supports single and multiple W/S with shared panel motions. **3D Welt W/S followability** extrudes one seal section, bends its base along an arc and tangent, and reports the deformed shape and section height along its length. Partition the XY profile and assign its materials before sweeping. Set profile and lengthwise mesh sizes independently in mm. In run diagnostics, refresh the latest saved frame manually or enable an interval in minutes. The reference part was inspected with NX 2306 and the 3D runs used Abaqus/Standard 2026. [Welt operating instructions](docs/user-guide-en.md#3d-welt-ws-followability) · [日本語手順](docs/user-guide-ja.md#3d-ウェルト-ws-追従性)
 
 > Abaqus QOL is an independent internal tool. It is not affiliated with, endorsed by or supported by
 > Dassault Systèmes. "Abaqus" is a trademark of its owner and is used here only to describe the
@@ -27,7 +26,9 @@ If the update changes Python requirements or the npm lockfile, refresh the affec
 
 ## Start on Windows
 
-The simplest start is to double-click **`start-abaqus-qol.cmd`**. With Python 3.11+ and Node.js
+Double-click `create-abaqus-lite-shortcut.cmd` once to build `Abaqus-Lite.exe` and add **Abaqus-Lite** to your Windows desktop. The shortcut starts the workbench and checks the current branch’s configured GitHub upstream. It applies fast-forward updates, preserves local edits, and uses the local checkout when offline. If an analysis is active, the launcher keeps that session open. Open the shortcut again after the analysis finishes to apply the update. `Abaqus-Lite.exe --no-update` starts directly from disk.
+
+You can also double-click **`start-abaqus-qol.cmd`**. With Python 3.11+ and Node.js
 installed, the first launch creates the repository environment, installs the pinned dependencies,
 builds the browser bundle, starts the workbench and its worker, waits until `/api/health` reports
 ready, and opens the default browser. A second double-click reuses the running instance. If a
@@ -197,4 +198,4 @@ mesh-control change forces fixture review.
 
 The validation record includes licensed Abaqus/Standard 2024 synthetic door-only, oblique two-panel and bonded-partition cases. It records solver/extraction status, warnings, mesh and deck hashes, force basis and saved measurements for each case. The supported 2D workflow includes region partitioning, in-plane panel motion and independent friction coefficients. Physical correlation and mesh/time sensitivity require separate evidence for the setup of interest. [Engineering validation record](docs/engineering-validation.md)
 
-New submissions use Abaqus. The current 3D workflow supports previews. The illustrated manual is for the internal client audience. Earlier Git revisions contain proprietary CAD backups.
+New submissions use Abaqus. The Welt workflow generates and solves a 3D solid mesh. Older extrusion-preview models retain their original behavior. The illustrated manual is for the internal client audience. Earlier Git revisions contain proprietary CAD backups.

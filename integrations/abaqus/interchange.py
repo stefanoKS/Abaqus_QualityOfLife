@@ -632,7 +632,13 @@ def finish(directory, result, availability=None, require_frames=False):
         header.append("role")
     with tmp.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
-        writer.writerow(header)
+        if result.get("welt"):
+            writer.writerow(["step_time", "station_mm", "target_X_mm", "target_Y_mm", "target_Z_mm",
+                             "guide_X_mm", "guide_Y_mm", "guide_Z_mm", "distance_to_final_target_mm", "section_height_mm"])
+            for entry in result["welt"]["measurements"]:
+                writer.writerows([entry["time"], *r] for r in entry["rows"])
+        else:
+            writer.writerow(header)
         for row in result["history"]:
             signed = row.get("rf2")
             values = [

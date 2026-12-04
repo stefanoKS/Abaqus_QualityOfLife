@@ -9,6 +9,7 @@ import { mkdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, test, type Page } from './fixtures'
+import { selectSavePath } from './submit'
 import type { Job, Revision } from '../src/api'
 import { meshAndDeck } from './pipeline'
 
@@ -53,13 +54,8 @@ test('an unsaved model reads Save model and run… and publishes beside the mode
   const output = page.getByTestId('output-dir')
   await expect(output).toHaveAttribute('readonly', '')
   await expect(output).toHaveValue('')
+  await selectSavePath(page, join(folder, 'APLR.aqmodel'))
   await submit.click()
-
-  const dialog = page.getByTestId('save-as-dialog')
-  await expect(dialog).toBeVisible()
-  await dialog.getByLabel('Folder').fill(folder)
-  await dialog.getByLabel('File name').fill('APLR')
-  await dialog.getByTestId('save-as-confirm').click()
 
   // The successful save resumes the pending submit exactly once.
   await expect(page).toHaveURL(/#diagnostics\//, { timeout: 60000 })
@@ -95,10 +91,11 @@ test('cancelling Save model and run… queues zero analyses', async ({ page, req
   const revision = await createPrepared(request, 'Cancel and run')
   const before = (await (await request.get('/api/runs/page?page_size=100')).json()).total
   await openResults(page, revision)
+  await selectSavePath(page, '')
+  const picked = page.waitForResponse('**/api/files/pick?mode=save&**')
   await page.getByRole('button', { name: 'Save model and run…' }).click()
-  await expect(page.getByTestId('save-as-dialog')).toBeVisible()
-  await page.getByTestId('save-as-dialog').getByRole('button', { name: 'Cancel' }).click()
-  await expect(page.getByTestId('save-as-dialog')).toHaveCount(0)
+  await picked
+  await expect(page.getByTestId('submit')).toBeEnabled()
   const after = (await (await request.get('/api/runs/page?page_size=100')).json()).total
   expect(after).toBe(before)
   // The editable model remains open.

@@ -193,6 +193,13 @@ def start_extraction(launcher, job_dir, log_stream):
     return _start(launcher, ["python", "extract_odb.py"], job_dir, log_stream)
 
 
+def start_preview(launcher, workspace, log_stream):
+    # Only fixed internal filenames are passed through the Windows launcher.
+    for filename in ("preview_odb.py", "extract_odb.py", "interchange.py", "door_pressure.py"):
+        shutil.copyfile(HERE / filename, workspace / filename)
+    return _start(launcher, ["python", "preview_odb.py"], workspace, log_stream)
+
+
 def stop_process(process):
     """Terminate descendants of this worker's live Popen handle. Never rediscover by image name."""
     if process.poll() is not None:

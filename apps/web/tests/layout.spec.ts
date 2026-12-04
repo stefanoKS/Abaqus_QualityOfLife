@@ -7,6 +7,7 @@
 import { expect, test } from './fixtures'
 import { resolve } from 'node:path'
 import type { Revision } from '../src/api'
+import { settleViewport } from './viewport-ready'
 
 async function example(request: import('@playwright/test').APIRequestContext, name: string) {
   return (await (
@@ -124,6 +125,7 @@ test('an expanded assembly stays readable above the Results actions on a short d
   await tree.locator('[aria-expanded="false"]').first().click()
   const thirdChild = tree.locator('.children button').nth(2)
   await expect(thirdChild).toBeInViewport({ ratio: 1 })
+  await settleViewport(page)
 
   const canvas = page.getByTestId('vtk-viewport')
   const before = await canvas.boundingBox()

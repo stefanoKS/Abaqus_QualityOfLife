@@ -9,6 +9,7 @@ import { registerTestMaterials } from './libraryFixture'
  * This is input-deck evidence only. It does not launch a licensed solver; the
  * separate licensed packages are exercised by the export specs.
  */
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
 import { saveRevision } from './save'
@@ -180,13 +181,14 @@ async function runOtrWorkflow(page: Page, request: import('@playwright/test').AP
   return { revision: revisionId, deck: await page.getByTestId('deck-status').innerText() }
 }
 
-for (const file of ['OTR.dwg', 'OTR_single.dwg']) {
-  test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
+test.beforeAll(async ({ request }) => { await registerTestMaterials(request) })
 
-test(`${file} completes the normal workflow and prepares a two-step deck`, async ({
+for (const file of ['OTR.dwg', 'OTR_single.dwg']) {
+  test(`${file} completes the normal workflow and prepares a two-step deck`, async ({
     page,
     request,
   }) => {
+    test.skip(!existsSync(resolve('../../examples', file)), 'Original OTR drawing is unavailable in this checkout')
     test.setTimeout(240000)
     const result = await runOtrWorkflow(page, request, file)
     expect(result.deck).toContain('Input ready')

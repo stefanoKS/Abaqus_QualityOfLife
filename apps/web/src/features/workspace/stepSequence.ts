@@ -8,13 +8,13 @@
  */
 import type { Project } from '../../api'
 
-export type StepMode = 'door_only' | 'body_then_door'
+export type StepMode = 'door_only' | 'body_then_door' | 'welt_followability'
 
 export type StepPlan = {
   mode: StepMode
   counts: { seal: number; moving_panel: number; vehicle_body: number; unassigned: number }
   findings: { code: string; count: number }[]
-  steps: { id: string; name: string; role: 'door' | 'body' }[]
+  steps: { id: string; name: string; role: 'door' | 'body' | 'seal' }[]
 }
 
 export function stepPlan(project: Project): StepPlan {
@@ -30,6 +30,12 @@ export function stepPlan(project: Project): StepPlan {
     }
   }
   const findings: StepPlan['findings'] = []
+  if (project.formulation === 'welt_followability') {
+    if (counts.seal !== 1 || project.components.length !== 1) {
+      findings.push({ code: 'welt.one_seal', count: counts.seal })
+    }
+    return { mode: 'welt_followability', counts, findings, steps: [{ id: 'followability', name: 'Followability', role: 'seal' }] }
+  }
   if (counts.unassigned) findings.push({ code: 'components.unassigned', count: counts.unassigned })
   if (!counts.seal) findings.push({ code: 'components.no_seal', count: 0 })
   if (!counts.moving_panel) findings.push({ code: 'components.no_moving_panel', count: 0 })

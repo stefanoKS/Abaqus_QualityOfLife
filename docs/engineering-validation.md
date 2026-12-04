@@ -1,5 +1,56 @@
 # Engineering validation
 
+## Deformed XY section and integration-point stress · 4 December 2026
+
+The supplied two-material Welt profile ran through the normal mesh, deck, Abaqus/Standard 2026 solve, ODB extraction and portable result workflow. This case retained its saved 1.0 mm profile and 2.8 mm longitudinal mesh settings. Mesh `fc278341-faeb-4339-9f64-b8bb38880ebe`, deck `b6eafc83-ed75-4a31-a456-a56260280cc0`, run `2ad04c90-11ac-4f7e-a68f-7cc15fc1dc63`.
+
+An independent Abaqus Python read recovered the native MISES invariant. All 207,570 published integration-point values across 11 frames matched the native invariant at the same instance, element and integration point. The maximum absolute difference was 0 MPa. The final frame contained 18,870 integration-point samples and peaked at 2.4661355 MPa in element WS-1:445, integration point 2. Chromium reopened the portable result, selected von Mises, displayed the MPa legend and switched back to displacement.
+
+The final-frame DXF downloaded from that viewer contained two closed polylines on global Z = 0, an exterior and one cavity. Their net area was 84.5424954 mm². An independent union of the 475 deformed ODB end faces had zero boundary distance and zero symmetric-difference area against the DXF at the precision of the comparison. NX 2306 imported the DXF as 197 line segments forming two closed loops. Every NX endpoint was at Z = 0 and the XY bounds matched the ODB within 10⁻⁶ mm. The supplied geometry, result and native comparison files are stored locally under `.local/welt-xy-stress-4941a10`. These checks establish output agreement with the ODB. Physical correlation still requires a measured seal.
+
+## Welt XY symmetry and geometry export · 4 December 2026
+
+A repeat of the supplied two-material case used the saved model, the 1.0 mm profile mesh and the 2.8 mm longitudinal maximum. A fresh two-CPU Abaqus/Standard 2026 solve applied `ZSYMM` to the 556 nodes on the Z = 0 end face. The Y-constrained base and XZ guide kept their previous definitions, with the origin guide’s U3 supplied once by symmetry. Mesh `f2730a36-9636-4f1b-8c2e-a668c58f1bb1`, deck `09509fd8-e6ef-448a-a21d-31e27ce30b66`, run `dc88692d-6971-4e3c-93cc-d595d875b61f`.
+
+An independent Abaqus Python read verified that the ODB symmetry set exactly matched the original Z = 0 nodes. Across 11 frames their maximum absolute U3 was 6.98 × 10⁻³⁶ mm or less. Maximum absolute in-plane U1 and U2 were 7.70739 and 2.19386 mm. For each station the check tracked its original XY-section nodes and recomputed max(Y + U2) − min(Y + U2). All 418 plotted heights agreed within 10⁻⁷ mm.
+
+Chromium reopened the published portable result and downloaded the final-frame simulated and mirrored shapes at actual displacement scale. Independent binary STL reads matched the deformed native coordinates to STL precision. Each edge belonged to two facets and the mirror contained no facets on the join plane. The global Y = 0 DXFs each contained one closed outline, with no internal mesh seams. Their areas agreed with the corresponding coplanar STL footprints within 0.00025 mm².
+
+| Final-frame export | STL facets | Signed material volume (mm³) | DXF footprint area (mm²) |
+|---|---:|---:|---:|
+| Simulated seal | 16,408 | 9,095.204 | 1,725.973 |
+| Mirrored assembly | 30,986 | 18,190.408 | 3,451.947 |
+
+NX 2306 imported both STLs as faceted bodies with these facet counts. It imported the DXFs as 110 and 184 line segments, respectively, with all endpoint Y coordinates equal to zero. The mirrored DXF spanned Z = −80.598978 to +80.598978 mm. The XZ setup diagram for L = 100 mm, R = 40 mm and α = 37.409141° agreed with the solver target endpoint (65.968019, 0, −70.218299) mm. The original material cards are illustrative. The local package and four exported files are under `.local/welt-symmetry-d918c6c/`.
+
+## Partitioned Welt profile and running-frame verification
+
+On 3 December 2026, NX 2306 opened the supplied reference part and reported L = 100 mm, R = 40 mm and α = 37.409141°. The supplied `WS.dwg` was split in the XY plane at Y = 1.5 mm before sweeping. Two illustrative neo-Hookean materials used C10 = 1.5 MPa in the base and 1.0 MPa above it, both with D1 = 0.05 MPa⁻¹ and density 1.1 × 10⁻⁹ tonne/mm³. The original hollow space remained open.
+
+Abaqus/Standard 2026 completed the two-CPU solve, extraction and portable publication. Mesh `078521f5-b857-48a7-a3d7-7641a930c102` used a nominal 1.0 mm section size and 2.8 mm longitudinal maximum. It contained 21,128 nodes, 16,280 C3D8RH bricks, 1,295 C3D6H wedges and 722 Y-constrained base nodes. The 37 intervals spanned 100 mm with a maximum of 2.75151 mm. No initial element-distortion warning appeared. Deck `f171ab3a-35de-4dcc-89b9-c5b6ed9d17e7` produced job `8e7fcafc-85b4-4d05-8f4d-0293f8858839`. An independent native ODB read reconstructed all 418 CSV rows across 11 frames. Maximum absolute base U2 was 1.58 × 10⁻³⁶ mm or less. The final guide error was at most 0.000003963 mm and the final section heights ranged from 14.84903 to 16.00594 mm. The straight guide chords summed to 99.993424 mm. Chromium reopened the model and result and downloaded a byte-identical station CSV (SHA-256 `cbb8751ceec6fd8a4887cd4e7b8e353199faaf59591a7b6a38b13534fa454882`).
+
+During the active solve, native preview requests first reported waiting, then returned increment 0 and increment 4 (0.1 s, maximum displacement 7.60385 mm). Both snapshots matched the published instance topology, every nodal displacement and all 38 heights at the same frame. A second licensed run, `604e3a2e-3f4a-4b6b-8678-c930ab44360f`, exercised manual refresh directly in Chromium on increment 4 at 0.1 s. Enabling a three-minute interval and advancing the browser clock requested a second native frame at increment 6 and 0.2 s. That run also completed final extraction and publication. A separate read on the completed two-door native ODB `cc9c99e3-6241-485c-8ca7-cf9f063f3b5c` matched the closing frame and 51 samples on each panel’s force–displacement curve. This checks the reader on both formulations. Physical correlation and a run on the target Abaqus 2024 release remain outstanding. The checked two-material model and result are stored locally under `.local/welt-supplied-profile-40f5d32/models/`.
+
+## 3D Welt W/S followability · 3 December 2026
+
+The supplied `WS.dwg` was imported locally as one hollow seal section. Its straight base crosses the drawing origin between CAD vertices. NX 1953 reported that the supplied reference part had been saved by a newer NX release. The DWG and the angle dimension in the supplied illustration provided the geometry and angle convention for these runs. L = 100 mm was selected for verification. R = 40 mm and α = 37.4° give a 52.6° turn and a 36.722 mm circular segment. The rest of the 100 mm is straight.
+
+All runs below used local Abaqus/Standard 2026 on two CPUs through the API, mesh worker, deck writer, solver, ODB extractor and portable result publisher. The material was illustrative neo-Hookean rubber with C10 = 1 MPa, D1 = 0.05 MPa⁻¹ and density 1.1 × 10⁻⁹ tonne/mm³. Each result contains the initial state and ten subsequent native frames.
+
+| Case and job | Nominal section size / longitudinal intervals | Nodes / solids / Y-constrained nodes | Maximum final guide error | Final section height range |
+|---|---|---|---|---|
+| Rectangular synthetic, L = 20 mm, R = 8 mm, `946411cd-f513-4e56-bb1b-d4fc74878daa` | 1.3 mm / 12 | 325 / 204 / 91 | 0.000000345 mm | 2.03997–2.14329 mm |
+| Supplied hollow section, `4e9d2c46-924c-4e2c-879c-38682cdfe232` | 1.3 mm / 24 | 14,350 / 11,520 / 425 | 0.000004681 mm | 14.84927–15.94612 mm |
+| Supplied hollow section, finer mesh, `1e015d3b-62a2-4732-ac7b-8b7e29d6f9e9` | 1.0 mm / 36 | 23,902 / 23,040 / 703 | 0.000004523 mm | 14.83008–15.78082 mm |
+
+**ODB comparison.** An independent Abaqus Python read reconstructed each guide position and each section height from native coordinates and `U` and compared all station/frame rows with the CSV. The final target was independently calculated from L, R and α. On the supplied section the maximum absolute base U2 at any saved frame was below 1.4 × 10⁻³⁶ mm. The nominal run’s target tip was (65.974151, 0, −70.210279) mm. The undeformed nominal mesh height was 14.89428 mm.
+
+The final finer-mesh repeat, `33ff0213-965c-451d-b0d4-88f90809b065`, used the explicit static Welt template. It reproduced the 37-station result and all 407 CSV rows agreed with the independent native ODB read. Chromium reopened its portable model and result, confirmed deck readiness, displayed the final 3D field and U3 selector, and downloaded a byte-identical station CSV. The model and sibling result are under `.local/welt-supplied-verified-b2e9175/models/`. The input-deck SHA-256 is `086ef1010fcc17e7cc9ccab8c5be7501b4e15f740c59b800ca16679ec6613867`. The station CSV SHA-256 is `8a94306e0b521574c0c577de73a95240aea89517fad942c7bd44b4bf6f26b3b8`.
+
+**Discretization.** The target developed length is 100 mm. Summing the guide’s straight chords gives 99.98934 mm on the nominal mesh and 99.99342 mm on the finer mesh. The nominal deck used 11,520 C3D8RH bricks. Abaqus flagged 48 initially distorted elements. The finer mesh used 16,452 C3D8RH bricks and 6,588 C3D6H wedges and had no element-distortion warning in the input report. Refining both mesh directions reduced peak final height by 0.16529 mm (1.04%) and minimum final height by 0.01918 mm. This is a two-mesh sensitivity comparison. Production acceptance needs the measured material law, installation dimensions, an agreed distortion metric and physical correlation.
+
+The first development deck (`e97c65f8-18ca-48d0-a0f5-5f15c3e4c8e6`) failed input processing because the Standard general-contact definition was placed inside the step. The successful decks define contact in model data. The native part, drawing, ODBs, databases and portable packages remain local. The target 2024 solver release has yet to be exercised for this formulation.
+
 The 29 November UI and documentation pass added no licensed case or physical measurement. Browser layout and file-binding reproductions are recorded in the [implementation report](implementation-report.md). The separate APLR partition case below is a licensed native run. For other engineering decisions, use the case-specific model, mesh, output and limitations recorded below.
 
 ## Single-set compatibility and 20 to 24 weatherstrips · 3 December 2026

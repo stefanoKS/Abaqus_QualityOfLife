@@ -74,6 +74,8 @@ def plan_from_metadata(directory):
 def plan_from_setup(setup):
     """Legacy fallback for a run queued before plans were persisted."""
     try:
+        if setup.get("formulation") == "welt_followability":
+            return normalise_plan([{"name": "Followability", "duration_s": 1.0}])
         motion = setup.get("motion") or {}
         if (setup.get("analysis") or {}).get("mode") == "body_then_door":
             body = (motion.get("body") or {}).get("duration")

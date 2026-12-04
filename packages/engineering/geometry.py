@@ -289,12 +289,15 @@ def face_polygon(face, curves):
     return orient(poly, sign=1)
 
 
-def display(project):
+def display(project, *, section=False):
     samples = sample_edges(project)
     faces_by_edge = defaultdict(list)
     primitives = []
     role = {c.id: c.role for c in project.components}
-    length = project.extrusion.length if project.dimension == "3D" else 0
+    length = project.extrusion.length if project.dimension == "3D" and not section else 0
+
+    if project.is_welt:
+        length = -length
 
     def add(entity, component, kind, points, cells, *, source=None, material=None):
         offset = project.motion.offset if role[component] == "moving_panel" else 0
@@ -360,6 +363,14 @@ def display(project):
                 source=face.id if face else edge.id,
                 material=face.material if face else None,
             )
+    if project.is_welt and length and primitives:
+        from .welt import position, stations
+        try:
+            path = [position(project.extrusion, s) for s in stations(project.extrusion)]
+        except ValueError:
+            path = []
+        if path:
+            add("welt-guide", project.components[0].id, "edge", path, [list(range(len(path)))])
     points = [point for obj in primitives for point in obj["points"]]
     bounds = (
         [

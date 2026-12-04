@@ -606,3 +606,25 @@ def test_reconciled_idle_instance_can_be_taken_over(monkeypatch):
     assert stopped == [8765]
     assert started == [(8765, False)]
     assert calls["count"] == 2
+
+
+def test_desktop_update_keeps_busy_workbench_running(monkeypatch, tmp_path):
+    monkeypatch.setenv("SEAL_DATA", str(tmp_path))
+    pid, port = 12345, 8765
+    monkeypatch.setattr(serve, "health", lambda _: {"pid": pid, "data": store.data_identity()})
+    monkeypatch.setattr(store, "read_instance", lambda: {"pid": pid, "port": port})
+    monkeypatch.setattr(serve, "active_jobs", lambda _: [{"activity": "active"}])
+    assert not serve.quiesce_workbench(port)
+
+
+def test_desktop_update_defers_if_worker_still_owns_data(monkeypatch, tmp_path):
+    monkeypatch.setenv("SEAL_DATA", str(tmp_path))
+    monkeypatch.setattr(serve, "health", lambda _: None)
+    monkeypatch.setattr(serve, "port_available", lambda _: True)
+    with_worker = ownership.FileLock(tmp_path / ownership.WORKER_LOCK)
+    assert with_worker.acquire()
+    try:
+        assert not serve.quiesce_workbench(8765)
+    finally:
+        with_worker.release()
+    assert serve.quiesce_workbench(8765)

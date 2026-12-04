@@ -1,5 +1,9 @@
 # Release checklist
 
+## Welt followability verification
+
+Run the license-free station/mesh/deck tests and the browser simulation-selector case. For a licensed check, import the section, partition the XY section and assign a material to each filled region. Record L, R, tangent angle, section size, lengthwise maximum spacing or interval count, and solver release. Compare the measured station spacings with the requested limit. Exercise manual refresh and a user-selected interval, then compare the displayed displacements and station heights with the corresponding completed native frame. Check the native U2 on the base and compare the guide XYZ and section heights against the exported CSV. Reopen the portable model and result. Record mesh sensitivity and physical comparison separately in the [engineering validation record](engineering-validation.md).
+
 ## Automated gates
 
 Run from the repository root. Every command must exit non-zero on failure.

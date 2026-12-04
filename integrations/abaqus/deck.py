@@ -1748,7 +1748,7 @@ def _hyperelastic_lines(block):
     return lines + _table(block.table)
 
 
-def material_cards(material, name):
+def material_cards(material, name, *, require_density=True):
     """Emit the exact submitted material definition.
 
     A card registered from a CAE library reproduces its source law, options,
@@ -1756,12 +1756,14 @@ def material_cards(material, name):
     instead of being substituted; a registered card alone is never evidence that
     its law is complete for this procedure.
     """
-    if material.density is None or material.density <= 0:
+    if require_density and (material.density is None or material.density <= 0):
         raise ValueError(
             f"Material {material.name!r} has no density. Add a density in a new "
             "registered library version before preparing an implicit-dynamics deck."
         )
-    lines = [f"*Material, name={name}", "*Density", scalar(material.density)]
+    lines = [f"*Material, name={name}"]
+    if material.density is not None:
+        lines.extend(["*Density", scalar(material.density)])
     if material.model == "linear_elastic":
         if (
             material.young is None
@@ -2393,6 +2395,9 @@ def solid_sections(project, nodes, ws, seal_nodes):
 
 
 def write_inp(project, mesh, fixture=None):
+    if project.is_welt:
+        from .welt import write_inp as write_welt
+        return write_welt(project, mesh, fixture)
     if mesh.get("component_instances"):
         from .multiple import write_assembly
         return write_assembly(project, mesh, fixture)

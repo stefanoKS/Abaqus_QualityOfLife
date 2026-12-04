@@ -1,5 +1,9 @@
 # Migration, backup, recovery and rollback
 
+## Welt model and result compatibility
+
+A new model defaults to 2D compression. Selecting 3D Welt at creation saves the dedicated formulation and path parameters. Old plane-stress and extrusion-preview files reopen in their saved formulations. Changing Welt path or mesh inputs requires a new swept mesh and regenerates its base constraint. Earlier Welt revisions without `extrusion.axial_size` keep their subdivision count and mesh identity. New Welt models start with 4 mm maximum longitudinal spacing. Users may switch back to subdivision count. Opening a run starts in manual refresh mode. Reading an in-progress frame creates a temporary reader workspace and does not change recovery or retry state. A submitted run retains its original mesh, guide, deck, ODB and extracted measurements. Solve recovery, extraction retry and portable result publication use the same job states as compression.
+
 ## Data location
 
 | Setting | Value |

@@ -35,7 +35,7 @@ def mesh_inputs(project: Project):
     force a remesh.
     """
     meshing = simplify.policy(project)
-    return {
+    inputs = {
         "dimension": project.dimension,
         "formulation": project.formulation,
         "plane": {
@@ -95,7 +95,7 @@ def mesh_inputs(project: Project):
         # existed stays valid and historical meshes remain reusable.
         **(
             {"analysis_mode": project.analysis.mode}
-            if project.analysis.mode != "door_only"
+            if not project.is_welt and project.analysis.mode != "door_only"
             else {}
         ),
         # The effective mesh-only simplification policy. Omitted when the plan
@@ -109,6 +109,12 @@ def mesh_inputs(project: Project):
             "recombine": project.mesh.recombine,
         },
     }
+    if project.is_welt:
+        sweep = project.extrusion.model_dump(exclude_none=True)
+        if project.extrusion.axial_size is not None:
+            del sweep["subdivisions"]
+        inputs["sweep"] = sweep
+    return inputs
 
 
 def mesh_compat(project: Project):

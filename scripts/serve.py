@@ -98,7 +98,8 @@ def ensure_dependencies():
         cwd=ROOT,
         capture_output=True,
     )
-    if probe.returncode == 0:
+    pending = ROOT / ".local" / "refresh-python-dependencies"
+    if probe.returncode == 0 and not pending.is_file():
         return
     print(f"{PRODUCT}: installing the pinned Python dependencies once…", flush=True)
     run(
@@ -113,6 +114,7 @@ def ensure_dependencies():
         ],
         cwd=ROOT,
     )
+    pending.unlink(missing_ok=True)
 
 
 def check_test_dependencies():
@@ -148,10 +150,13 @@ def ensure_web(rebuild=False):
             f"{PRODUCT}: the browser build is missing and Node.js is not on PATH.\n"
             "Install Node.js 20 or newer, then run start-abaqus-qol.cmd again."
         )
-    if not (WEB / "node_modules").is_dir():
+    pending = ROOT / ".local" / "refresh-web-dependencies"
+    if pending.is_file() or not (WEB / "node_modules").is_dir():
         print(f"{PRODUCT}: installing the browser dependencies once…", flush=True)
         lock = WEB / "package-lock.json"
         run([npm, "ci"] if lock.is_file() else [npm, "install"], cwd=WEB)
+        pending.unlink(missing_ok=True)
+        rebuild = True
     dist = WEB / "dist" / "index.html"
     sources = max(
         newest([WEB / "src", WEB / "assets"]),
@@ -486,6 +491,56 @@ def serve(port, test_data=None, browser=True):
         store.release_data_root(os.getpid())
 
 
+def quiesce_workbench(port):
+    """Quiesce only an identified, idle workbench running from this checkout."""
+    from services import ownership, store
+
+    root = store.root()
+    live = health(port)
+    if not live:
+        owner = ownership.FileLock(root / ownership.OWNER_LOCK)
+        if not port_available(port) or not owner.acquire():
+            return False
+        try:
+            return ownership.worker_lock_free(root)
+        finally:
+            owner.release()
+    record = store.read_instance() or {}
+    if (live.get("data") != store.data_identity() or record.get("pid") != live.get("pid")
+            or record.get("port") != port or active_jobs(port) != []):
+        return False
+
+    try:
+        import psutil
+    except ImportError:
+        return False
+
+    try:
+        api = psutil.Process(live["pid"])
+        worker = psutil.Process(record["worker_pid"])
+        server_script = Path(__file__).resolve()
+        # A Windows venv can put a forwarding python.exe between these two processes.
+        if (not any(Path(arg) == server_script for arg in api.cmdline()[1:])
+                or worker not in api.children(recursive=True)):
+            return False
+        args = worker.cmdline()
+        if args[1:4] != ["-m", "services.worker", "--stop-file"] or len(args) != 5:
+            return False
+        signal = Path(args[4])
+        if signal.parent.resolve() != root or not signal.name.startswith("stop-"):
+            return False
+        if active_jobs(port) != []:
+            return False
+        api.terminate()
+        signal.touch()
+        api.wait(timeout=10)
+        worker.wait(timeout=10)
+        signal.unlink(missing_ok=True)
+        return port_available(port) and ownership.worker_lock_free(root)
+    except (KeyError, OSError, psutil.Error):
+        return False
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=f"{PRODUCT} local workbench launcher")
     parser.add_argument("--port", type=int, default=DEFAULT_PORT)
@@ -497,6 +552,8 @@ def main(argv=None):
     parser.add_argument("--no-browser", action="store_true", help="Do not open a browser")
     parser.add_argument("--rebuild", action="store_true", help="Rebuild the browser bundle first")
     parser.add_argument("--prepare", action="store_true", help="Prepare dependencies and exit")
+    parser.add_argument("--update", action="store_true",
+                        help="Check the current Git branch for a fast-forward update before launch")
     args = parser.parse_args(argv)
 
     if args.test_data:
@@ -510,6 +567,26 @@ def main(argv=None):
         reexec_inside_venv()
         return 0  # Unreachable: os.execv replaces the process.
 
+    if args.update and not (args.status or args.prepare):
+        from checkout_update import update
+
+        files = update(ROOT, lambda: quiesce_workbench(args.port))
+        if files:
+            state = ROOT / ".local"
+            state.mkdir(exist_ok=True)
+            if {"requirements.txt", "requirements.lock.txt"}.intersection(files):
+                (state / "refresh-python-dependencies").touch()
+            if {"apps/web/package.json", "apps/web/package-lock.json"}.intersection(files):
+                (state / "refresh-web-dependencies").touch()
+            windows_launcher = {"scripts/windows/AbaqusLite.cs", "scripts/windows/Abaqus-Lite.ico",
+                                "create-abaqus-lite-shortcut.cmd"}
+            if os.name == "nt" and (ROOT / "Abaqus-Lite.exe").is_file() and windows_launcher.intersection(files):
+                run([os.environ["COMSPEC"], "/d", "/c", "create-abaqus-lite-shortcut.cmd", "--build-only"], cwd=ROOT)
+            # Load the newly fetched launcher and application code from disk.
+            forwarded = [a for a in (sys.argv[1:] if argv is None else argv) if a != "--update"]
+            if any(f.startswith("apps/web/") for f in files) and "--rebuild" not in forwarded:
+                forwarded.append("--rebuild")
+            return subprocess.call([sys.executable, str(Path(__file__).resolve()), *forwarded])
     ensure_dependencies()
     ensure_web(args.rebuild)
     if args.prepare:
@@ -524,6 +601,14 @@ def main(argv=None):
         else:
             print(f"{PRODUCT}: nothing is serving port {args.port}.")
         return 0
+    if args.update and existing and compatibility(existing) in {"different-api", "different-build"}:
+        if quiesce_workbench(args.port):
+            existing = None
+        else:
+            print("Abaqus-Lite: keeping the open workbench. Relaunch after its jobs have finished.")
+            if not args.no_browser:
+                webbrowser.open(f"http://127.0.0.1:{args.port}")
+            return 0
     if existing and compatibility(existing) == "current":
         print(
             f"{PRODUCT} is already running on http://127.0.0.1:{args.port} ({describe(existing)}). "

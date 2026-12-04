@@ -50,6 +50,7 @@ export interface ResultFrame {
   displacements: Record<string, number[][]>
 }
 export interface ViewResults {
+  guide?: number[][]
   instances: ResultInstance[]
   frame: ResultFrame | null
   /** Run-wide 6-value bounds recorded or derived from the result. */
@@ -340,6 +341,25 @@ type SurfaceSource = {
   displacements?: number[][]
 }
 
+const solidFaces: Record<string, number[][]> = {
+  C3D8: [[3,2,1,0],[4,5,6,7],[0,1,5,4],[1,2,6,5],[2,3,7,6],[3,0,4,7]],
+  C3D6H: [[2,1,0],[3,4,5],[0,1,4,3],[1,2,5,4],[2,0,3,5]],
+}
+solidFaces.C3D8RH = solidFaces.C3D8
+
+function exteriorElements(elements: SurfaceSource['elements']) {
+  if (!elements.some(e => solidFaces[e.type])) return elements
+  const outside = new Map<string, SurfaceSource['elements'][number]>()
+  for (const e of elements) {
+    for (const corners of solidFaces[e.type] ?? []) {
+      const face = corners.map(i => e.connectivity[i])
+      const key = [...face].sort((a, b) => a - b).join(',')
+      if (!outside.delete(key)) outside.set(key, { ...e, connectivity: face })
+    }
+  }
+  return [...outside.values()]
+}
+
 function instanceSurfaces(
   source: SurfaceSource,
   isResult: boolean,
@@ -361,7 +381,7 @@ function instanceSurfaces(
     string,
     { surface: Surface; indices: Map<number, number> }
   >()
-  for (const element of source.elements) {
+  for (const element of exteriorElements(source.elements)) {
     if (
       props.hidden?.some(
         (id) => id === element.component || id === element.entity
@@ -369,9 +389,8 @@ function instanceSurfaces(
     )
       continue
     const line = element.type === 'R2D2'
-    // The documented first results schema currently exposes 2D faces and rigid lines.
-    // Volume connectivity must go through an exterior-face extractor before rendering.
-    if (!line && !['CPS3', 'CPS4', 'CPS4R'].includes(element.type)) continue
+    // Solid connectivity has already been reduced to the exposed faces above.
+    if (!line && !solidFaces[element.type] && !['CPS3', 'CPS4', 'CPS4R'].includes(element.type)) continue
     if (!element.connectivity.every((id) => coords.has(id))) continue
     const cellValue = cellValues
       ? cellValues[source.instance]?.[element.id]
@@ -808,6 +827,10 @@ export function makeScene(props: ViewportProps): Scene {
     // separate display layer, independent of mesh edges, node markers and the
     // selected field, and they never become probe or pick targets.
     surfaces.push(...materialOutlineSurfaces(props))
+    if (props.results.guide?.length) {
+      surfaces.push({ key: 'welt-guide', kind: 'edge', points: props.results.guide,
+        cells: [props.results.guide.map((_, i) => i)], color: '#235ad7', meshEdges: false })
+    }
     return {
       surfaces,
       range,
@@ -816,7 +839,8 @@ export function makeScene(props: ViewportProps): Scene {
     }
   }
   const surfaces: Surface[] = []
-  if (props.mesh && props.dimension === '2D') {
+  const solidMesh = props.dimension === '3D' && !!props.mesh?.elements.some(e => solidFaces[e.type])
+  if (props.mesh && (props.dimension === '2D' || solidMesh)) {
     // Mesh surfaces are grouped by assembled instance. Continuum elements stay
     // on WS-1; every rigid profile is drawn on its own instance with its own
     // initial offset, so a bottom-mounted body is not shifted with the door.
@@ -873,6 +897,7 @@ export function makeScene(props: ViewportProps): Scene {
   for (const p of props.display?.primitives ?? []) {
     if (props.hidden?.some((id) => id === p.component || id === p.entity))
       continue
+    if (solidMesh && p.entity !== 'welt-guide') continue
     if (props.mesh && props.dimension === '2D' && p.kind === 'face') continue
     const preview = props.previewTranslation?.[p.component] ?? [0, 0]
     surfaces.push({
@@ -886,7 +911,7 @@ export function makeScene(props: ViewportProps): Scene {
       cad: { entity: p.entity, component: p.component, source: p.source },
       color:
         p.kind === 'edge'
-          ? '#354f55'
+          ? p.entity === 'welt-guide' ? '#235ad7' : '#354f55'
           : cadColor(p.source ?? p.entity, p.component, props.colors ?? {}),
       meshEdges: false,
     })

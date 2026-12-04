@@ -422,8 +422,8 @@ class MeshSpec(Model):
 class Analysis(Model):
     # Legacy door-only is the default so every historical revision keeps its
     # exact meaning. Version-4 setups derive this from the assigned roles.
-    mode: Literal["door_only", "body_then_door"] = "door_only"
-    template: Literal["implicit_dynamic_closing"] = "implicit_dynamic_closing"
+    mode: Literal["door_only", "body_then_door", "welt_followability"] = "door_only"
+    template: Literal["implicit_dynamic_closing", "static_welt_followability"] = "implicit_dynamic_closing"
     # Solver plane-stress thickness. It is fed to *Solid Section and the surface
     # interaction data and is never the reporting width.
     thickness: Positive = 1
@@ -445,7 +445,10 @@ class Analysis(Model):
 
 
 class Extrusion(Model):
+    axial_size: BoundedSize | None = None
     length: Positive = 18
+    radius: Positive = 40
+    tangent_angle: Annotated[float, Field(ge=0, le=180)] = 37.4
     subdivisions: Annotated[int, Field(ge=1, le=100)] = 4
 
 
@@ -481,7 +484,7 @@ class Project(Model):
     schema_version: int = 4
     name: Name
     dimension: Literal["2D", "3D"] = "2D"
-    formulation: Literal["plane_stress", "extrusion_preview"] = "plane_stress"
+    formulation: Literal["plane_stress", "extrusion_preview", "welt_followability"] = "plane_stress"
     units: Literal["N-mm-s-tonne"] = "N-mm-s-tonne"
     plane: Plane = Field(default_factory=Plane)
     # Counts are enforced by the model validator so an explicitly empty model can
@@ -499,6 +502,10 @@ class Project(Model):
     extrusion: Extrusion = Field(default_factory=Extrusion)
     analysis: Analysis = Field(default_factory=Analysis)
     source: Source
+
+    @property
+    def is_welt(self):
+        return self.formulation == "welt_followability"
 
     @property
     def is_empty(self):
@@ -572,7 +579,12 @@ class Project(Model):
     @model_validator(mode="after")
     def topology(self):
         if (self.dimension == "2D") != (self.formulation == "plane_stress"):
-            raise ValueError("Choose plane stress for 2D or extrusion preview for 3D.")
+            raise ValueError("Choose plane stress for 2D, or a Welt analysis or extrusion preview for 3D.")
+        if self.is_welt:
+            self.analysis.mode = "welt_followability"
+            self.analysis.template = "static_welt_followability"
+        elif self.analysis.mode == "welt_followability" or self.analysis.template == "static_welt_followability":
+            raise ValueError("Choose 3D Welt followability for a static Welt analysis.")
         if self.source.kind == "empty":
             if self.vertices or self.edges or self.faces or self.components or self.materials or self.selections:
                 raise ValueError(
@@ -651,7 +663,7 @@ class Project(Model):
             raise ValueError("Geometry changed. Rebuild selections and local mesh controls.")
         if self.mounting.selection not in {s.id for s in self.selections}:
             raise ValueError("Mounting selection no longer exists.")
-        if self.schema_version >= 4 and self.components:
+        if self.schema_version >= 4 and self.components and not self.is_welt:
             # The step sequence is derived from the assigned roles. An
             # incomplete or duplicated assignment stays door-only and becomes a
             # readiness finding instead of a partially built analysis.

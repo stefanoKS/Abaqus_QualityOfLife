@@ -9,6 +9,7 @@ import { registerTestMaterials, pinTestFoam } from './libraryFixture'
  */
 import { expect, test, type Page } from './fixtures'
 import { saveRevision } from './save'
+import { settleViewport } from './viewport-ready'
 import { meshAndDeck } from './pipeline'
 import type { Job, Revision } from '../src/api'
 
@@ -347,6 +348,7 @@ test('a centered through-guide crosses both walls including a straight spline', 
   const previewResponse = page.waitForResponse((response) =>
     response.url().includes('/api/partition/preview') && response.request().method() === 'POST',
   )
+  await settleViewport(page)
   await drawGuide(page, [-6, 0], [6, 0])
   const plan = (await (await previewResponse).json()).plan
   expect(plan.status).toBe('valid')

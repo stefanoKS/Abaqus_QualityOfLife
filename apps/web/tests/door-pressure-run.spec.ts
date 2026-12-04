@@ -12,6 +12,7 @@ import { mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
+import { selectSavePath } from './submit'
 import { saveRevision } from './save'
 import type { Display } from '../src/viewportModel'
 
@@ -148,12 +149,8 @@ test('licensed door pressure: deck, solve, CNORMF probe and spatial pressure', a
   mkdirSync(folder, { recursive: true })
   const submit = page.getByRole('button', { name: 'Save model and run…' })
   await expect(submit).toBeEnabled()
+  await selectSavePath(page, join(folder, 'Door pressure licensed.aqmodel'))
   await submit.click()
-  const saveAs = page.getByTestId('save-as-dialog')
-  await expect(saveAs).toBeVisible()
-  await saveAs.getByLabel('Folder').fill(folder)
-  await saveAs.getByLabel('File name').fill('Door pressure licensed')
-  await saveAs.getByTestId('save-as-confirm').click()
   await page.waitForURL('**/#diagnostics/*')
   const jobId = page.url().split('/').pop()!
   if (RUN_FILE) writeFileSync(RUN_FILE, jobId)

@@ -349,7 +349,23 @@ def _history(step, metadata, start_time, reference=None):
     return []
 
 
-def extract(odb, metadata, directory):
+def welt_measurements(welt, coords, displacement):
+    """Measurements on original material slices; preserve absent ODB samples."""
+    shifts = {row[0]: row[1:] for row in displacement.get("WS-1", [])}
+    rows = []
+    for i, (s, guide, target) in enumerate(zip(welt["stations"], welt["guide"], welt["target"])):
+        labels = [node + i * welt["stride"] for node in welt["section_nodes"]]
+        height = None
+        if all(n in shifts and n in coords for n in labels):
+            ys = [coords[n][1] + shifts[n][1] for n in labels]
+            height = max(ys) - min(ys)
+        xyz = [coords[guide][k] + shifts[guide][k] for k in range(3)] if guide in shifts and guide in coords else [None] * 3
+        error = math.dist(xyz, target) if xyz[0] is not None else None
+        rows.append([s, *target, *xyz, error, height])
+    return rows
+
+
+def instance_topology(odb, metadata):
     instances = []
     for name in odb.rootAssembly.instances.keys():
         inst = odb.rootAssembly.instances[name]
@@ -372,7 +388,19 @@ def extract(odb, metadata, directory):
                 ],
             }
         )
+    return instances
+
+
+def extract(odb, metadata, directory):
+    instances = instance_topology(odb, metadata)
     result = result_header(metadata, "ABAQUS", instances)
+    welt = metadata.get("welt")
+    if welt:
+        result["welt"] = {k: welt[k] for k in ("length", "radius", "tangent_angle", "reference_height", "target")}
+        result["welt"]["measurements"] = []
+        coords = {node[0]: node[1:] for inst in instances if inst["name"] == "WS-1" for node in inst["nodes"]}
+        result.update(history_description="Measured guide positions and deformed section heights by material station.",
+                      history_components=[], reporting_width_mm=None)
     reset_staging(directory)
     # The door profile axis is derived once from the ODB's own assembled R2D2
     # connectivity, so translating or rotating the door and changing frames or
@@ -501,6 +529,9 @@ def extract(odb, metadata, directory):
                     for key in sorted(requested - available)
                 },
             }
+            if welt:
+                rows = welt_measurements(welt, coords, displacement)
+                result["welt"]["measurements"].append({"time": total_time, "rows": rows})
             present_steps.add(step_id)
             if door.get("enabled"):
                 payload["door_pressure"] = _door_frame(fields, displacement, door)
@@ -540,7 +571,7 @@ def extract(odb, metadata, directory):
                         values = [row[key] for row in rows]
                         total[key] = sum(values) if None not in values else None
                     result["history"].append(total)
-            else:
+            elif not welt:
                 result["history"].extend(_history(step, metadata, step.totalTime))
         except Exception as error:  # noqa: BLE001 - a missing history keeps its reason
             skipped.append(
@@ -560,7 +591,7 @@ def extract(odb, metadata, directory):
             if profile.get("supported"):
                 profile["maximum_pressure_kpa"] = profile_max.get(profile.get("id"), 0.0)
     result["unavailable"].extend(sorted(requested - seen))
-    if not result["history"]:
+    if not welt and not result["history"]:
         result["unavailable"].append("Panel U2/RF2 history on a common time interval")
     result["skipped_frames"] = skipped
     result["gaps"] = [

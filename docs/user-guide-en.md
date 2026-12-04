@@ -15,7 +15,20 @@ until you press a key. If it identifies another checkout on the same port, check
 idle workbench from its own launcher window, then double-click the launcher in the intended checkout.
 No login is required.
 
-The internal OTR procedure covers material partitioning, node constraints and the supplied simulation result. Read the [Japanese PDF](manual/internal/simulation-guide-ja.pdf). To revise a figure, open the [Word master](manual/internal/simulation-guide-ja.docx), replace the image using the adjacent `figures` folder, and export the PDF.
+The illustrated internal manual covers the OTR compression case. Read the [Japanese PDF](manual/internal/simulation-guide-ja.pdf). To revise a figure, open the [Word master](manual/internal/simulation-guide-ja.docx), replace the image using the adjacent `figures` folder, and export the PDF.
+
+## 3D Welt W/S followability
+
+1. On the dashboard, choose **3D Welt W/S followability** beside **New model**, then create the model. Choose **2D compression (single or multiple W/S)** for a closing simulation with door or body panels.
+2. Import a DXF or DWG of one connected seal cross-section in the XY plane. Place the drawing origin on its exposed, straight horizontal base at Y = 0. It may lie between two CAD vertices. In **Components**, select a filled region in the flat XY view. Use **Partition region**, draw the guides or enter their coordinates, preview the cut, and apply it. In **Materials**, assign a library material to each resulting region. These regions share nodes across the swept interface. Cavities stay empty.
+3. In **Mesh**, enter extrusion length and bend radius in mm, and final tangent angle in degrees. Set **Profile mesh size** for the XY section and **Lengthwise mesh size** for the maximum spacing along the extrusion, both in mm. Use the **2D** view to pick individual edges for local sizing and **3D** to inspect the swept solid. **Lengthwise mesh control** also supports an interval count. Older saved models reopen with their original count. The initial seal extends along −Z. The angle is measured from +X toward −Z. At 90° the seal stays straight. At 37.4° it turns 52.6° toward +X. Angles above 90° bend toward −X. The blue line shows the final path. Allow enough length for the arc; the remainder becomes a straight tangent.
+4. Generate the mesh. The workbench holds Y on the swept base and drives the line through the origin to its prescribed stations. The other nodes are free to warp. Save the model, then open **Results**, prepare the input deck and submit to Abaqus.
+5. During an Abaqus run, open its diagnostics and select **Refresh result now** to see the latest saved displacement frame and the section-height curve. Refresh is manual by default. Enable **Refresh automatically** and enter an interval in whole minutes (for example 2 or 3) to refresh while this view is open. A frame becomes available after Abaqus writes it. If the database is busy, the last readable frame stays on screen. For 2D compression the preview shows the active step’s panel force versus displacement when available.
+6. When final extraction finishes, open the saved result and move the frame slider. The viewport shows the displaced solid. The height graph uses the largest minus the smallest deformed Y in each original material section. Use **Download station measurements (CSV)** for all frames, including the final target, measured guide XYZ, distance to the final target and height in mm. In intermediate frames the guide is still moving.
+7. Select **von Mises** to view stress on the deformed solid in MPa. Each element shows its largest measured integration-point value. For an older displacement-only result, prepare a fresh deck and rerun to obtain stress.
+8. Under **Geometry to export**, select **Deformed XY section at Z = 0 (DXF)** to download the current frame’s cross-section in global X and Y at actual displacement scale. Closed outlines preserve cavities. Choose **Whole solid (STL)** for the 3D surface.
+
+The prescribed path has the same developed length as the extrusion. Straight element chords approximate the arc. Refine the profile mesh and lengthwise spacing to check sensitivity. Because the guide motion is prescribed, use the free section’s distortion or height change and your engineering acceptance criteria to judge followability.
 
 ## 1. Layout
 
@@ -669,7 +682,7 @@ output for design decisions or material-model validation.
 
 ## 7. Known limitations
 
-- Analysis is 2D plane stress only. 3D is preview only.
+- Compression uses 2D plane stress. The dedicated 3D Welt analysis supports one extruded seal with an arc-and-tangent guide. Historical 3D preview models open as previews.
 - Deformable regions use CPS3 / CPS4R. The door and, in two-step analyses, the body use R2D2 rigid elements.
 - Contact is hard. Door ↔ seal, body ↔ seal and seal ↔ self coefficients are independent; the interior
   bonded partition seam is not exposed and rigid-to-rigid contact is excluded.
