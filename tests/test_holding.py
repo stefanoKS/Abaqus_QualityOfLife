@@ -138,3 +138,49 @@ def test_wall_endpoint_api_checks_owner_stale_base_and_readiness(monkeypatch, tm
         assert store.revision(original["id"])["setup"] == original["setup"]
         ready = client.get("/api/revisions/" + saved.json()["id"] + "/readiness").json()
         assert ready["steps"]["mode"] == "holding_force"
+
+
+def test_reopened_wall_collision_is_blocked_by_readiness_and_writer(monkeypatch, tmp_path):
+    from services import store, readiness
+    p = section()
+    mesh = generate_mesh(p)
+    # Editing or opening saved CAD must get the same protection as wall drawing.
+    for v in p.vertices:
+        if v.id.startswith("holding-wall-1"):
+            v.xyz = (-0.25, 3.0 if v.id.endswith("a") else 4.0, 0)
+    with pytest.raises(ValueError, match="must not intersect"):
+        validate_setup(p)
+    with pytest.raises(ValueError, match="must not intersect"):
+        deck.write_inp(p, mesh)
+    monkeypatch.setenv("SEAL_DATA", str(tmp_path))
+    store.initialize()
+    rev = store.save(p.model_dump(mode="json"))
+    doc = readiness.evaluate(rev["id"])
+    assert not doc["can_prepare"]
+    assert "holding.wall_collision" in [i["code"] for i in doc["findings"]]
+
+
+@pytest.mark.parametrize("angle", [-90, 30])
+def test_continuous_guided_sweep_checks_insertion_and_overwithdrawal(angle):
+    from packages.engineering.holding import wall_path_issues
+    p = section()
+    # A wall wholly below the initial panel intersects only the middle of the
+    # swept path; no sampled-endpoint-only check can find this.
+    p = with_walls(p, [((-0.25, 3.05), (-0.25, 3.15)), ((5, -1), (5, 3))])
+    for v in p.vertices:
+        x, y, z = v.xyz
+        theta = math.radians(angle + 90)
+        v.xyz = [x * math.cos(theta) - y * math.sin(theta), x * math.sin(theta) + y * math.cos(theta), z]
+    p.motion.angle = angle
+    assert wall_path_issues(p)[0]["severity"] == "warning"
+    validate_setup(p)  # free transverse motion remains possible, not guaranteed
+    p.analysis.holding.transverse = "guided"
+    with pytest.raises(ValueError, match="guided"):
+        validate_setup(p)
+    # Move in the opposite direction initially: collision occurs only after
+    # withdrawal passes the initial position.
+    p.motion.angle = angle + 180
+    p.motion.stroke = 0.1
+    p.analysis.holding.withdrawal_stroke = 0.6
+    with pytest.raises(ValueError, match="guided"):
+        validate_setup(p)

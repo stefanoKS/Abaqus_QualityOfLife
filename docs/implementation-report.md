@@ -1,3 +1,15 @@
+## Simulation preflight and failure diagnosis · 10 December 2026
+
+Holding readiness and deck preparation now share initial rigid-wall intersection checks, including reopened models. The sampled rigid panel profile is swept continuously over the full insertion/withdrawal displacement range. Guided contact with a retaining wall is a blocker; the same nominal path with free transverse motion is a conditional warning, not a prediction of its contact-driven trajectory.
+
+New analysis submissions recheck saved-revision readiness and prepared input/mesh digests plus readable extraction metadata. Missing or changed artifacts are reported before queueing. Existing saved-file, stale-deck, superseded-mesh and fixture conflict checks retain their specific errors; exact accepted-request replay remains idempotent. Historical runs and original artifacts stay immutable.
+
+Terminal diagnostics classify reported license, disk, distortion, constraint/singularity, increment-convergence, external interruption and other input/process failures before the generic exit-code message. Japanese and English guidance appears alongside the original diagnostic. Successful solves are not rejected merely for a singularity warning. No automatic solver restart, tolerance relaxation or physical-input modification is introduced.
+
+Local log inspection found older OTR cutback failures and an earlier Welt contact keyword placement error; the current writers already emit contact as model data. Read-only replay identified four archived OTR convergence failures and preserved both successful holding cases. This delivery does not establish a deeper physical root cause for those historical OTR models or guarantee convergence. No new licensed solve or numerical sensitivity/physical correlation study was run.
+
+Verification: final Python suite **617 passed, 32 skipped** (259.75 s). All 16 distinct selected holding/readiness/progress/dashboard browser checks passed: the combined run passed 15, and the five-test readiness rerun passed after two stale UI text assertions were aligned with the existing message. Typecheck, production build, translation parity (1,348 keys), encoding and git diff checks passed. Release `188ad1a53ba2` is built; the production workbench was not restarted.
+
 ## Holding-force workflow · 10 December 2026
 
 The new 2D holding-force model imports the weatherstrip and insertion panel, reuses bonded material partitions, and lets the operator draw and edit two retaining walls. Mesh-node selection supplies an insertion-only restraint; Withdrawal releases it while keeping both walls fixed. The panel can move freely transverse to its insertion axis or follow a guide. Results open on Withdrawal and report the maximum sampled signed withdrawal resistance and its travel, with archived raw components and explicit reporting-width scaling. Both language guides describe the workflow.

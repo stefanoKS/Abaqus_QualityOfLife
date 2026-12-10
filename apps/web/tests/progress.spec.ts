@@ -222,3 +222,14 @@ test('a failed extraction never looks complete', async ({ page }) => {
   await expect(page.getByTestId('extraction-failed')).toBeVisible()
   await expect(page.getByRole('progressbar')).not.toHaveAttribute('aria-valuenow', '100')
 })
+
+
+test('terminal solver cause is localized while original evidence stays visible', async ({page}) => {
+  const diagnostic = '[solver.convergence] Abaqus exhausted increment convergence. Evidence: TOO MANY ATTEMPTS MADE FOR THIS INCREMENT'
+  await mount(page, baseJob({status:'Failed',solver:'Failed',extraction:'Pending',diagnostic,exit_code:1}))
+  await expect(page.getByText(/Abaqus exhausted increment convergence. Inspect/)).toBeVisible()
+  await expect(page.getByTestId('solver-failure-evidence')).toContainText('TOO MANY ATTEMPTS MADE FOR THIS INCREMENT')
+  await page.getByRole('button',{name:'Switch interface to 日本語'}).click()
+  await expect(page.getByText(/増分の収束試行が上限に達しました/)).toBeVisible()
+  await expect(page.getByTestId('solver-failure-evidence')).toContainText('TOO MANY ATTEMPTS MADE FOR THIS INCREMENT')
+})

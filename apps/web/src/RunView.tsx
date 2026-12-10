@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { artifact, displayMetadata, elapsed, err, go, request, type Job, type Revision } from './api'
 import { Badge, JobActions } from './Dashboard'
+import { solverFailureMessage } from './features/workspace/solverDiagnostic'
 import { sectionPlaneMessage } from './features/workspace/importDiagnostic'
 import Viewport from './Viewport'
 import type { Picked, ResultFrame, ResultInstance } from './viewportModel'
@@ -1877,7 +1878,7 @@ export function RunView({
           )}
           {!!job.diagnostic && (
             <span className="error-text" data-testid="partial-diagnostic">
-              {sectionPlaneMessage(t, job) ?? job.diagnostic}
+              {sectionPlaneMessage(t, job) ?? solverFailureMessage(t, job.diagnostic) ?? job.diagnostic}
             </span>
           )}
           <button type="button" onClick={() => go('diagnostics/' + id)}>
@@ -2863,7 +2864,8 @@ export function RunView({
               <h2>{labelFrom(t, 'phase', job.phase)}</h2>
               {job.diagnostic && (
                 <>
-                  <p className="error-text">{sectionPlaneMessage(t, job) ?? job.diagnostic}</p>
+                  <p className="error-text">{sectionPlaneMessage(t, job) ?? solverFailureMessage(t, job.diagnostic) ?? job.diagnostic}</p>
+                  {solverFailureMessage(t, job.diagnostic) && <pre className="log" data-testid="solver-failure-evidence">{job.diagnostic}</pre>}
                   <button
                     type="button"
                     onClick={() => setLogFile(sourceLog(job))}

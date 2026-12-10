@@ -1,5 +1,14 @@
 # Engineering validation
 
+## Preflight and archived failure replay · 10 December 2026
+
+Read-only inspection found terminal increment-convergence errors in archived synthetic OTR jobs fbd8a4c8-bcdc-4230-bc5a-eefbacf4903a, d1341611-0fb4-4aef-a569-bdc4d2451fbe, b91d5c1e-1ddf-4b6c-8841-b46c9e55ba06 and 987d8478-eb72-40a3-8c88-870062d72f9d. The new failure classifier identifies all four as convergence failures even with a nonzero launcher exit. The tails show repeated cutbacks and displacement-correction/convergence failures; they do not uniquely determine the physical cause. The older Welt e97c65f8-18ca-48d0-a0f5-5f15c3e4c8e6 data file reported contact outside model data; current writers already place it in model data.
+
+Both previously verified holding runs e52d5ce4-370b-4a2d-bda5-231e65c028f4 and 3a278913-f2c1-418d-973e-d12ef8454dac retain successful solver evidence under the new classifier. Both archived setups also pass the new geometry checks without warnings, and generating their decks in memory reproduces the archived input text exactly. Existing outputs were read only. No new Abaqus solve, extraction, force measurement, convergence study or physical correlation was performed in this preflight delivery.
+
+Synthetic software regressions exercise continuous guided wall collision during insertion and over-withdrawal at -90° and 30°, free-transverse warnings, saved-model initial intersections, damaged prepared artifacts rejected before queueing, and failure evidence/localization. These are prevention and diagnostic checks, not solver-success guarantees.
+
+
 ## Holding-force workflow · 10 December 2026
 
 The supplied METAL_34_04_030_07.inp was inspected locally, not solved or uploaded. New holding models use 2D plane stress, a bonded internal metal material region when supplied, a moving rigid insertion panel and two fixed straight retaining walls. They preserve the deformed state from Insertion into Withdrawal and release only the insertion-only weatherstrip fixture. Free transverse panel motion matches the reference; guided motion is an explicit alternative. Global RP history components are requested explicitly even for an oblique insertion axis ([Abaqus NODE OUTPUT](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-nodeoutput.htm)). Named panel/seal, wall/seal and self-contact pairs use independently editable coefficients; all default to 0.7.

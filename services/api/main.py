@@ -1420,6 +1420,15 @@ def submit(body: Submit):
         model_sha=body.model_sha,
         output_dir=body.output_dir,
     )
+    # Keep saved-file and transactional deck/fixture conflict messages first.
+    # Otherwise enforce the same engineering and artifact gates as the browser.
+    from services import readiness
+    preflight = readiness.evaluate(str(body.revision))
+    legacy_conflicts = {"deck.missing", "deck.preparing", "deck.failed",
+                        "deck.superseded_mesh", "deck.stale_fixture"}
+    has_deck_conflict = any(issue["code"] in legacy_conflicts for issue in preflight["submit_issues"])
+    if not preflight["can_submit"] and not has_deck_conflict:
+        raise store.Conflict(_action_message(preflight, "submit"))
     job = store.submit(
         str(body.revision),
         body.name,

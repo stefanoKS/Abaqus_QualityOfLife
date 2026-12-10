@@ -39,7 +39,7 @@ def assess(project, mesh):
         return {"mode": "holding_force", "issues": [], "panels": [], "door": None, "body": None,
                 "basis": "holding_force"}
     except ValueError as exc:
-        return {"mode": "holding_force", "issues": [{"code": "holding.invalid", "stage": "components",
+        return {"mode": "holding_force", "issues": [{"code": getattr(exc, "code", "holding.invalid"), "stage": getattr(exc, "stage", "components"),
                 "message": str(exc), "details": {"detail": str(exc)}}], "panels": []}
 
 

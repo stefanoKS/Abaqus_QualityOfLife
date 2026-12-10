@@ -1,5 +1,16 @@
 # Abaqus QOL release status
 
+## Simulation preflight and actionable failures · 10 December 2026
+
+Added holding wall intersection/path checks to readiness and deck preparation, prepared-artifact checks and shared engineering readiness before new submissions, and localized terminal failure guidance with raw evidence preserved. Saved-file/deck/fixture conflicts keep their established errors. No automatic solver retries or changes to physics/tolerances; original artifacts remain immutable. Both user guides and the validation/report records were updated.
+
+Verification: final Python suite **617 passed, 32 skipped** (259.75 s). All 16 distinct selected holding/readiness/progress/dashboard browser checks passed: the combined run passed 15, and the five-test readiness rerun passed after two stale UI text assertions were aligned with the existing message. Typecheck, production build, translation parity (1,348 keys), encoding and git diff checks passed. Release `188ad1a53ba2` is built; the production workbench was not restarted.
+
+Read-only replay classified four historical OTR increment-convergence failures and preserved two successful holding runs. Both archived holding setups pass the new preflight without warnings and reproduce their original deck text exactly. No new licensed solve or convergence/physical-correlation claim.
+
+Next executable slice: load the production-intent holding drawing and measured materials/wall positions; use readiness to correct any intersections, review the temporary fixture and transverse freedom, then run and inspect the first failing increment if convergence stops. A specific current failed model/run is needed to identify and verify any further numerical correction. Keep supplied/native artifacts local.
+
+
 ## Holding force and OTR GitHub delivery · 10 December 2026
 
 Implemented 2D holding force with DWG/DXF import, existing bonded rubber/metal material regions, two drawable/editable fixed retaining walls, insertion-only mesh-node restraint, continuous Insertion/Withdrawal steps, arbitrary in-plane insertion direction and free/guided transverse motion. Results open on Withdrawal and show the maximum recorded signed withdrawal reaction and its displacement, with unchanged raw components and explicit force normalization. Both language guides were updated. Wall changes create revisions and invalidate meshes; submitted evidence stays immutable.

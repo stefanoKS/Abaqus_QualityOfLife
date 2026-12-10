@@ -191,7 +191,7 @@ export const ja = {
   'readiness.deck.stale_fixture':
     'デッキ生成後に固定ノードが変更されています。Mounting を確認し、デッキを生成し直してください。',
   'readiness.run.active': '実行 {job} は {status} です。',
-  'readiness.run.failed': '直前の実行 {job} は失敗しました。診断を確認して再投入してください。',
+  'readiness.run.failed': '直前の実行 {job} は失敗しました。報告された原因を確認・修正してから再実行してください。{detail}',
   'readiness.revision.historical': '設定を編集するには現在のモデルを開いてください。',
 
   'nav.workspace': '作業画面',
@@ -1510,6 +1510,18 @@ export const ja = {
   'holding.peakHelp': "記録された引抜き反力の符号付き最大値です。途中結果は完了した保持力測定ではありません。表示軸の反転はこの値に影響しません。",
   'holding.noPeak': "引抜き反力の測定値がありません。",
   'readiness.holding.invalid': "保持力にはウェザーストリップ1個、挿入パネル1個、直線の保持壁2本が必要です。形状と正の挿入ストロークを確認してください。",
+  'readiness.deck.artifact_invalid': "作成済みの入力・メッシュ・メタデータが欠落、破損、または変更されています。入力デッキを再作成してから実行してください。",
+  'readiness.holding.wall_collision': "保持壁には長さが必要です。壁同士、または挿入パネルと交差しないように初期位置を修正してください。",
+  'readiness.holding.wall_path': "挿入・引抜き経路が保持壁に接触または交差します。横方向を拘束する場合は壁の位置またはストロークを修正してください。横方向自由の場合は条件付きの警告です。意図した横方向の動きを確認してください。",
+  'solver.failure.license': "ライセンスを取得できませんでした。ライセンスサービスと利用権限を確認してから新しい解析を実行してください。",
+  'solver.failure.disk': "ソルバーがディスク容量不足を報告しました。解析保存先とスクラッチ領域の空き容量を確保してから再実行してください。",
+  'solver.failure.distortion': "失敗した解析で要素の過大変形が報告されました。最後に収束したフレーム、局所メッシュ、移動量を確認し、該当領域のメッシュと接触条件を見直して入力を再作成してください。",
+  'solver.failure.constraints': "失敗した解析で拘束または特異性の問題が報告されました。該当する節点・自由度、未接続領域、固定条件、競合する拘束を確認してください。",
+  'solver.failure.convergence': "増分の収束試行が上限に達しました。最後に収束したフレームと接触変化を確認し、材料・固定条件・メッシュ・ストロークを見直してください。初期増分を小さくするだけでは解決しない場合があります。",
+  'solver.failure.terminated': "外部からソルバーが停止されました。キャンセル操作とプロセス状態を確認してから別の解析を開始してください。",
+  'solver.failure.input_or_analysis': "Abaqusが入力または解析エラーを報告しました。元の診断ログを読み、該当入力または最後に収束した状態を確認してから再実行してください。",
+  'solver.failure.process': "Abaqusプロセスがエラー終了しました。solver.logとanalysis.logで原因を確認してから再実行してください。",
+  'solver.failure.incomplete': "正常終了の記録がありません。診断とプロセス状態を確認してください。途中のODBが存在しても解析完了とは限りません。",
 } as const
 
 export type TranslationKey = keyof typeof ja

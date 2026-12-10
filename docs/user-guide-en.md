@@ -1,5 +1,16 @@
 # Abaqus QOL user guide
 
+## Checks before a simulation
+
+Prepare and Submit use the same saved-revision checks. Submission rechecks the reviewed deck, mesh and extraction metadata; if a file is missing or changed, prepare a new deck. Repeating an already accepted submission keeps its original job.
+
+For holding force, retaining walls must not intersect each other or the initial insertion panel. The complete insertion and withdrawal path is checked against both walls. A collision on a guided path blocks preparation; free transverse motion produces a conditional warning because the actual sideways movement depends on contact. Correct the wall placement or intended motion, then review the setup again.
+
+If a run fails, open Diagnostics. It now distinguishes reported license, disk, element distortion, constraint/singularity, convergence and external interruption problems, with the original solver evidence retained. Review the last converged frame and named node/element where available. Correct the cause and prepare a new deck when setup changes; do not repeatedly submit unchanged inputs expecting a different result. Extraction-only recovery remains available when native results exist.
+
+These checks prevent identifiable setup and artifact errors. They do not guarantee nonlinear convergence or establish mesh/rate sensitivity or physical accuracy. No automatic change to friction, material, mounting, stroke or solver tolerances is made.
+
+
 ## Set up a drawing with an MCP agent
 
 For single W/S compression, give the agent the registered material name for each seal region, the specified mounting and motion, and the requested CPU count (default 1). For example, “Run with 4 CPUs. When extraction completes, open the results in my browser at ×2 and report the final door closing load with units.” A local `.aqresult` can also be opened by path. The load readout distinguishes the archived reaction projected along the closing direction from the display-scaled value.

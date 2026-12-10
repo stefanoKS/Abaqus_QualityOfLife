@@ -48,7 +48,7 @@ test('a valid edit replaces the current head automatically and Prepare follows i
   const submit = page.getByTestId('submit')
   await expect(prepare).toBeEnabled()
   await expect(submit).toBeDisabled()
-  await expect(page.getByTestId('submit-reason')).toContainText('No input deck')
+  await expect(page.getByTestId('submit-reason')).toContainText('Prepare an input deck')
 
   // The ordinary workspace no longer offers a manual Save revision gesture.
   await expect(page.getByRole('button', { name: 'Save revision' })).toHaveCount(0)
@@ -118,7 +118,7 @@ test('a valid edit replaces the current head automatically and Prepare follows i
   await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '4')
   await expect(prepare).toBeEnabled()
   await expect(submit).toBeDisabled()
-  await expect(page.getByTestId('submit-reason')).toContainText('No input deck')
+  await expect(page.getByTestId('submit-reason')).toContainText('Prepare an input deck')
 })
 
 test('a positive delta-Y motion from below the seal prepares and writes PANEL_RP, 2, 2, 3', async ({

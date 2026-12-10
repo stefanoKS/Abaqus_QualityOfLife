@@ -339,28 +339,14 @@ def solver_evidence(job_dir, exit_code):
     diagnostic = "\n".join(
         tail(directory / f) for f in ("analysis.msg", "analysis.dat", "analysis.log", "solver.log")
     )
-    license_error = re.search(
-        r"(?:licen[cs]e.*(?:denied|failed|error|unavailable)|"
-        r"(?:unable|failed|cannot|could not).*?(?:checkout|check out|licen[cs]e))",
-        diagnostic,
-        re.I,
-    )
-    if license_error:
-        return (
-            False,
-            "Abaqus license checkout failed. Check the configured license service and solver entitlements.",
-        )
-    if exit_code != 0:
-        return False, f"Abaqus launcher exited with code {exit_code}. Inspect solver diagnostics."
-    if re.search(
-        r"\*{3}(?:ERROR|FATAL)|THE ANALYSIS HAS NOT BEEN COMPLETED", diagnostic + status, re.I
-    ):
-        return (
-            False,
-            "Abaqus reported an analysis error. Inspect the status, message and data files.",
-        )
-    if not re.search(r"THE ANALYSIS HAS COMPLETED SUCCESSFULLY", status, re.I):
-        return False, "Missing Abaqus/Standard completion evidence in analysis.sta."
+    from .diagnostics import failure_message, RULES
+    evidence = diagnostic + "\n" + status
+    if exit_code != 0 or re.search(
+        r"\*{3}\s*(?:ERROR|FATAL)|THE ANALYSIS HAS NOT BEEN COMPLETED", evidence, re.I
+    ) or not re.search(r"THE ANALYSIS HAS COMPLETED SUCCESSFULLY", status, re.I):
+        return False, failure_message(evidence, exit_code)
+    if re.search(RULES[0][1], diagnostic, re.I):
+        return False, failure_message(diagnostic, exit_code)
     odb_path = directory / "analysis.odb"
     if not odb_path.is_file() or not odb_path.stat().st_size:
         return False, "Analysis completion reported but analysis.odb is missing or empty."

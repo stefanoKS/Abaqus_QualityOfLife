@@ -503,11 +503,13 @@ def evaluate(rid):
         except ValueError as exc:
             findings.append(finding("otr.path_invalid" if setup.is_otr else "welt.path_invalid", "mesh", BLOCKER, {"detail": str(exc)}))
     if setup.is_holding:
-        from packages.engineering.holding import validate_setup
+        from packages.engineering.holding import validate_setup, wall_path_issues
         try:
             validate_setup(setup)
+            for issue in wall_path_issues(setup):
+                findings.append(finding(issue["code"], issue["stage"], issue["severity"]))
         except ValueError as exc:
-            findings.append(finding("holding.invalid", "components", BLOCKER, {"detail": str(exc)}))
+            findings.append(finding(getattr(exc, "code", "holding.invalid"), getattr(exc, "stage", "components"), BLOCKER, {"detail": str(exc)}))
     for entry in role_issues:
         code = entry["code"]
         severity = BLOCKER
@@ -683,6 +685,10 @@ def evaluate(rid):
         )
     else:
         current_deck = latest_deck
+        from services.preflight import prepared_artifact_issue
+        artifact_issue = prepared_artifact_issue(current_deck)
+        if artifact_issue:
+            findings.append(finding(artifact_issue, "action", BLOCKER, artifact="job:" + current_deck["id"], actions=["submit"]))
         if setup.is_followability:
             from integrations.abaqus.welt import deck_issue
 
@@ -733,7 +739,7 @@ def evaluate(rid):
                 "run.failed",
                 "action",
                 WARNING,
-                {"job": latest_run["id"]},
+                {"job": latest_run["id"], "detail": latest_run.get("diagnostic") or ""},
                 artifact="job:" + latest_run["id"],
             )
         )

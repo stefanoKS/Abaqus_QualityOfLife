@@ -42,8 +42,8 @@ test('import, draw retaining walls, configure withdrawal, prepare and reopen', a
   await workflow.getByRole('button',{name:/^Components/}).click()
   await expect(page.locator('.seal-vtk-host')).toHaveAttribute('data-camera',/.+/)
   await page.getByRole('button',{name:'Draw two walls',exact:true}).click()
-  await point(page,-6,-5); await point(page,-6,5)
-  await point(page,6,-5); await point(page,6,5)
+  await point(page,-6,-5); await point(page,-6,3)
+  await point(page,6,-5); await point(page,6,3)
   await expect(page.getByTestId('holding-walls')).toContainText('2 / 2')
   await page.getByRole('button',{name:'Apply retaining walls'}).click()
   await expect.poll(async()=> (await (await request.get('/api/workspace/'+rev.project)).json()).setup.components.length).toBe(4)
@@ -66,6 +66,18 @@ test('import, draw retaining walls, configure withdrawal, prepare and reopen', a
   await workflow.getByRole('button',{name:/^Motion/}).click()
   await expect(page.getByLabel('Withdrawal stroke',{exact:false})).toHaveValue('4')
   await expect(page.getByLabel('Panel transverse motion')).toHaveValue('guided')
+  // A wall on the prescribed path is rejected even when loaded from a saved setup.
+  const collision = await request.post('/api/projects/'+rev.project+'/holding-walls',
+    {data:{base:rev.id,strokes:[[[-6,-5],[-6,5]],[[6,-5],[6,3]]]}})
+  expect(collision.ok(),await collision.text()).toBeTruthy()
+  const changed: Revision = await collision.json()
+  const ready = await (await request.get('/api/revisions/'+changed.id+'/readiness')).json()
+  expect(ready.can_prepare).toBe(false)
+  expect(ready.findings).toContainEqual(expect.objectContaining({code:'holding.wall_path',severity:'blocker'}))
+  await page.goto('/#workspace/'+changed.id)
+  await expect(page.getByText(/The panel path touches or crosses a retaining wall/).first()).toBeVisible()
+  await page.getByRole('button',{name:'Switch interface to 日本語'}).click()
+  await expect(page.getByText(/挿入・引抜き経路が保持壁に接触または交差します/).first()).toBeVisible()
 })
 
 

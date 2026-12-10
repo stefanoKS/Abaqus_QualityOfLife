@@ -188,7 +188,7 @@ export const en: Dictionary = {
   'readiness.deck.stale_fixture':
     'Fixed nodes changed after this deck was prepared. Review Mounting and prepare the deck again.',
   'readiness.run.active': 'Run {job} is {status}.',
-  'readiness.run.failed': 'The last run {job} failed. Read the diagnostic and submit again.',
+  'readiness.run.failed': 'The last run {job} failed. Review and correct the reported cause before retrying. {detail}',
   'readiness.revision.historical': 'Open the current model to edit its settings.',
 
   'nav.workspace': 'Workspace',
@@ -1526,4 +1526,16 @@ export const en: Dictionary = {
   'holding.peakHelp': "Maximum signed withdrawal resistance from the recorded samples; a partial run is not a completed holding-force measurement. Display axis flips do not change this value.",
   'holding.noPeak': "Withdrawal force measurements are unavailable.",
   'readiness.holding.invalid': "Holding force needs one weatherstrip, one insertion panel and two straight retaining walls. Check the geometry and use a positive insertion stroke.",
+  'readiness.deck.artifact_invalid': "The prepared input, mesh or metadata is missing, corrupt or changed. Prepare a new input deck before submitting.",
+  'readiness.holding.wall_collision': "Retaining walls must have nonzero length and must not intersect each other or the insertion panel. Correct their initial positions.",
+  'readiness.holding.wall_path': "The panel path touches or crosses a retaining wall during insertion or withdrawal. For guided motion, change the wall position or stroke. With free transverse motion this is a conditional warning; review the intended sideways freedom.",
+  'solver.failure.license': "License checkout failed. Check the license service and solver entitlement before submitting a new run.",
+  'solver.failure.disk': "The solver reported insufficient disk space. Free space on the job and scratch drives before retrying.",
+  'solver.failure.distortion': "The failed solve reported element distortion. Inspect the last converged frame, local mesh and travel; refine the affected region and review contact before preparing a new deck.",
+  'solver.failure.constraints': "The failed solve reported a constraint or singularity problem. Review the reported node/DOF, disconnected regions, mounting and competing constraints.",
+  'solver.failure.convergence': "Abaqus exhausted increment convergence. Inspect the last converged frame and contact changes; review materials, mounting, mesh and stroke. Reducing the initial increment alone may not solve the cause.",
+  'solver.failure.terminated': "The solver was interrupted externally. Check cancellation and process state before starting a separate run.",
+  'solver.failure.input_or_analysis': "Abaqus reported an input or analysis error. Read the original diagnostic, correct the reported input or inspect the last converged state before retrying.",
+  'solver.failure.process': "The Abaqus process exited with an error. Inspect solver.log and analysis.log for the cause before retrying.",
+  'solver.failure.incomplete': "Successful completion was not recorded. Inspect diagnostics and process state; a partial ODB does not establish completion.",
 }
