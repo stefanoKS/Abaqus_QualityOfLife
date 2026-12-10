@@ -441,6 +441,10 @@ These overlays are display-only: they never change the geometry, motion, contact
 
 ## 3. Materials
 
+**Material region** works in compression, holding force, Welt followability and OTR followability. Select each partition separately to assign sponge, solid rubber or an enclosed metal insert. Enclosed outlines remain empty until assigned a material; clearing that assignment restores the cavity and invalidates the previous mesh. For followability, assign on the XY section before sweeping: each material is carried along the full length with shared interface nodes. Genuine unfilled cavities remain empty throughout the sweep.
+
+
+
 Open the top-level **Materials** tab to manage the shared, versioned library. The workspace
 **Materials** stage only assigns a material to a region and shows the assigned version.
 

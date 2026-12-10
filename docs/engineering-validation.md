@@ -1,5 +1,13 @@
 # Engineering validation
 
+## Multipartition preparation in compression and followability · 11 December 2026
+
+Three synthetic browser cases exercise the shared Materials region selector in compression, Welt followability and OTR followability. The imported profile has adjacent sponge/rubber regions, an enclosed metal insert and a distinct empty cavity. Each case verifies the exact material assignments, a successful API/worker mesh and deck, three material sections, shared interface nodes and persisted assignments after reload. Both swept cases verify shared nodes at every longitudinal station and C3D elements. Clearing the metal assignment changes mesh identity; regeneration excludes both the cleared insert and the original cavity. No production geometry or original simulation artifact is changed.
+
+All 3 browser cases and 54 Python tests (geometry, Welt, OTR followability, multiple components) passed. This is license-free workflow, mesh and deck evidence. No new solver/extraction run, force/energy sensitivity study or physical correlation was performed. The supplied NONAME_3 verification above remains limited to holding preparation with provisional inputs; it was not repurposed as a physical followability model.
+
+
+
 ## Multipartition supplied section preparation · 11 December 2026
 
 Read-only inspection of saved revision a8c66c6d-c0da-4df8-9cc0-859016e97a5a found two material regions and one unfilled enclosed face in one seal, plus one insertion panel, with no material cards or retaining walls yet and no submitted run for this revision. The current Downloads NONAME_3.dwg has a different file digest from that saved import; fresh decoding independently found the same region/edge counts and three-region layout. No historical artifact was overwritten.
