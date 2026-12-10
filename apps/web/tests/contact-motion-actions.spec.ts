@@ -1,10 +1,9 @@
 import { expect, test } from './fixtures'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import type { Revision } from '../src/api'
 
 async function revisionNumber(page: import('@playwright/test').Page) {
-  const match = /Revision\s+(\d+)/.exec(await page.locator('.crumb').innerText())
-  return match ? Number(match[1]) : 0
+  return Number(await page.locator('.workspace').getAttribute('data-save-number'))
 }
 
 test('independent coefficients persist and review actions live in Properties', async ({
@@ -90,7 +89,7 @@ test('independent coefficients persist and review actions live in Properties', a
     'data-state',
     'complete',
   )
-  const currentId = page.url().split('/').pop()!
+  const currentId = await currentSetupId(page)
   const saved = (await (await request.get('/api/revisions/' + currentId)).json()) as Revision
   expect(saved.setup.contact.scope).toBe('named_pairs')
   expect(saved.setup.contact.friction).toBeNull()

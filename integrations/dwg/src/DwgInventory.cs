@@ -441,6 +441,7 @@ internal static class DwgInventory
             json.BeginObject();
             json.Name("x").Value(Point.X);
             json.Name("y").Value(Point.Y);
+            json.Name("z").RawValue(Point.Z);
             json.Name("bulge").Value(Bulge);
             json.EndObject();
         }
@@ -846,7 +847,7 @@ internal static class DwgInventory
             builder.Append(',');
             builder.Append(Round(point.Y).ToString("R", CultureInfo.InvariantCulture));
             builder.Append(',');
-            builder.Append(Round(point.Z).ToString("R", CultureInfo.InvariantCulture));
+            builder.Append(point.Z.ToString("R", CultureInfo.InvariantCulture));
             builder.Append(']');
             first = false;
             return this;

@@ -21,14 +21,17 @@ import {
   RotateCcw,
   Save,
   SaveAll,
+  Scan,
   ScanLine,
   SlidersHorizontal,
   Waypoints,
 } from 'lucide-react'
 import Viewport from './Viewport'
+import RejectedDrawing, { type ImportPreview } from './features/workspace/RejectedDrawing'
 import { useCompatibility } from './Compat'
 import type {
   DiagnosticPoint,
+  ComponentBoxMode,
   DiagnosticVector,
   Display,
   ViewMesh,
@@ -61,6 +64,7 @@ import { NumberInput } from './shared/components/NumberInput'
 import { hasInvalidField, useAnyInvalidField } from './shared/components/draftGuard'
 import { AssemblyTree } from './features/workspace/AssemblyTree'
 import { AssemblyDiagnostics } from './features/workspace/AssemblyDiagnostics'
+import { sectionPlaneMessage, type ImportFailure } from './features/workspace/importDiagnostic'
 import { componentLabel } from './features/workspace/componentLabel'
 import { STAGE_LABELS, WorkflowNavigation } from './features/workspace/WorkflowNavigation'
 import { workflowStates } from './features/workspace/workflowStates'
@@ -83,6 +87,7 @@ import {
 import { freshCard, materialIssues } from './features/materials/MaterialEditor'
 import { meshQuality, type MeshFile } from './features/mesh/meshQuality'
 import { WeltPathDiagram } from './features/workspace/WeltPathDiagram'
+import { OtrDimensionGuide } from './features/workspace/OtrDimensionGuide'
 import { MeshReview } from './features/mesh/MeshReview'
 
 type Mesh = ViewMesh & MeshFile
@@ -199,12 +204,15 @@ function changedStages(a: Project, b: Project): Set<StageId> {
     changed.add('components')
   const materials = (p: Project) => [p.materials, p.faces.map((face) => [face.id, face.material])]
   if (differs(materials(a), materials(b))) changed.add('materials')
-  if (differs(a.mesh, b.mesh) || (a.formulation === 'welt_followability' && differs(a.extrusion, b.extrusion))) changed.add('mesh')
+  if (differs(a.mesh, b.mesh) || (a.formulation.endsWith('_followability') && differs(a.extrusion, b.extrusion))) changed.add('mesh')
   if (differs([a.selections, a.mounting], [b.selections, b.mounting])) changed.add('mounting')
   if (differs([a.contact], [b.contact])) changed.add('contact')
   if (differs([a.motion, a.analysis], [b.motion, b.analysis])) changed.add('motion')
   return changed
 }
+
+type OtrDimension = Exclude<keyof Project['extrusion'], 'otr'> |
+  Exclude<keyof NonNullable<Project['extrusion']['otr']>, 'bond_edges'>
 
 export default function Workspace({ initial, locked, startSaveAs, notify }: Props) {
   const { t } = useI18n()
@@ -237,16 +245,19 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
         const face = initial.setup.faces.find((item) => item.id === parsed.id)
         const edge = initial.setup.edges.find((item) => item.id === parsed.id)
         if (parsed.kind === 'face' && face)
-          return { kind: 'face', id: face.id, entity: face.id, component: face.component }
+          return { kind: 'face', id: face.id, entity: face.id, component: face.component,
+            faceIds: parsed.faceIds?.filter(id => initial.setup.faces.some(item => item.id === id)) }
         if (parsed.kind === 'edge' && edge)
           return { kind: 'edge', id: edge.id, entity: edge.id, component: edge.component }
+        if (parsed.kind === 'component' && initial.setup.components.some(c => c.id === parsed.id)) {
+          const valid = new Set(initial.setup.components.map(c => c.id))
+          return { kind: 'component', id: parsed.id, component: parsed.id,
+            componentIds: parsed.componentIds?.filter(id => valid.has(id)) }
+        }
       }
     } catch {
       // A denied or stale selection falls back to the stage default.
     }
-    const face = p.faces[0]
-    if ((stage === 'components' || stage === 'materials') && face)
-      return { kind: 'face', id: face.id, entity: face.id, component: face.component }
     const edge = p.edges[0]
     if (stage === 'mesh' && edge)
       return { kind: 'edge', id: edge.id, entity: edge.id, component: edge.component }
@@ -254,13 +265,32 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       ? { kind: 'component', id: p.components[0].id, component: p.components[0].id }
       : null
   })
-  const welt = p.formulation === 'welt_followability'
+  const otr = p.formulation === 'otr_followability'
+  const followability = otr || p.formulation === 'welt_followability'
   const [profileMeshView, setProfileMeshView] = useState(false)
-  const editingProfile = welt && (stage === 'components' || stage === 'materials')
-  const profileView = editingProfile || (welt && stage === 'mesh' && profileMeshView)
+  const editingProfile = followability && (stage === 'components' || stage === 'materials')
+  const profileView = editingProfile || (followability && stage === 'mesh' && profileMeshView)
   const viewDimension = profileView ? '2D' : p.dimension
   const [hidden, hide] = useState<string[]>([]),
-    [display, setDisplay] = useState<Display | null>(null)
+    [display, setDisplay] = useState<(Display & { drawingView?: string }) | null>(null)
+  const [draftDimension, setDraftDimension] = useState<{ key: OtrDimension; value: number } | null>(null)
+  const [showWallStart, setShowWallStart] = useState(true)
+  const showOtrPoses = otr && !profileView &&
+    (stage === 'import' || stage === 'mesh')
+  useEffect(() => setDraftDimension(null), [stage, rev.source_id, profileView])
+  const previewExtrusion = useMemo(() => {
+    const spec = p.extrusion
+    if (!draftDimension || !spec.otr) return spec
+    const { key, value } = draftDimension
+    return key in spec.otr
+      ? { ...spec, otr: { ...spec.otr, [key]: value } }
+      : { ...spec, [key]: value }
+  }, [draftDimension, p.extrusion])
+  function previewNumber(key: OtrDimension) {
+    return otr ? (value: number | null) => setDraftDimension(value === null ? null : { key, value }) : undefined
+  }
+  const [boxComponents, setBoxComponents] = useState(true)
+  const [componentBoxMode, setComponentBoxMode] = useState<ComponentBoxMode>('crossing')
   const [meshJobs, setMeshJobs] = useState<Job[]>([]),
     [deckJobs, setDeckJobs] = useState<Job[]>([]),
     [meshFile, setMeshFile] = useState<Mesh | null>(null),
@@ -278,11 +308,14 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     [boxOperation, setBoxOperation] = useState<'replace' | 'add' | 'subtract'>('replace')
   const [working, setBusy] = useState(false),
     [info, message] = useState(''),
-    [issue, setIssue] = useState(''),
+    [failure, setIssue] = useState<string | ImportFailure>(''),
     [generation, refresh] = useState(0)
+  const issue = typeof failure === 'string' ? failure : sectionPlaneMessage(t, failure)
+  const [importPreview, setImportPreview] = useState<ImportPreview | null>(null)
+  const rejectedDrawing = stage === 'import' && importPreview
   const [cap, setCap] = useState<Record<string, string>>({}),
     [related, setRelated] = useState<Job[]>([]),
-    [readiness, setReadiness] = useState<Readiness | null>(null),
+    [readinessResponse, setReadiness] = useState<Readiness | null>(null),
     [readinessError, setReadinessError] = useState(false),
     [readinessLoading, setReadinessLoading] = useState(true)
   const [runName, setRunName] = useState(() => t('review.defaultRunName')),
@@ -290,6 +323,9 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   // Portable file: the active pathname and the exact fingerprint this session
   // last wrote. A different on-disk file is a conflict until overwrite is chosen.
   const [filePath, setFilePath] = useState('')
+  const modelDisplayName = locked
+    ? locked.project_name
+    : filePath.split(/[\\/]/).pop() || p.name
   const [fileSha, setFileSha] = useState('')
   // The revision actually packaged into ``filePath``. It is tracked separately
   // from the working head so Close can tell "the file is behind the model".
@@ -365,15 +401,13 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     enabled: !locked && !archivedModel,
     onSaved: (saved, sent, adopt) => {
       setRev(saved)
+      if (adopt) setDraftDimension(null)
       // Adopt the server-normalized setup when no newer edit arrived while the
       // write was in flight; otherwise the newer draft stays on screen. A reload
       // or a rebased write explicitly adopts the newest committed document.
       setP((current) =>
         adopt || JSON.stringify(current) === JSON.stringify(sent) ? saved.setup : current,
       )
-      // Follow the head in the URL without a router-visible remount, so focus,
-      // selection, the viewport camera and the active stage survive the save.
-      replaceRouteSilent('workspace/' + saved.id)
     },
   })
   const savePhase = autosave.state.phase
@@ -411,7 +445,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     rememberActiveDocument({
       project: rev.project,
       revision: rev.id,
-      name: rev.setup.name,
+      name: modelDisplayName,
       path: filePath,
       sha: fileSha,
       fileRevision,
@@ -421,7 +455,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   }, [
     rev.project,
     rev.id,
-    rev.setup.name,
+    modelDisplayName,
     filePath,
     fileSha,
     fileRevision,
@@ -450,7 +484,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   }, [])
   useEffect(() => {
     if (startSaveAs && location.hash.endsWith('/save-as')) {
-      replaceRouteSilent('workspace/' + initial.id)
+      replaceRouteSilent('workspace/' + initial.project)
       saveShortcut.current(true)
     }
   }, [startSaveAs, initial.id])
@@ -463,6 +497,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   )
   useEffect(() => {
     if (!drawingJob) return
+    setImportPreview(null)
     const ac = new AbortController()
     let timer: ReturnType<typeof setTimeout>
     const clear = () => {
@@ -499,8 +534,26 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
           setMeshFile(null)
           setPendingFixture(null)
           message(t('import.done'))
+          setMode(stageMode('components'))
           setStage('components')
         } else if (['Cancelled', 'Failed', 'Unknown / worker disconnected'].includes(job.status)) {
+          if (job.status === 'Failed' && job.manifest.includes('import-preview.json')) {
+            const preview = await request<ImportPreview>(
+              '/api/jobs/' + job.id + '/artifacts/import-preview.json', 'GET', undefined, ac.signal,
+            )
+            setImportPreview(preview)
+            setStage('import')
+            clear()
+            message('')
+            notify('')
+            return
+          }
+          if (sectionPlaneMessage(t, job)) {
+            clear()
+            setIssue({ mode: job.mode, off_plane: job.off_plane, diagnostic: job.diagnostic })
+            notify('')
+            return
+          }
           throw new Error(job.diagnostic || job.status)
         } else timer = setTimeout(check, 500)
       } catch (e) {
@@ -515,7 +568,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       ac.abort()
       clearTimeout(timer)
     }
-  }, [drawingJob, rev.id, problem, t])
+  }, [drawingJob, rev.id, problem, notify, setStage, t])
   useEffect(() => {
     request<Record<string, string>>('/api/capabilities').then(setCap).catch(problem)
   }, [problem])
@@ -564,31 +617,49 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     void resolve()
     return () => ac.abort()
   }, [locked, t])
-  // Last revision whose geometry was successfully rendered. A draft-only
-  // validation error must never clear a drawing the engineer already had.
+  // A background save can return a fresh object with the same settings. Compare
+  // OTR display requests by content so it cannot trigger a second redraw.
+  const displayBody = useMemo(() => {
+    if (!otr) return p
+    return previewExtrusion === p.extrusion ? serializedProject : JSON.stringify({ ...p, extrusion: previewExtrusion })
+  }, [p, otr, previewExtrusion, serializedProject])
+  const displayOwner = otr ? [rev.project, rev.source_id ?? p.source.kind, profileView].join('|') : rev.id
+  const displayUrl = profileView ? '/api/display?section=true' :
+    showOtrPoses && showWallStart ? '/api/display?wall_start=true' : '/api/display'
   const displayedRevision = useRef<string | null>(null)
   useEffect(() => {
     const ac = new AbortController()
-    request<Display>(profileView ? '/api/display?section=true' : '/api/display', 'POST', p, ac.signal)
+    const draw = () => request<Display>(displayUrl, 'POST',
+      typeof displayBody === 'string' ? JSON.parse(displayBody) : displayBody, ac.signal)
       .then((next) => {
-        displayedRevision.current = rev.id
-        setDisplay(next)
+        if (ac.signal.aborted) return
+        displayedRevision.current = displayOwner
+        setDisplay(otr ? { ...next, drawingView: displayOwner } : next)
       })
       .catch((e) => {
         if (ac.signal.aborted) return
         // The draft is the last valid geometry until Save, so keep it visible.
         // Only a failure before this revision rendered anything is a real
         // empty scene worth reporting.
-        if (displayedRevision.current === rev.id) return
+        if (displayedRevision.current === displayOwner) {
+          if (otr) problem(e)
+          return
+        }
         setDisplay(null)
         problem(e)
       })
-    return () => ac.abort()
-  }, [p, rev.id, problem, profileView])
+    // Coalesce rapid typing and cancel any response for a superseded value.
+    const timer = otr ? window.setTimeout(draw, 90) : undefined
+    if (!otr) void draw()
+    return () => { window.clearTimeout(timer); ac.abort() }
+  }, [displayBody, displayOwner, displayUrl, otr, problem])
   const active = anyActive([...meshJobs, ...deckJobs, ...related])
   useEffect(() => {
     let live = true
+    let polling = false
     async function poll() {
+      if (polling) return
+      polling = true
       try {
         const [ms, ds, rs] = await Promise.all([
           request<Job[]>('/api/meshes?project=' + rev.project),
@@ -598,10 +669,12 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
         if (live) {
           setMeshJobs(ms.filter((j) => j.project === rev.project))
           setDeckJobs(ds.filter((j) => j.project === rev.project))
-          setRelated(rs.filter((r) => r.revision === rev.id))
+          setRelated(rs.filter((r) => locked ? r.revision === rev.id : r.project === rev.project))
         }
       } catch (e) {
         if (live) problem(e)
+      } finally {
+        polling = false
       }
     }
     void poll()
@@ -612,7 +685,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       live = false
       clearInterval(timer)
     }
-  }, [rev.id, rev.project, generation, problem, active])
+  }, [rev.id, rev.project, locked, generation, problem, active])
   // Mesh identity is decided by the saved revision, never by the draft: editing a
   // motion value must reuse the mesh, editing geometry or mesh controls must not.
   const completedMeshes = meshJobs.filter((j) => j.mode === 'MESH' && j.status === 'Completed')
@@ -629,6 +702,11 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   // inputs. An explicit remesh (same bytes or not) therefore becomes active and
   // starts without a reviewed fixture.
   const compatibleMesh = completedMeshes.find((j) => j.mesh_compat === rev.mesh_compat) ?? null
+  // A large assembly can take seconds to assess. Only show findings for the
+  // current setup and the mesh the job list has actually selected.
+  const readiness = readinessResponse?.revision === rev.id &&
+    (readinessResponse.counts.mesh ?? null) === (compatibleMesh?.id ?? null)
+    ? readinessResponse : null
   const fixture = compatibleMesh?.fixture ?? null
   const fixtureReviewed = !!fixture && fixture.count > 0
   // A submitted setup replays the fixture archived with its deck, never the live
@@ -636,6 +714,10 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   const archivedFixture = locked?.fixture_labels ?? null
   // The displayed mesh is the archived one only after its identity is verified.
   const verifiedMesh = locked ? archived.mesh : compatibleMesh
+  // The saved solid still has the previous roll and length during live typing.
+  // Show the CAD preview until a mesh matches these dimensions again.
+  const previewMesh = otr && (!verifiedMesh || JSON.stringify(previewExtrusion) !== JSON.stringify(rev.setup.extrusion))
+    ? null : meshFile
   const shownFixture = locked
     ? archived.mesh
       ? (archivedFixture ?? [])
@@ -742,6 +824,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     rev.id,
     compatibleMesh?.id ?? '',
     compatibleMesh?.mesh_digest ?? '',
+    latestMeshAttempt?.status ?? '',
     fixture?.hash ?? '',
     newestDeck?.id ?? '',
     newestDeck?.status ?? '',
@@ -831,7 +914,63 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   const component = p.components.find(
     (c) => c.id === (pick?.component ?? face?.component ?? edge?.component ?? pick?.id),
   )
-  const mat = p.materials.find((m) => m.id === face?.material)
+  const selectedIds = pick?.componentIds
+  const selectedParts = selectedIds
+    ? p.components.filter((item) => selectedIds.includes(item.id))
+    : component ? [component] : []
+  const bulk = selectedParts.length > 1
+  const commonRole = selectedParts.every((item) => item.role === component?.role) ? component?.role : ''
+  const materialPicking = stage === 'materials' && (mode === 'component' || mode === 'face')
+  const geometryBoxActive = boxComponents && (materialPicking || (stage === 'components' && mode === 'component'))
+    && p.components.length > 0 && !cutArmed && !locked && !archivedModel
+  function selectComponents(ids: string[], operation: 'replace' | 'toggle' | 'add') {
+    setCutTarget(null)
+    select(previous => {
+      const existing = previous?.kind === 'component' ? previous.componentIds ?? [previous.id] : []
+      const next = new Set(operation === 'replace' ? [] : existing)
+      for (const id of ids) {
+        if (operation === 'toggle' && next.has(id)) next.delete(id)
+        else next.add(id)
+      }
+      const componentIds = [...next]
+      const id = componentIds[0]
+      return id ? { kind: 'component', id, component: id, componentIds } : null
+    })
+  }
+  function renameComponent(id: string, alias: string) {
+    edit((next) => {
+      const part = next.components.find((item) => item.id === id)
+      if (part) part.alias = alias
+    })
+  }
+  const materialFaces = useMemo(() => {
+    if (pick?.kind === 'component') {
+      const owners = new Set(pick.componentIds ?? [pick.id])
+      return p.faces.filter(f => owners.has(f.component) && (!f.cavity || f.material != null))
+    }
+    if (pick?.faceIds) {
+      const ids = new Set(pick.faceIds)
+      return p.faces.filter(f => ids.has(f.id))
+    }
+    return face ? [face] : []
+  }, [pick, p.faces, face])
+  const firstMaterialFace = materialFaces[0]
+  const mixedMaterials = materialFaces.some(f => f.material !== firstMaterialFace.material)
+  const mat = mixedMaterials ? undefined : p.materials.find(m => m.id === firstMaterialFace?.material)
+  function selectMaterialRegions(kind: 'component' | 'face', ids: string[], operation: 'replace' | 'toggle' | 'add') {
+    const targets = new Set(ids)
+    const regions = p.faces.filter(f => kind === 'face' ? targets.has(f.id)
+      : targets.has(f.component) && (!f.cavity || f.material != null))
+    const next = new Set(operation === 'replace' ? [] : materialFaces.map(f => f.id))
+    const remove = operation === 'toggle' && regions.every(f => next.has(f.id))
+    for (const f of regions) {
+      if (remove) next.delete(f.id)
+      else next.add(f.id)
+    }
+    const faceIds = [...next]
+    const first = p.faces.find(f => f.id === faceIds[0])
+    select(first ? { kind: 'face', id: first.id, entity: first.id, component: first.component, faceIds } : null)
+  }
   const assignedLibrary = mat?.library_id
     ? library.find((entry) => entry.id === mat.library_id)
     : undefined
@@ -851,7 +990,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       ),
     [p],
   )
-  const quality = useMemo(() => (meshFile && !welt ? meshQuality(meshFile, p) : null), [meshFile, p, welt])
+  const quality = useMemo(() => (meshFile && !followability ? meshQuality(meshFile, p) : null), [meshFile, p, followability])
   const invalidMaterials = useMemo(
     () => p.materials.filter((material) => materialIssues(material).errors.length > 0),
     [p.materials],
@@ -1114,7 +1253,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     // Synchronous source of truth, not a possibly stale render value.
     if (hasInvalidField()) throw new Error(t('validation.invalidDraft'))
   }
-  function changeStage(id: StageId) {
+  function changeStage(id: StageId, materialRegion?: Project['faces'][number]) {
     // An invalid numeric draft is not silently committed or discarded by leaving
     // the step: keep it visible and make the engineer correct it or press Escape.
     if (invalidField || hasInvalidField()) {
@@ -1125,7 +1264,15 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     setStage(id)
     setShowMesh(MESH_STAGES.includes(id))
     setFixtureMode(id === 'mounting')
-    target(stageMode(id))
+    if (id === 'materials' && materialRegion) {
+      setMode('face')
+      select({ kind: 'face', id: materialRegion.id, entity: materialRegion.id, component: materialRegion.component })
+    } else if (id === 'materials' && (pick?.kind === 'component' || pick?.kind === 'face')) {
+      setMode(pick.kind)
+    } else if (id === 'components') {
+      setMode('component')
+      select(null)
+    } else target(stageMode(id))
     // The action group of a newly selected stage must be reachable at the top of
     // its own scrolling pane; a previous stage's scroll position is not kept.
     requestAnimationFrame(() => rightPane.current?.scrollTo({ top: 0 }))
@@ -1302,7 +1449,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
         }
         select({ kind: 'face', id: child.id, entity: child.id, component })
       }
-      message(t('partition.applied', { number: saved.number }))
+      message(t('partition.applied'))
       refresh((g) => g + 1)
     } catch (e) {
       setCutError(partitionMessage(err(e)))
@@ -1329,7 +1476,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       revision: r.id,
       token: crypto.randomUUID(),
     })
-    if (welt) setProfileMeshView(false)
+    if (followability) setProfileMeshView(false)
     setShowMesh(true)
     setFixtureMode(false)
     setPendingFixture(null)
@@ -1413,10 +1560,11 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     setShowMesh(true)
     target('node')
   }
-  function boxSelect(labels: string[]) {
+  function boxSelect(labels: string[], multi = false, click = false) {
     const base = fixtureWrite.current?.desired ?? shownFixture
-    const selected = boxOperation === 'replace' ? labels
-      : boxOperation === 'add' ? [...new Set([...base, ...labels])]
+    const operation = multi ? (click && base.includes(labels[0]) ? 'subtract' : 'add') : boxOperation
+    const selected = operation === 'replace' ? labels
+      : operation === 'add' ? [...new Set([...base, ...labels])]
       : base.filter((label) => !labels.includes(label))
     void selectFixture(selected)
   }
@@ -1488,7 +1636,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       rememberActiveDocument({
         project: rev.project,
         revision: head.id,
-        name: rev.setup.name,
+        name: saved.path.split(/[\\/]/).pop() || head.setup.name,
         path: saved.path,
         sha: saved.sha256,
         fileRevision: head.id,
@@ -1571,14 +1719,14 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     select(null)
   }
   function assignLibrary(libraryId: string) {
-    if (!face) return
+    if (!materialFaces.length || locked || archivedModel) return
     const entry = library.find((item) => item.id === libraryId && !item.archived)
     if (libraryId && !entry) return
     edit((next) => {
-      const region = next.faces.find((item) => item.id === face.id)
-      if (!region) return
+      const ids = new Set(materialFaces.map(f => f.id))
+      const regions = next.faces.filter(f => ids.has(f.id))
       if (!entry) {
-        region.material = null
+        for (const region of regions) region.material = null
         return
       }
       let pinned = next.materials.find(
@@ -1595,7 +1743,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
         }
         next.materials.push(pinned)
       }
-      region.material = pinned.id
+      for (const region of regions) region.material = pinned.id
     })
   }
 
@@ -1651,6 +1799,9 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   const prepareIssue = readiness?.setup_issues?.[0] ?? null
   const submitIssue = readiness?.submit_issues?.[0] ?? null
   function issueText(issue: ReadinessFinding) {
+    if (issue.code === 'mesh.missing' && latestMeshAttempt && anyActive([latestMeshAttempt])) {
+      return t('mesh.generating')
+    }
     const text = t(findingKey(issue.code), findingVars(issue, t))
     const label = STAGE_LABELS[issue.stage as StageId]
     return label ? text + ' · ' + t(label) : text
@@ -1661,7 +1812,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       ? t('compat.writesDisabled')
       : archivedModel
         ? t('workspace.archivedReadOnly')
-        : dimension && !welt
+        : dimension && !followability
           ? t('workspace.extrusionPreview')
           : blockedReason
             ? blockedReason
@@ -1699,7 +1850,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               : ''
   const activeRun = related.find((run) => anyActive([run])) ?? null
   return (
-    <main className="workspace page">
+    <main className="workspace page" data-setup-id={rev.id} data-save-number={rev.number}>
       <div className="crumb">
         <span>{t('workspace.workbench')}</span>
         <ChevronRight />
@@ -1711,19 +1862,17 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
           </>
         )}
         <ChevronRight />
-        <span className="crumb-model">{p.name}</span>
-        <ChevronRight />
-        {t('workspace.revision', { number: String(rev.number).padStart(2, '0') })}
+        <span className="crumb-model">{modelDisplayName}</span>
       </div>
       <div className="page-heading">
         <div>
-          <h1>{p.name}</h1>
+          <h1>{modelDisplayName}</h1>
           <div className="subtitle">
             <span className="dimension">
               <Axis3D />
               {p.dimension}
             </span>
-            <span>{welt ? t('welt.name') : dimension ? t('workspace.extrusionPreview') : t('workspace.planeStress')}</span>
+            <span>{otr ? t('otr.name') : followability ? t('welt.name') : dimension ? t('workspace.extrusionPreview') : t('workspace.planeStress')}</span>
             <i />
             N–mm–s–tonne
             <i />
@@ -1741,7 +1890,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       '/api/jobs/' + locked.id + '/duplicate',
                       'POST',
                     )
-                    go('workspace/' + r.id)
+                    go('workspace/' + r.project)
                   })
                 }
               >
@@ -1836,7 +1985,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       'POST',
                       {},
                     )
-                    go('workspace/' + copy.id)
+                    go('workspace/' + copy.project)
                   })
                 }
               >
@@ -1866,6 +2015,13 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
           while the head advances changed the canvas height and re-fitted the
           viewport. It reflects the last known readiness and updates when the
           new document arrives. */}
+      {!locked && !readiness && readinessResponse?.first_blocker &&
+        (STAGE_ORDER as readonly string[]).includes(readinessResponse.first_blocker.stage) && (
+          <div className="readiness-banner" aria-live="polite">
+            <span>{t(readinessError ? 'actions.readinessUnavailable' : 'actions.checking')}</span>
+            <button type="button" disabled>{t('workspace.resolveBlocker')}</button>
+          </div>
+        )}
       {!locked &&
         readiness?.first_blocker &&
         (STAGE_ORDER as readonly string[]).includes(readiness.first_blocker.stage) && (
@@ -1902,7 +2058,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
             <Waypoints />
             {t('workspace.workflow')}
           </div>
-          <WorkflowNavigation welt={welt} stage={stage} states={states} onSelect={changeStage} />
+          <WorkflowNavigation welt={followability} stage={stage} states={states} onSelect={changeStage} />
           <div className="panel-title tree-title">
             <Boxes />
             {t('workspace.assemblyTree')}
@@ -1910,6 +2066,8 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
           <AssemblyTree
             project={p}
             currentComponent={component?.id}
+            selectedComponents={stage === 'materials' ? materialFaces.map(f => f.component) : selectedIds}
+            selectedFaces={stage === 'materials' ? materialFaces.map(f => f.id) : undefined}
             chosen={chosen}
             hidden={hidden}
             expanded={expanded}
@@ -1918,26 +2076,28 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                 old.includes(id) ? old.filter((value) => value !== id) : [...old, id],
               )
             }
-            onVisibility={(id) =>
+            onVisibility={(id) => {
+              if (selectedIds?.includes(id) || component?.id === id ||
+                  (stage === 'materials' && materialFaces.some(f => f.component === id))) select(null)
               hide((old) =>
                 old.includes(id) ? old.filter((value) => value !== id) : [...old, id],
               )
-            }
-            onPick={(kind, id, componentId) => {
+            }}
+            onPick={(kind, id, componentId, multi) => {
               setMode(kind)
+              if (stage === 'materials' && (kind === 'component' || kind === 'face')) {
+                selectMaterialRegions(kind, [id], multi ? 'toggle' : 'replace')
+                return
+              }
               // Components owns region selection. Choosing a face no longer
               // routes to Materials automatically; the explicit "Assign
               // material" action does that.
-              if (welt && kind === 'edge') setProfileMeshView(true)
+              if (followability && kind === 'edge') setProfileMeshView(true)
               setStage(kind === 'edge' ? 'mesh' : 'components')
-              select({ kind, id, entity: id, component: componentId })
+              if (kind === 'component') selectComponents([componentId], multi ? 'toggle' : 'replace')
+              else select({ kind, id, entity: id, component: componentId })
             }}
-            onRename={(id, alias) =>
-              edit((next) => {
-                const target = next.components.find((item) => item.id === id)
-                if (target) target.alias = alias
-              })
-            }
+            onRename={renameComponent}
           />
         </aside>
         <section className="canvas-card card">
@@ -1946,19 +2106,19 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
             {t('workspace.geometryViewport')}
             <div className="spacer" />
             <span className="view-label">
-              {profileView ? t('welt.profile') : dimension ? t('workspace.view3d') : t('workspace.view2d')}
+              {rejectedDrawing ? t('import.rejectedDrawing') : profileView ? t('welt.profile') : dimension ? t('workspace.view3d') : t('workspace.view2d')}
             </span>
           </div>
-          <div className="canvas-toolbar">
+          {!rejectedDrawing && <div className="canvas-toolbar">
             <div className="segment">
-              {(welt && stage !== 'mesh' ? [viewDimension] : ['2D', '3D'] as const).map((d) => (
+              {(followability && stage !== 'mesh' ? [viewDimension] : ['2D', '3D'] as const).map((d) => (
                 <button
                   key={d}
-                  disabled={!welt && !!locked && p.dimension !== d}
+                  disabled={!followability && !!locked && p.dimension !== d}
                   className={viewDimension === d ? 'active' : ''}
                   aria-pressed={viewDimension === d}
                   onClick={() => {
-                    if (welt) {
+                    if (followability) {
                       setProfileMeshView(d === '2D')
                       if (d === '2D' && (mode === 'node' || mode === 'element')) target('edge')
                     }
@@ -1975,12 +2135,16 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               <select
                 aria-label={t('workspace.selectionMode')}
                 value={mode}
-                onChange={(e) => target(e.target.value as SelectionMode)}
+                onChange={(e) => {
+                  const next = e.target.value as SelectionMode
+                  if (stage === 'materials' && (next === 'face' || next === 'component')) setMode(next)
+                  else target(next)
+                }}
               >
                 <option value="component">{t('sel.component')}</option>
                 <option value="face">{viewDimension === '3D' ? t('sel.face') : t('sel.region')}</option>
                 <option value="edge">{t('sel.edge')}</option>
-                {meshFile && showMesh && !profileView && (
+                {previewMesh && showMesh && !profileView && (
                   <>
                     <option value="element">{t('sel.element')}</option>
                     <option value="node">{t('sel.node')}</option>
@@ -1988,8 +2152,39 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                 )}
               </select>
             </label>
+            {p.components.length > 0 && !locked && !archivedModel && (
+              <button
+                type="button"
+                aria-pressed={geometryBoxActive}
+                className={geometryBoxActive ? 'active' : ''}
+                disabled={busy || cutArmed || invalidField}
+                onClick={() => {
+                  if (geometryBoxActive) {
+                    setBoxComponents(false)
+                    return
+                  }
+                  if (stage === 'materials') setMode(mode === 'face' ? 'face' : 'component')
+                  else {
+                    changeStage('components')
+                    setMode('component')
+                    select(pick?.kind === 'component' ? pick : null)
+                  }
+                  setBoxComponents(true)
+                }}
+              >
+                <Scan />
+                {t(stage === 'materials' && mode === 'face' ? 'materials.boxRegions' : 'components.boxSelect')}
+              </button>
+            )}
+            {geometryBoxActive && (
+              <select aria-label={t('components.boxMode')} value={componentBoxMode}
+                onChange={(e) => setComponentBoxMode(e.target.value as ComponentBoxMode)}>
+                <option value="enclosed">{t('components.boxEnclosed')}</option>
+                <option value="crossing">{t('components.boxCrossing')}</option>
+              </select>
+            )}
             <div className="spacer" />
-            {meshFile && compatibleMesh && !welt && (
+            {meshFile && compatibleMesh && !followability && (
               <button
                 className={'icon ' + (fixtureMode ? 'active' : '')}
                 title={t('mesh.fixedNodesMode')}
@@ -2005,7 +2200,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                 <CircleDot />
               </button>
             )}
-            {meshFile && !profileView && (
+            {previewMesh && !profileView && (
               <button
                 className={'icon ' + (showMesh ? 'active' : '')}
                 title={t('workspace.toggleMesh')}
@@ -2016,21 +2211,34 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                 <Grid2X2 />
               </button>
             )}
-          </div>
+          </div>}
           <div
             className="viewport-wrap"
             data-readiness-settled={readinessSettled ? 'true' : 'false'}
           >
-            <Viewport
+            {rejectedDrawing ? <RejectedDrawing
+              preview={rejectedDrawing}
+              label={t('import.crossing', { first: rejectedDrawing.handles[0], second: rejectedDrawing.handles[1] })}
+              focus={t('import.focusCurves')}
+              all={t('import.fitDrawing')}
+            /> : <Viewport
               dimension={viewDimension}
               display={display}
+              drawingView={display?.drawingView}
               mode={mode}
               selection={pick}
-              onSelect={(hit) => {
-                select(hit)
+              onSelect={(hit, multi) => {
+                if (materialPicking && (mode === 'face' || mode === 'component')) {
+                  const id = mode === 'face' ? hit?.source ?? hit?.entity ?? hit?.id : hit?.id
+                  selectMaterialRegions(mode, id ? [id] : [], multi ? 'toggle' : 'replace')
+                  return
+                }
+                if (mode === 'component' && multi) {
+                  if (hit) selectComponents([hit.id], 'toggle')
+                } else select(hit)
                 message('')
                 if (stage === 'mounting' && fixtureMode && hit?.kind === 'node' && hit.instance && sealInstances.includes(hit.instance) && hit.label != null) {
-                  boxSelect([hit.instance + ':' + hit.label])
+                  boxSelect([hit.instance + ':' + hit.label], multi, true)
                   return
                 }
                 if (hit?.kind === 'face') {
@@ -2041,20 +2249,26 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   else if (stage !== 'materials') setStage('components')
                 }
                 if (hit?.kind === 'edge' && stage === 'components') {
-                  if (welt) setProfileMeshView(true)
+                  if (followability) setProfileMeshView(true)
                   setStage('mesh')
                 }
               }}
               colors={colors}
               hidden={hidden}
-              mesh={showMesh && !profileView ? meshFile : null}
+              mesh={showMesh && !profileView ? previewMesh : null}
               panelOffset={p.motion.offset}
-              rigidInstances={rigidInstances}
+              rigidInstances={otr ? undefined : rigidInstances}
               boxSelect={fixtureMode && !!compatibleMesh}
               boxOperation={boxOperation}
               selectedNodes={shownFixture}
               nodeInstances={sealInstances}
               onBoxSelect={boxSelect}
+              componentBoxMode={componentBoxMode}
+              onGeometryBox={geometryBoxActive ? (ids, multi) => {
+                const operation = multi ? 'add' : 'replace'
+                if (materialPicking && (mode === 'face' || mode === 'component')) selectMaterialRegions(mode, ids, operation)
+                else selectComponents(ids, operation)
+              } : undefined}
               previewTranslation={previewTranslation}
               cut={
                 stage === 'components' && cutArmed
@@ -2082,7 +2296,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               onCutCancel={resetCut}
               guide={null}
               diagnostics={assemblyDiagnostics}
-            />
+            />}
           </div>
           <div className="legend">
             {p.materials.map((m) => (
@@ -2092,14 +2306,14 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               </span>
             ))}
             {!profileView && <span>
-              <b style={{ background: welt ? '#235ad7' : '#50616e' }} />
-              {t(welt ? 'welt.guide' : 'workspace.rigidPanel')}
+              <b style={{ background: followability ? '#235ad7' : '#50616e' }} />
+              {t(followability ? 'welt.guide' : 'workspace.rigidPanel')}
             </span>}
           </div>
           <div className="canvas-footer">
             <span>
               <MousePointer2 />
-              {profileView ? t('workspace.hint2d') : welt ? t('welt.guide') : dimension ? t('workspace.hint3d') : t('workspace.hint2d')}
+              {geometryBoxActive ? t(materialPicking ? 'materials.boxHint' : 'components.boxHint') : profileView ? t('workspace.hint2d') : followability ? t('welt.guide') : dimension ? t('workspace.hint3d') : t('workspace.hint2d')}
             </span>
             <span>
               {t('workspace.selectionCounts', { regions: p.faces.length, edges: p.edges.length })}
@@ -2112,6 +2326,22 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
             {t('workspace.properties')}
           </div>
           <div className="property-body">
+            {(stage === 'import' || stage === 'components') && !!p.source.repairs?.length && (
+              <div className="notice" data-testid="drawing-repairs">
+                <strong>{t('import.repairs')}</strong>
+                <ul>
+                  {p.source.repairs.map((repair) => (
+                    <li key={repair.kind + ':' + repair.handle}>
+                      {t(repair.kind === 'line_overrun' ? 'import.repairOverrun' : 'import.repairArc', {
+                        handle: repair.handle,
+                        related: repair.related_handles.join(', '),
+                        distance: String(Number(repair.displacement_mm.toFixed(5))),
+                      })}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
             <div className="eyebrow">{t(STAGE_LABELS[stage])}</div>
             <fieldset disabled={!!locked || busy}>
               {stage === 'import' && (
@@ -2164,6 +2394,10 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     </a>
                   )}
                   <p>{t('import.help')}</p>
+                  {rejectedDrawing && <p className="error-text" role="alert">
+                    {t('import.crossing', { first: rejectedDrawing.handles[0], second: rejectedDrawing.handles[1] })}
+                  </p>}
+                  {typeof failure !== 'string' && <p className="error-text" role="alert">{issue}</p>}
                   <p className="quality-note subtle" data-testid="import-unit-policy">
                     {t('import.unitPolicy')}
                   </p>
@@ -2190,13 +2424,13 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               {stage === 'components' && (
                 <>
                   <h2>
-                    {face
+                    {bulk ? t('components.selectedCount', { count: selectedParts.length }) : face
                       ? face.name
                       : component
                         ? componentLabel(component)
                         : t('components.select')}
                   </h2>
-                  {component && (
+                  {component && !bulk && (
                     <span className="role-tag" data-testid="component-role">
                       {t(('role.' + component.role) as TranslationKey)}
                     </span>
@@ -2207,19 +2441,42 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                         <Box />
                         {t('components.kind')}
                       </span>
+                      {!bulk && (
+                        <label>
+                          {t('components.displayName')}
+                          <input key={component.id + ':' + componentLabel(component)}
+                            defaultValue={componentLabel(component)} maxLength={160}
+                            disabled={archivedModel}
+                            onFocus={(event) => event.target.select()}
+                            onBlur={({ currentTarget }) => {
+                              const name = currentTarget.value.trim()
+                              currentTarget.value = name || componentLabel(component)
+                              if (name && name !== componentLabel(component)) renameComponent(component.id, name)
+                            }}
+                            onKeyDown={(event) => {
+                              if (event.nativeEvent.isComposing) return
+                              if (event.key === 'Escape') event.currentTarget.value = componentLabel(component)
+                              if (event.key === 'Enter' || event.key === 'Escape') event.currentTarget.blur()
+                            }}
+                          />
+                        </label>
+                      )}
                       <label>
                         {t('components.role')}
                         <select
-                          value={component.role}
-                          onChange={(e) =>
+                          value={commonRole}
+                          disabled={archivedModel}
+                          onChange={(e) => {
+                            const role = e.target.value as typeof component.role
+                            const ids = new Set(selectedParts.map((part) => part.id))
                             edit((n) => {
-                              n.components.find((c) => c.id === component.id)!.role = e.target
-                                .value as typeof component.role
+                              for (const part of n.components) if (ids.has(part.id)) part.role = role
                             })
-                          }
+                          }}
                         >
+                          {!commonRole && <option value="" disabled>{t('components.mixedRoles')}</option>}
                           {(
-                            welt ? ['seal', 'unassigned'] as const : ['seal', 'moving_panel', 'vehicle_body', 'unassigned'] as const
+                            followability ? ['seal', 'unassigned'] as const : ['seal', 'moving_panel', 'vehicle_body', 'unassigned'] as const
                           ).map((role) => (
                             <option key={role} value={role}>
                               {t(('role.' + role) as TranslationKey)}
@@ -2227,7 +2484,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                           ))}
                         </select>
                       </label>
-                      <Facts
+                      {!bulk && <Facts
                         rows={[
                           [
                             t('components.regions'),
@@ -2238,9 +2495,10 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                             p.edges.filter((e) => e.component === component.id).length,
                           ],
                         ]}
-                      />
+                      />}
                     </>
                   )}
+                  {!bulk && <>
                   <h3>{t('components.sectionRegions')}</h3>
                   <p className="quality-note subtle">{t('components.selectRegionHint')}</p>
                   <div className="region-list">
@@ -2471,18 +2729,25 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       type="button"
                       className="wide"
                       data-testid="assign-material"
-                      onClick={() => changeStage('materials')}
+                      onClick={() => changeStage('materials', face ?? activeCutFace)}
                     >
                       <Layers3 />
                       {t('components.assignMaterial')}
+                    </button>
+                  )}
+                  </>}
+                  {bulk && materialFaces.length > 0 && (
+                    <button type="button" className="wide" onClick={() => changeStage('materials')}>
+                      <Layers3 />{t('materials.assignSelection')}
                     </button>
                   )}
                 </>
               )}
               {stage === 'materials' && (
                 <>
-                  <h2>{face?.name ?? t('materials.select')}</h2>
-                  {face && (
+                  <h2>{materialFaces.length > 1 ? t('materials.regionCount', { count: materialFaces.length })
+                    : firstMaterialFace?.name ?? t('materials.select')}</h2>
+                  {firstMaterialFace && (
                     <>
                       <span className="kind-tag">
                         <Layers3 />
@@ -2491,11 +2756,12 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       <label>
                         {t('materials.assignFromLibrary')}
                         <select
-                          value={mat?.library_id ?? (mat ? 'retained:' + mat.id : '')}
-                          disabled={!!locked || busy}
+                          value={mixedMaterials ? 'mixed' : mat?.library_id ?? (mat ? 'retained:' + mat.id : '')}
+                          disabled={!!locked || archivedModel || busy}
                           onChange={(event) => assignLibrary(event.target.value)}
                         >
-                          <option value="">{face.cavity ? t('materials.cavity') : t('materials.chooseLibraryMaterial')}</option>
+                          {mixedMaterials && <option value="mixed" disabled>{t('materials.mixed')}</option>}
+                          <option value="">{materialFaces.length === 1 && firstMaterialFace.cavity ? t('materials.cavity') : t('materials.chooseLibraryMaterial')}</option>
                           {mat && !library.some((entry) => entry.id === mat.library_id && !entry.archived) && (
                             <option disabled value={mat.library_id ?? 'retained:' + mat.id}>{mat.name}</option>
                           )}
@@ -2906,7 +3172,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                           })
                         }
                       />
-                      {t(multiComponent ? 'run.panelPressure' : 'motion.doorPressureOutput')}
+                      {t('motion.doorPressureOutput')}
                     </label>
                     <small data-testid="door-pressure-output-help">
                       {t(multiComponent ? 'motion.panelPressureHelp' : 'motion.doorPressureOutputHelp')}
@@ -3039,21 +3305,23 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   />
                 </>
               )}
-              {dimension && (welt ? stage === 'mesh' || stage === 'import' : stage !== 'results') && (
+              {dimension && (followability ? stage === 'mesh' || stage === 'import' : stage !== 'results') && (
                 <>
-                  <h3>{t('extrusion.title')}</h3>
+                  <h3>{t(otr ? 'otr.setup' : 'extrusion.title')}</h3>
+                  {otr && <OtrDimensionGuide view="baseline" spec={previewExtrusion} />}
                   <NumberInput
                     label={t('extrusion.length')}
                     unit="mm"
                     min={1e-9}
                     value={p.extrusion.length}
+                    onPreview={previewNumber('length')}
                     onChange={(v) =>
                       edit((n) => {
                         n.extrusion.length = v
                       })
                     }
                   />
-                  {welt && <label>
+                  {followability && <label>
                     {t('welt.axialMethod')}
                     <select value={p.extrusion.axial_size == null ? 'count' : 'size'}
                       onChange={e => {
@@ -3068,37 +3336,101 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       <option value="count">{t('extrusion.subdivisions')}</option>
                     </select>
                   </label>}
-                  {welt && p.extrusion.axial_size != null ? (
+                  {followability && p.extrusion.axial_size != null ? (
                     <NumberInput label={t('welt.axialSize')} unit="mm" min={0.01} max={10000}
-                      value={p.extrusion.axial_size} onChange={v => edit(n => { n.extrusion.axial_size = v })} />
+                      value={p.extrusion.axial_size} onPreview={previewNumber('axial_size')}
+                      onChange={v => edit(n => { n.extrusion.axial_size = v })} />
                   ) : <NumberInput
                     label={t('extrusion.subdivisions')}
                     step="1"
                     min={1}
                     max={100}
                     value={p.extrusion.subdivisions}
+                    onPreview={previewNumber('subdivisions')}
                     onChange={(v) =>
                       edit((n) => {
                         n.extrusion.subdivisions = v
                       })
                     }
                   />}
-                  {welt ? <>
-                    <NumberInput label={t('welt.radius')} unit="mm" min={0.001} value={p.extrusion.radius}
+                  {followability ? <>
+                    <NumberInput label={t(otr ? 'otr.radius' : 'welt.radius')} unit="mm" min={0.001} value={p.extrusion.radius}
+                      onPreview={previewNumber('radius')}
                       onChange={v => edit(n => { n.extrusion.radius = v })} />
-                    <NumberInput label={t('welt.angle')} unit="°" min={0} max={180} value={p.extrusion.tangent_angle}
+                    <NumberInput label={t(otr ? 'otr.angle' : 'welt.angle')} unit="°" min={0} max={180} value={p.extrusion.tangent_angle}
+                      onPreview={previewNumber('tangent_angle')}
                       onChange={v => edit(n => { n.extrusion.tangent_angle = v })} />
-                    <WeltPathDiagram spec={p.extrusion} />
-                    <small>{t('welt.pathHelp')}</small>
-                    <small>{t('welt.symmetryFace')}</small>
+                    {otr && p.extrusion.otr ? <>
+                      <NumberInput label={t('otr.guideLength')} unit="mm" min={0.001} max={100000}
+                        value={p.extrusion.otr.guide_length} onPreview={previewNumber('guide_length')}
+                        onChange={v => edit(n => { n.extrusion.otr!.guide_length = v })} />
+                      <OtrDimensionGuide view="panel" spec={previewExtrusion} />
+                      {([
+                        ['base_tilt', 'otr.baseTilt', '°', -84.99, 84.99],
+                        ['wall_offset', 'otr.wallOffset', 'mm', -10000, 10000],
+                        ['wall_angle', 'otr.wallAngle', '°', 0.01, 179.99],
+                        ['wall_height', 'otr.wallLength', 'mm', 0.001, 100000],
+                        ['floor_width', 'otr.floorWidth', 'mm', 0.001, 100000],
+                      ] as const).map(([key, label, unit, min, max]) =>
+                        <NumberInput key={key} label={t(label)} unit={unit} min={min} max={max}
+                          onPreview={previewNumber(key)}
+                          value={p.extrusion.otr![key]} onChange={v => edit(n => { n.extrusion.otr![key] = v })} />
+                      )}
+                      <OtrDimensionGuide view="seating" spec={previewExtrusion} calculated={display?.wall_start_distance} />
+                      <label>{t('otr.wallStartMode')}
+                        <select value={p.extrusion.otr.wall_start_distance == null ? 'auto' : 'manual'}
+                          onChange={e => {
+                            const distance = e.target.value === 'auto' ? null : 5
+                            edit(n => { n.extrusion.otr!.wall_start_distance = distance })
+                          }}>
+                          <option value="auto">{t('otr.autoDistance')}</option>
+                          <option value="manual">{t('otr.enterDistance')}</option>
+                        </select>
+                      </label>
+                      <NumberInput label={t('otr.startAngle')} value={p.extrusion.otr.wall_start_angle}
+                        onPreview={previewNumber('wall_start_angle')}
+                        unit="°" min={-90} max={90}
+                        onChange={v => edit(n => { n.extrusion.otr!.wall_start_angle = v })} />
+                      {p.extrusion.otr.wall_start_distance != null &&
+                        <NumberInput label={t('otr.startDistance')} value={p.extrusion.otr.wall_start_distance}
+                          onPreview={previewNumber('wall_start_distance')}
+                          unit="mm" min={0} max={10000}
+                          onChange={v => edit(n => { n.extrusion.otr!.wall_start_distance = v })} />}
+                      <small>{t('otr.seatingHelp')}</small>
+                      <OtrDimensionGuide view="bond" spec={previewExtrusion} />
+                      <small>{t('otr.symmetryFace')}</small>
+                      <label>{t('otr.bond')}
+                        <select value={p.extrusion.otr.bond_edges[0] ?? ''} onChange={e => {
+                          const edge = e.target.value
+                          edit(n => { n.extrusion.otr!.bond_edges = edge ? [edge] : [] })
+                        }}>
+                          <option value="">{t('otr.autoBond')}</option>
+                          {p.edges.filter(e => e.kind === 'line' && p.faces.some(f => !f.cavity && f.loops[0]?.some(id => id.replace(/^-/, '') === e.id)))
+                            .map(e => <option key={e.id} value={e.id}>{e.name} · {e.id}</option>)}
+                        </select>
+                      </label>
+                      {showOtrPoses && p.components.length > 0 && <>
+                        <label>{t('otr.wallPreview')}
+                          <select value={showWallStart ? 'start' : 'seated'}
+                            onChange={e => setShowWallStart(e.target.value === 'start')}>
+                            <option value="start">{t('otr.retracted')}</option>
+                            <option value="seated">{t('otr.seated')}</option>
+                          </select>
+                        </label>
+                      </>}
+                    </> : <>
+                      <WeltPathDiagram spec={p.extrusion} />
+                      <small>{t('welt.pathHelp')}</small>
+                      <small>{t('welt.symmetryFace')}</small>
+                    </>}
                   </> : <small>{t('extrusion.previewOnly')}</small>}
                 </>
               )}
-              {stage === 'mesh' && (!dimension || welt) && (
+              {stage === 'mesh' && (!dimension || followability) && (
                 <>
                   <h2>{t('mesh.title')}</h2>
                   <NumberInput
-                    label={t(welt ? 'welt.profileSize' : 'mesh.globalSize')}
+                    label={t(followability ? 'welt.profileSize' : 'mesh.globalSize')}
                     unit="mm"
                     min={0.01}
                     max={10000}
@@ -3122,6 +3454,19 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     />
                     {t('mesh.recombine')}
                   </label>
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      checked={p.mesh.resample ?? false}
+                      onChange={(e) =>
+                        edit((n) => {
+                          n.mesh.resample = e.target.checked
+                        })
+                      }
+                    />
+                    {t('mesh.resample')}
+                  </label>
+                  <small>{t('mesh.resampleHint')}</small>
                   <label>
                     {t('mesh.localEdge')}
                     <select
@@ -3142,7 +3487,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       ))}
                     </select>
                   </label>
-                  {!welt && (panelEdges.length > 0 ? (
+                  {!followability && (panelEdges.length > 0 ? (
                     <>
                       <NumberInput
                         label={t('mesh.panelSize')}
@@ -3179,7 +3524,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       }
                     />
                   )}
-                  {!welt && <fieldset className="enforced-setting" data-testid="reduced-integration-policy">
+                  {!followability && <fieldset className="enforced-setting" data-testid="reduced-integration-policy">
                     <legend>{t('mesh.reducedIntegration')}</legend>
                     <label className="check">
                       <input type="checkbox" checked disabled readOnly />
@@ -3189,7 +3534,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   </fieldset>}
                 </>
               )}
-              {stage === 'mesh' && (!dimension || welt) && (
+              {stage === 'mesh' && (!dimension || followability) && (
                 <>
                   <h3>{t('mesh.meshSection')}</h3>
                   {failedMesh && (
@@ -3230,13 +3575,18 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       disabled={busy || !!blockedReason}
                       title={blockedReason || undefined}
                       onClick={() => {
-                        if (!welt && fixtureReviewed && compatibleMesh) setConfirmRegenerate(true)
+                        if (!followability && fixtureReviewed && compatibleMesh) setConfirmRegenerate(true)
                         else void execute(generate)
                       }}
                     >
                       <Grid2X2 />
                       {t('mesh.generate')}
                     </button>
+                  )}
+                  {otr && verifiedMesh && previewMesh && !dirty && (
+                    <a className="button" href={'/api/meshes/' + verifiedMesh.id + '/otr-surface.dxf'} download>
+                      {t('otr.meshDxf')}
+                    </a>
                   )}
                   {meshJob && (
                     <div className="build-info" data-testid="mesh-status">
@@ -3254,15 +3604,15 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                           [t('review.meshNodes'), meshFile?.nodes.length ?? '—'],
                           [t('review.meshElements'), meshFile?.elements.length ?? '—'],
                           [
-                            welt ? t('welt.baseNodes') : t('review.fixedNodes'),
+                            otr ? t('otr.bondNodes') : followability ? t('welt.baseNodes') : t('review.fixedNodes'),
                             fixture ? fixture.count : t('hint.fixtureRequired'),
                           ],
                         ]}
                       />
-                      {!welt && <p>{t('review.meshOwnedByMesh')}</p>}
+                      {!followability && <p>{t('review.meshOwnedByMesh')}</p>}
                     </>
                   )}
-                  {!welt && quality && meshFile && compatibleMesh && (
+                  {!followability && quality && meshFile && compatibleMesh && (
                     <MeshReview
                       quality={quality}
                       project={p}
@@ -3276,7 +3626,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   <h3>{t('review.archivedMesh')}</h3>
                   {archived.mesh ? (
                     <Facts
-                      rows={[[welt ? t('welt.baseNodes') : t('review.fixedNodes'), archivedFixture?.length ?? 0]]}
+                      rows={[[otr ? t('otr.bondNodes') : followability ? t('welt.baseNodes') : t('review.fixedNodes'), archivedFixture?.length ?? 0]]}
                     />
                   ) : (
                     <p className="error-text" data-testid="archive-mesh-error">
@@ -3297,6 +3647,28 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     ]}
                   />
                 </>
+              )}
+              {stage === 'results' && p.dimension === '2D' && (
+                <div className="analysis-settings">
+                  <label className="check">
+                    <input
+                      type="checkbox"
+                      disabled={archivedModel}
+                      checked={p.analysis.door_pressure || p.analysis.outputs.includes('CSTRESS')}
+                      aria-describedby="contact-pressure-help"
+                      onChange={(event) => {
+                        const enabled = event.target.checked
+                        edit((next) => {
+                          next.analysis.door_pressure = enabled
+                          next.analysis.outputs = next.analysis.outputs.filter((field) => field !== 'CSTRESS')
+                          if (enabled) next.analysis.outputs.push('CSTRESS')
+                        })
+                      }}
+                    />
+                    {t('results.contactPressureOutput')}
+                  </label>
+                  <small id="contact-pressure-help">{t('results.contactPressureHelp')}</small>
+                </div>
               )}
             </fieldset>
             {stage === 'results' && (

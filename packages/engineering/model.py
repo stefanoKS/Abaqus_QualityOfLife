@@ -7,6 +7,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from .spline import endpoint_points as spline_endpoints
 from .roles import derive_mode
+from .section_plane import TOLERANCE_MM
 from . import motion as motion_policy
 
 Id = Annotated[str, Field(pattern=r"^[A-Za-z][A-Za-z0-9_-]{0,79}$")]
@@ -70,7 +71,7 @@ class SplineData(Model):
                 raise ValueError("Spline weights must be one positive finite value per control point.")
         elif len(self.fit_points) < 2:
             raise ValueError("A fit-point spline needs at least two points.")
-        if any(abs(p[2]) > 1e-8 for p in [*self.control_points, *self.fit_points]):
+        if any(abs(p[2]) > TOLERANCE_MM for p in [*self.control_points, *self.fit_points]):
             raise ValueError("Spline points must be in the XY plane at Z = 0.")
         return self
 
@@ -417,13 +418,14 @@ class MeshSpec(Model):
     size: BoundedSize = 0.5
     local: dict[Id, BoundedSize] = Field(default_factory=dict, max_length=4096)
     recombine: bool = True
+    resample: bool = False
 
 
 class Analysis(Model):
     # Legacy door-only is the default so every historical revision keeps its
     # exact meaning. Version-4 setups derive this from the assigned roles.
-    mode: Literal["door_only", "body_then_door", "welt_followability"] = "door_only"
-    template: Literal["implicit_dynamic_closing", "static_welt_followability"] = "implicit_dynamic_closing"
+    mode: Literal["door_only", "body_then_door", "welt_followability", "otr_followability"] = "door_only"
+    template: Literal["implicit_dynamic_closing", "static_welt_followability", "static_otr_followability"] = "implicit_dynamic_closing"
     # Solver plane-stress thickness. It is fed to *Solid Section and the surface
     # interaction data and is never the reporting width.
     thickness: Positive = 1
@@ -444,7 +446,21 @@ class Analysis(Model):
     door_pressure: bool = True
 
 
+class OtrPanel(Model):
+    guide_length: Positive = 79.99134467
+    base_tilt: Annotated[float, Field(gt=-85, lt=85)] = 13.39249775
+    wall_offset: Annotated[float, Field(ge=-10000, le=10000)] = 10.79351657
+    wall_angle: Annotated[float, Field(gt=0, lt=180)] = 109.39249775
+    wall_height: Positive = 22.5
+    # Initial wall translation in global XY. Zero degrees points down (-Y).
+    wall_start_angle: Annotated[float, Field(ge=-90, le=90)] = 45.0
+    wall_start_distance: Annotated[float, Field(ge=0, le=10000)] | None = None
+    floor_width: Positive = 27.95739401
+    bond_edges: list[Id] = Field(default_factory=list, max_length=256)
+
+
 class Extrusion(Model):
+    otr: OtrPanel | None = None
     axial_size: BoundedSize | None = None
     length: Positive = 18
     radius: Positive = 40
@@ -457,6 +473,13 @@ class Plane(Model):
     origin: tuple[Literal[0], Literal[0], Literal[0]] = (0, 0, 0)
     x_axis: tuple[Literal[1], Literal[0], Literal[0]] = (1, 0, 0)
     y_axis: tuple[Literal[0], Literal[1], Literal[0]] = (0, 1, 0)
+
+
+class DrawingRepair(Model):
+    kind: Literal["line_overrun", "arc_placement"]
+    handle: str
+    related_handles: list[str]
+    displacement_mm: Annotated[float, Field(ge=0)]
 
 
 class Source(Model):
@@ -475,6 +498,7 @@ class Source(Model):
     unit_declaration: str = Field(default="", max_length=64)
     unit_factor: Annotated[float, Field(gt=0, le=1e15)] = 1.0
     unit_provenance: str = Field(default="", max_length=160)
+    repairs: list[DrawingRepair] = Field(default_factory=list)
 
 
 class Project(Model):
@@ -484,7 +508,7 @@ class Project(Model):
     schema_version: int = 4
     name: Name
     dimension: Literal["2D", "3D"] = "2D"
-    formulation: Literal["plane_stress", "extrusion_preview", "welt_followability"] = "plane_stress"
+    formulation: Literal["plane_stress", "extrusion_preview", "welt_followability", "otr_followability"] = "plane_stress"
     units: Literal["N-mm-s-tonne"] = "N-mm-s-tonne"
     plane: Plane = Field(default_factory=Plane)
     # Counts are enforced by the model validator so an explicitly empty model can
@@ -506,6 +530,14 @@ class Project(Model):
     @property
     def is_welt(self):
         return self.formulation == "welt_followability"
+
+    @property
+    def is_otr(self):
+        return self.formulation == "otr_followability"
+
+    @property
+    def is_followability(self):
+        return self.is_welt or self.is_otr
 
     @property
     def is_empty(self):
@@ -580,10 +612,15 @@ class Project(Model):
     def topology(self):
         if (self.dimension == "2D") != (self.formulation == "plane_stress"):
             raise ValueError("Choose plane stress for 2D, or a Welt analysis or extrusion preview for 3D.")
-        if self.is_welt:
+        if self.is_otr:
+            if self.extrusion.otr is None:
+                raise ValueError("The OTR panel settings are missing.")
+            self.analysis.mode = "otr_followability"
+            self.analysis.template = "static_otr_followability"
+        elif self.is_welt:
             self.analysis.mode = "welt_followability"
             self.analysis.template = "static_welt_followability"
-        elif self.analysis.mode == "welt_followability" or self.analysis.template == "static_welt_followability":
+        elif self.analysis.mode.endswith("_followability") or self.analysis.template.endswith("_followability"):
             raise ValueError("Choose 3D Welt followability for a static Welt analysis.")
         if self.source.kind == "empty":
             if self.vertices or self.edges or self.faces or self.components or self.materials or self.selections:
@@ -663,7 +700,7 @@ class Project(Model):
             raise ValueError("Geometry changed. Rebuild selections and local mesh controls.")
         if self.mounting.selection not in {s.id for s in self.selections}:
             raise ValueError("Mounting selection no longer exists.")
-        if self.schema_version >= 4 and self.components and not self.is_welt:
+        if self.schema_version >= 4 and self.components and not self.is_followability:
             # The step sequence is derived from the assigned roles. An
             # incomplete or duplicated assignment stays door-only and becomes a
             # readiness finding instead of a partially built analysis.

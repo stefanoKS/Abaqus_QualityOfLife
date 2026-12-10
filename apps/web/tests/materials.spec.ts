@@ -210,7 +210,7 @@ test('workspace assigns a library material, adopts a newer version and reuses th
   await expect(page.locator('.property-body')).toContainText('Dense EPDM')
 
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   let projects = (await (await request.get('/api/projects')).json()) as {
     id: string
     revision: string
@@ -253,7 +253,7 @@ test('workspace assigns a library material, adopts a newer version and reuses th
   await expect(page.getByTestId('library-newer')).toBeVisible()
   await page.getByRole('button', { name: 'Adopt v3' }).click()
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 03')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '3')
   projects = (await (await request.get('/api/projects')).json()) as {
     id: string
     revision: string

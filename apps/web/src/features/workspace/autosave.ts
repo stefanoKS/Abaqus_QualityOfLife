@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { err, request, type Project, type Revision, type RevisionSummary } from '../../api'
+import { err, request, type Project, type Revision } from '../../api'
 import { reconcile } from './merge'
 
 /**
@@ -213,9 +213,7 @@ export function useAutoSave({
   }
 
   async function head(): Promise<Revision> {
-    const rows = await request<RevisionSummary[]>('/api/projects/' + projectId + '/revisions')
-    if (!rows.length) throw new Error('The model has no current revision.')
-    return request<Revision>('/api/revisions/' + rows[0].id)
+    return request<Revision>('/api/workspace/' + projectId)
   }
 
   function adopt(current: Revision, force = false) {
@@ -266,7 +264,7 @@ export function useAutoSave({
           error:
             'Another window changed ' +
             merged.conflicts.join(', ') +
-            ' at the same time. Reload that revision, or save this edit as a separate model.',
+            ' at the same time. Reload the current model or save this edit as a separate model.',
           dirty: true,
           conflict: true,
           conflicts: merged.conflicts,

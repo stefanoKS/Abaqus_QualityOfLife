@@ -567,6 +567,14 @@ def _validate_generation(base, result):
             raise ValueError(f"Frame {name!r} does not match its recorded step.")
 
 
+def write_welt_history(writer, measurements):
+    writer.writerow(["step_time", "station_mm", "target_X_mm", "target_Y_mm", "target_Z_mm",
+                     "guide_X_mm", "guide_Y_mm", "guide_Z_mm", "distance_to_final_target_mm",
+                     "section_height_mm", "peak_y_mm"])
+    for entry in measurements:
+        writer.writerows([entry["time"], *row] for row in entry["rows"])
+
+
 def finish(directory, result, availability=None, require_frames=False):
     """Validate one attempt and publish it as a single consistent generation.
 
@@ -632,11 +640,12 @@ def finish(directory, result, availability=None, require_frames=False):
         header.append("role")
     with tmp.open("w", encoding="utf-8-sig", newline="") as f:
         writer = csv.writer(f)
-        if result.get("welt"):
-            writer.writerow(["step_time", "station_mm", "target_X_mm", "target_Y_mm", "target_Z_mm",
-                             "guide_X_mm", "guide_Y_mm", "guide_Z_mm", "distance_to_final_target_mm", "section_height_mm"])
-            for entry in result["welt"]["measurements"]:
-                writer.writerows([entry["time"], *r] for r in entry["rows"])
+        if result.get("otr"):
+            writer.writerow(["step", "total_time_s", "station_mm", "peak_above_target_floor_mm", "projected_target_wall_gap_mm"])
+            for entry in result["otr"]["measurements"]:
+                writer.writerows([entry["step"], entry["time"], *row] for row in entry["rows"])
+        elif result.get("welt"):
+            write_welt_history(writer, result["welt"]["measurements"])
         else:
             writer.writerow(header)
         for row in result["history"]:

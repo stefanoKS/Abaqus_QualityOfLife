@@ -1,9 +1,13 @@
-"""CAD exports at measured (1:1) deformation for a single swept Welt seal."""
+"""Millimetre CAD exports of swept weatherstrip geometry."""
 import io
+import json
+import re
+from collections import defaultdict
 import math
 import struct
 
 import ezdxf
+from ezdxf.math import BoundingBox
 from shapely import affinity, union_all
 from shapely.geometry import LineString, Polygon
 from shapely.ops import polygonize
@@ -12,6 +16,42 @@ from shapely.ops import polygonize
 BRICK = ((3, 2, 1, 0), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7))
 WEDGE = ((2, 1, 0), (3, 4, 5), (0, 1, 4, 3), (1, 2, 5, 4), (2, 0, 3, 5))
 FACES = {"C3D8": BRICK, "C3D8RH": BRICK, "C3D6H": WEDGE}
+
+
+def legacy_peak_measurements(directory, index):
+    """Read one retained frame at a time without altering its published evidence."""
+    from integrations.abaqus.extract_odb import section_y_extrema
+
+    solid = next((inst for inst in index["instances"] if inst["name"] == "WS-1"), None)
+    if not solid or not solid["nodes"]:
+        raise ValueError("The Welt result has no reference section nodes.")
+    coords = {label: xyz for label, *xyz in solid["nodes"]}
+    layers = defaultdict(list)
+    for label, (_, _, z) in coords.items():
+        layers[-z].append(label)
+    # Original swept layers are XY planes at Z = -station. The ODB can store
+    # those coordinates in single precision while the station table uses doubles.
+    sections = sorted(layers.items())
+    measurements = index["welt"]["measurements"]
+    if len(measurements) != len(index["frames"]):
+        raise ValueError("Welt station measurements do not match the saved frames.")
+    derived = []
+    for entry, frame in zip(measurements, index["frames"]):
+        if not re.fullmatch(r"frame-[0-9]+[.]json", frame["file"]):
+            raise ValueError("Invalid Welt frame filename.")
+        with (directory / frame["file"]).open(encoding="utf-8") as stream:
+            shifts = {n: u for n, *u in json.load(stream).get("displacements", {}).get("WS-1", [])}
+        rows = entry["rows"]
+        if len(sections) != len(rows):
+            raise ValueError("Welt station measurements do not match the original sections.")
+        measured = []
+        for row, (station, labels) in zip(rows, sections):
+            if not math.isclose(row[0], station, rel_tol=1e-6, abs_tol=1e-8):
+                raise ValueError("Welt station position does not match the original XY section.")
+            _, peak = section_y_extrema(labels, coords, shifts)
+            measured.append([*row[:9], peak])
+        derived.append({"time": entry["time"], "rows": measured})
+    return {"reference_peak_y": max(xyz[1] for xyz in coords.values()), "measurements": derived}
 
 
 def _triangles(face):
@@ -33,18 +73,18 @@ def _cells(elements):
         conn = element["connectivity"]
         corners = FACES.get(element["type"])
         if not corners or len(conn) != (6 if corners == WEDGE else 8) or len(set(conn)) != len(conn):
-            raise ValueError("Unexpected solid connectivity in the selected Welt result.")
+            raise ValueError("Unexpected solid connectivity in the weatherstrip mesh.")
         yield conn, corners
 
 
-def _geometry(index, frame, mirror):
-    if not index.get("welt") or index.get("mode") != "ABAQUS":
-        raise ValueError("A measured 3D Welt result is required.")
+def _geometry(index, frame, mirror, formulation="welt"):
+    if not index.get(formulation) or index.get("mode") != "ABAQUS":
+        raise ValueError(f"A measured 3D {formulation.upper()} result is required.")
     if mirror and index.get("sets", {}).get("xy_symmetry") != "XY_SYMM":
         raise ValueError("Mirroring requires a run solved with XY-face symmetry.")
     solid = next((s for s in index["instances"] if s["name"] == "WS-1"), None)
     if not solid or not solid["elements"]:
-        raise ValueError("The Welt result contains no solid elements.")
+        raise ValueError("The weatherstrip result contains no solid elements.")
     shifts = {n: u for n, *u in frame.get("displacements", {}).get("WS-1", [])}
     coords, seam = {}, set()
     for n, *xyz in solid["nodes"]:
@@ -65,7 +105,7 @@ def _geometry(index, frame, mirror):
     return solid["elements"], coords, seam
 
 
-def _stl(elements, coords, seam):
+def _surface_faces(elements):
     skin = {}
     for conn, faces in _cells(elements):
         for corners in faces:
@@ -75,8 +115,12 @@ def _stl(elements, coords, seam):
                 del skin[key]
             else:
                 skin[key] = face
+    return skin.values()
+
+
+def _stl(elements, coords, seam):
     facets = bytearray()
-    for face in skin.values():
+    for face in _surface_faces(elements):
         if seam and seam.issuperset(face):
             continue  # Joining plane becomes internal to the mirrored solid.
         for labels in _triangles(face):
@@ -123,7 +167,7 @@ def _section_cell(conn, faces, coords, normal_axis, vertical_axis):
     return [*patches, *polygonize(segments), *segments]
 
 
-def _dxf(elements, coords, plane, mirror):
+def _dxf(elements, coords, plane, mirror, prefix="WELT"):
     xy = plane == "XY"
     normal_axis, vertical_axis = (2, 1) if xy else (1, 2)
     normal = (0, 0, 1) if xy else (0, -1, 0)
@@ -139,7 +183,7 @@ def _dxf(elements, coords, plane, mirror):
     if mirror and not xy:
         shape = shape.union(affinity.scale(shape, xfact=1, yfact=-1, origin=(0, 0)))
     doc = ezdxf.new("R2010", units=ezdxf.units.MM)
-    layer = "WELT_" + plane
+    layer = prefix + "_" + plane
     doc.layers.new(layer)
     space = doc.modelspace()
     attrs = {"layer": layer, "extrusion": normal}
@@ -157,9 +201,46 @@ def _dxf(elements, coords, plane, mirror):
     view = doc.set_modelspace_vport(max(vmax-vmin, xmax-xmin, 1)*1.15,
                                     center=((xmin+xmax)/2, (vmin+vmax)/2))
     view.dxf.direction = normal
+    return _drawing_bytes(doc)
+
+
+def _drawing_bytes(doc):
     output = io.StringIO()
     doc.write(output)
     return output.getvalue().encode(doc.output_encoding)
+
+
+def _otr_surface_dxf(elements, coords):
+    doc = ezdxf.new("R2010", units=ezdxf.units.MM)
+    layer = "OTR_WS_SURFACE"
+    doc.layers.new(layer)
+    space = doc.modelspace()
+    for face in _surface_faces(elements):
+        # Preserve the same diagonal on warped quads as the solid exporter.
+        for triangle in _triangles(face):
+            space.add_3dface([coords[n] for n in triangle], dxfattribs={"layer": layer})
+    bounds = BoundingBox(coords.values())
+    view = doc.set_modelspace_vport(height=max(bounds.size.magnitude, 1.0) * 1.1)
+    view.dxf.target = bounds.center
+    view.dxf.direction = (1, 1, 1)
+    return _drawing_bytes(doc)
+
+
+def otr_mesh_dxf(mesh):
+    if not mesh.get("otr") or not mesh.get("elements"):
+        raise ValueError("A generated 3D OTR weatherstrip mesh is required.")
+    coords = {n["id"]: n["xyz"] for n in mesh["nodes"]}
+    elements = ({"type": e["type"], "connectivity": e["nodes"]} for e in mesh["elements"])
+    return _otr_surface_dxf(elements, coords)
+
+
+def otr_result_dxf(index, frame, kind):
+    elements, coords, _ = _geometry(index, frame, False, "otr")
+    if kind == "surface.dxf":
+        return _otr_surface_dxf(elements, coords)
+    if kind == "section-xy.dxf":
+        return _dxf(elements, coords, "XY", False, "OTR")
+    raise ValueError("Unknown OTR drawing format.")
 
 
 def export(index, frame, kind, mirror=False):

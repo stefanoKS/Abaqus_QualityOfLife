@@ -264,7 +264,7 @@ test('two tabs surface a same-field conflict and Reload adopts the other edit', 
   await expect(second.getByTestId('save-state')).toHaveAttribute('data-state', 'error', {
     timeout: 20000,
   })
-  await expect(second.getByTestId('save-error')).toContainText('Another revision was saved')
+  await expect(second.getByTestId('save-error')).toContainText('changed by another tab')
   await expect(secondWidth).toHaveValue('111')
   // The explicit retry cannot merge two different values for the same field.
   // It names the field, keeps this tab's value and never overwrites the other
@@ -295,6 +295,8 @@ test('a retry rebases only the local field and keeps the other tab\'s change', a
   const first = await context.newPage()
   const second = await context.newPage()
   await openMotion(first, revision.id)
+  await second.goto('/#workspace/' + revision.project)
+  await second.getByRole('navigation', { name: 'Workflow' }).locator('[data-stage="mesh"]').click()
   const firstWidth = first.getByLabel('Reporting width W (mm)')
   await firstWidth.fill('111')
   await firstWidth.press('Tab')
@@ -303,8 +305,6 @@ test('a retry rebases only the local field and keeps the other tab\'s change', a
   expect(withWidth.setup.analysis.reporting_width).toBe(111)
 
   // The second editor changes an unrelated field from the same old base.
-  await second.goto('/#workspace/' + revision.id)
-  await second.getByRole('navigation', { name: 'Workflow' }).locator('[data-stage="mesh"]').click()
   const size = second.getByLabel('Global size (mm)')
   await size.fill('1.25')
   await size.press('Tab')

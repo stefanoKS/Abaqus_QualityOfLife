@@ -1,3 +1,4 @@
+import { currentSetupId } from './save'
 /**
  * Gate E/D: projected viewport partition at DPR 2.
  *
@@ -95,11 +96,11 @@ test('a DPR-2 projected guide cancels without writes and applies exactly once', 
   expect(writes.filter((url) => !url.includes('/preview'))).toHaveLength(0)
 
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   expect(writes.filter((url) => !url.includes('/preview'))).toHaveLength(1)
 
   const stored: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   const children = stored.setup.faces.filter((face) => face.name.startsWith('Mounting foot'))
   expect(children).toHaveLength(2)
@@ -132,10 +133,10 @@ test('a guide that splits supported curved boundaries is committed analytically'
   await clickAt(page, 4, 4)
   await expect(page.getByTestId('partition-plan')).toHaveAttribute('data-status', 'valid')
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
 
   const stored: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   expect(stored.setup.faces.filter((face) => face.name.startsWith('Hollow bulb')).length).toBeGreaterThan(1)
   // The split preserves arc definitions rather than replacing them with chords.

@@ -12,6 +12,7 @@ import { expect, test, type Page } from './fixtures'
 import { selectSavePath } from './submit'
 import type { Job, Revision } from '../src/api'
 import { meshAndDeck } from './pipeline'
+import { saveRevision } from './save'
 
 async function toEnglish(page: Page) {
   if ((await page.locator('html').getAttribute('lang')) !== 'en') {
@@ -51,6 +52,18 @@ test('an unsaved model reads Save model and run… and publishes beside the mode
   // explained, with no editable result-folder input.
   const submit = page.getByRole('button', { name: 'Save model and run…' })
   await expect(submit).toBeEnabled({ timeout: 60000 })
+  const pressure = page.getByRole('checkbox', { name: 'Include contact pressure in results' })
+  await expect(pressure).toBeChecked()
+  await pressure.uncheck()
+  await saveRevision(page)
+  await expect(submit).toBeDisabled()
+  await page.getByRole('button', { name: 'Prepare input deck' }).click()
+  await expect(submit).toBeEnabled({ timeout: 60000 })
+  const href = await page.getByRole('link', { name: 'Inspect input deck' }).getAttribute('href')
+  const deck = await (await request.get(href!)).text()
+  expect(deck).not.toMatch(/CSTRESS|CFORCE|\*Contact Output/i)
+  expect(deck).toMatch(/\*Contact\b/i)
+  expect(deck).toContain('U1, U2, RF1, RF2')
   const output = page.getByTestId('output-dir')
   await expect(output).toHaveAttribute('readonly', '')
   await expect(output).toHaveValue('')
@@ -60,6 +73,7 @@ test('an unsaved model reads Save model and run… and publishes beside the mode
   // The successful save resumes the pending submit exactly once.
   await expect(page).toHaveURL(/#diagnostics\//, { timeout: 60000 })
   const runId = decodeURIComponent(page.url().split('#diagnostics/')[1])
+  await expect(page.locator('.page-heading .subtitle')).toContainText('APLR.aqmodel')
   await expect
     .poll(
       async () =>
@@ -85,6 +99,7 @@ test('an unsaved model reads Save model and run… and publishes beside the mode
   await runRow.getByRole('button', { name: 'Open result file' }).click()
   await expect(page).toHaveURL(/#results\//, { timeout: 30000 })
   expect(page.url()).not.toContain(runId)
+  await expect(page.locator('.page-heading .subtitle')).toContainText('APLR.aqmodel')
 })
 
 test('cancelling Save model and run… queues zero analyses', async ({ page, request }) => {

@@ -1,5 +1,11 @@
 # Abaqus QOL user guide
 
+## Set up a drawing with an MCP agent
+
+For single W/S compression, give the agent the registered material name for each seal region, the specified mounting and motion, and the requested CPU count (default 1). For example, “Run with 4 CPUs. When extraction completes, open the results in my browser at ×2 and report the final door closing load with units.” A local `.aqresult` can also be opened by path. The load readout distinguishes the archived reaction projected along the closing direction from the display-scaled value.
+
+Start the local workbench and connect the agent using the [MCP setup guide](../integrations/mcp/README.md). Ask it to import `examples/SingleWS.dwg`, assign the upper door and lower body, and preview any detected partition guides. It returns a workspace link and the CAD IDs used for assignment. An ambiguous layout requires an explicit component mapping. A material split requires a crossing DWG line or specified XY endpoints in millimetres. The inspected reference has two cavities and no crossing guide.
+
 Audience: design and analysis engineers working on weatherstrip sections.
 
 Abaqus QOL is a single-user workbench that runs entirely on the local PC. No project data leaves the
@@ -17,14 +23,34 @@ No login is required.
 
 The illustrated internal manual covers the OTR compression case. Read the [Japanese PDF](manual/internal/simulation-guide-ja.pdf). To revise a figure, open the [Word master](manual/internal/simulation-guide-ja.docx), replace the image using the adjacent `figures` folder, and export the PDF.
 
+## 3D OTR W/S followability
+
+After generating a compatible mesh, select **Download undeformed 3D weatherstrip surface (DXF)** in **Mesh**. In **Results**, choose a frame from Seating or Followability. Under **Export deformed geometry**, download the 3D weatherstrip surface or its XY cross-section at global Z = 0. The 3D DXF contains triangular faces on the rubber surface, including cavity walls. The section DXF traces the cut outlines. Both use assembly coordinates in millimetres and actual displacements (×1).
+
+To coarsen clusters around rounded corners, open **Mesh**, keep the desired **Profile mesh size**, enable **Resample section boundaries**, and click **Generate mesh**. The option spaces nodes along the section curves and limits how far fine corner spacing spreads into the face. Tight radii and local edge sizes can require shorter segments. Review the section in 2D before comparing followability results. The same option is available for Welt and 2D compression.
+
+On the Dashboard, select **3D OTR W/S followability** and click **New model**. Import the XY seal section and assign a material to each region. The drawing origin is the installation datum. A single connected hollow seal can contain multiple material regions.
+
+Open **Import** or **Mesh** and scroll to **OTR panel and baseline**. Edit the **Inside wall angle**, **Wall length**, **Baseline bend radius** and **Baseline tangent angle**. The wall angle is measured inside the channel. Wall length is the distance from toe to tip. The wall toe offset is signed along the floor from the origin. The baseline starts along +Z and bends in YZ. Its final tangent angle runs from −Y toward +Z. Use the 3D view to inspect the floor, wall and guide after editing. Changing the geometry requires a fresh mesh and deck.
+
+The 3D Import and Mesh views open at the start of Step 1. Type a valid dimension to see its effect immediately from the current camera. Enter or leaving the field commits it to autosave. Escape restores its committed value. The property diagrams show the YZ baseline, the XY floor and wall, the wall starting position and an example of the bonded edge. Use **Fit and reset view** when you want to frame the geometry again.
+
+Select the straight exterior edge representing the bonded mounting land or use the automatic lowest-distance horizontal land crossing X = 0. The seal rotates around its drawing origin to align the edge to the floor and preserve its stand-off. The supported length is bonded and the overhang is free. New models start with a 100 mm seal, 80 mm guide, R30 bend and 40° tangent. The floor starts 30 mm wide at 10° tilt. The wall starts 10 mm from the origin, 20 mm long, at a 110° inside angle. A saved model opens with its own dimensions.
+
+Under **Wall starting distance**, choose **Enter a distance** to set the wall's initial offset in mm, or let the application find clearance along your starting angle. The angle is measured from global down (−Y) toward +X. For example, +30° and 2 mm places the wall 1 mm toward +X and 1.732 mm down from its seated position. **Wall position in preview** switches between the start and end of Step 1. Mesh generation flags a starting wall that still intersects the seal or a seal that penetrates the fixed floor.
+
+**Seating** holds the floor and bonded footprint fixed and moves the wall to its final position with frictionless contact active. **Followability** holds both surfaces fixed and lays the bonded footprint onto the arc and tangent. In both steps the starting XY end face stays in its plane (U3 = 0). Its unbonded nodes can move in X and Y. Prepare a new deck and rerun to apply this constraint to an older model.
+
+The results graph shows the change in maximum height at each material station in mm. Zero is the original height, and a negative value means the crest has dropped. Height is measured normal to the floor orientation at the displayed stage of installation. The free overhang uses the extension of the guide tangent. Saved results with nodal displacements also support this graph. The station CSV retains the absolute peak above the final floor and the projected wall gap on the supported length.
+
 ## 3D Welt W/S followability
 
 1. On the dashboard, choose **3D Welt W/S followability** beside **New model**, then create the model. Choose **2D compression (single or multiple W/S)** for a closing simulation with door or body panels.
 2. Import a DXF or DWG of one connected seal cross-section in the XY plane. Place the drawing origin on its exposed, straight horizontal base at Y = 0. It may lie between two CAD vertices. In **Components**, select a filled region in the flat XY view. Use **Partition region**, draw the guides or enter their coordinates, preview the cut, and apply it. In **Materials**, assign a library material to each resulting region. These regions share nodes across the swept interface. Cavities stay empty.
 3. In **Mesh**, enter extrusion length and bend radius in mm, and final tangent angle in degrees. Set **Profile mesh size** for the XY section and **Lengthwise mesh size** for the maximum spacing along the extrusion, both in mm. Use the **2D** view to pick individual edges for local sizing and **3D** to inspect the swept solid. **Lengthwise mesh control** also supports an interval count. Older saved models reopen with their original count. The initial seal extends along −Z. The angle is measured from +X toward −Z. At 90° the seal stays straight. At 37.4° it turns 52.6° toward +X. Angles above 90° bend toward −X. The blue line shows the final path. Allow enough length for the arc; the remainder becomes a straight tangent.
 4. Generate the mesh. The workbench holds Y on the swept base and drives the line through the origin to its prescribed stations. The other nodes are free to warp. Save the model, then open **Results**, prepare the input deck and submit to Abaqus.
-5. During an Abaqus run, open its diagnostics and select **Refresh result now** to see the latest saved displacement frame and the section-height curve. Refresh is manual by default. Enable **Refresh automatically** and enter an interval in whole minutes (for example 2 or 3) to refresh while this view is open. A frame becomes available after Abaqus writes it. If the database is busy, the last readable frame stays on screen. For 2D compression the preview shows the active step’s panel force versus displacement when available.
-6. When final extraction finishes, open the saved result and move the frame slider. The viewport shows the displaced solid. The height graph uses the largest minus the smallest deformed Y in each original material section. Use **Download station measurements (CSV)** for all frames, including the final target, measured guide XYZ, distance to the final target and height in mm. In intermediate frames the guide is still moving.
+5. During an Abaqus run, open its diagnostics and select **Refresh result now** to see the latest saved displacement frame and the change in peak height at each station. Refresh is manual by default. Enable **Refresh automatically** and enter an interval in whole minutes (for example 2 or 3) to refresh while this view is open. A frame becomes available after Abaqus writes it. If the database is busy, the last readable frame stays on screen. For 2D compression the preview shows the active step’s panel force versus displacement when available.
+6. When final extraction finishes, open the saved result and move the frame slider. Each station shows the maximum deformed Y of its section minus the original maximum Y. For example, a peak that drops from 20 to 18 mm plots at −2 mm, even if a different node is now highest. Use **Download station measurements (CSV)** for the absolute peak (`peak_y_mm`), section span, measured guide coordinates and final target in every frame. Previously saved results containing nodal displacements support the same graph.
 7. Select **von Mises** to view stress on the deformed solid in MPa. Each element shows its largest measured integration-point value. For an older displacement-only result, prepare a fresh deck and rerun to obtain stress.
 8. Under **Geometry to export**, select **Deformed XY section at Z = 0 (DXF)** to download the current frame’s cross-section in global X and Y at actual displacement scale. Closed outlines preserve cavities. Choose **Whole solid (STL)** for the 3D surface.
 
@@ -101,6 +127,14 @@ The header shows one language button labelled with the destination language (`En
    through its fit points, so display and meshing follow the drawn curve rather than a chord.
    A failed import leaves the last good drawing usable; a first failed import leaves the model empty
    with an error you can act on.
+   DWG import can shorten a line overrun of up to 0.05 mm when it has a unique existing endpoint
+   to meet. It can also restore an isolated arc from its recorded coordinates when both endpoints
+   match the ends of the same open contour. The repaired curves must pass validation and close a
+   contour. **Automatic drawing repairs** lists the CAD handles and movement in **Import** and
+   **Components**. The revision retains the original DWG for download.
+   If two curves cross or overlap, Import shows the rejected linework and highlights the reported
+   handles in red. Use **Problem curves** for a close-up or **Whole drawing** for context, then split
+   the curves at shared endpoints in CAD and import the corrected file.
    An **open-only drawing** (curves that do not close) is now accepted as a saved, inspectable model:
    the viewport shows every spline or line, both disconnected profiles stay selectable and saveable,
    and the import summary reports zero closed material regions. Simulation stays blocked with the
@@ -139,7 +173,10 @@ The header shows one language button labelled with the destination language (`En
    **Door-panel contact pressure output**. W is a display basis only; it never enters the deck or
    changes the section. The pressure output is on by default: every prepared step requests door-node
    `CFORCE` (`CNORMF`) and `CPRESS` alongside the existing outputs and keeps door `U` for deformed
-   anchors. Clear it before **Prepare input deck** to omit the door set and contact request. A
+   anchors. Clear the Motion checkbox to omit the panel-specific request. For a 2D run without
+   pressure results, clear **Results → Include contact pressure in results** before preparing
+   the deck. This skips global contact stress and panel pressure profiles in every step. Contact
+   and the force–displacement history still run. A
    prepared or submitted deck never changes; a changed output plan needs a new Prepare, which keeps
    the compatible mesh and reviewed fixed nodes reusable.
 7. **Mesh → Generate mesh** meshes the section. A new model defaults to 0.5 mm. Rubber
@@ -205,6 +242,18 @@ every CAD ID, the material snapshots, mesh settings, the compatible mesh and rev
 motion and run settings. If the file changed on disk since this session saved it, you are asked before
 overwriting, and Save As always leaves the original untouched. Opening a model file creates an
 independent head in this installation; it never overwrites the file another engineer has open.
+
+The workspace edits one model at a stable address. Its heading follows the saved filename.
+Older workspace bookmarks open the current model. Diagnostics shows the filename used for each
+submission, and **Submitted setup** opens the exact inputs for that run.
+
+The Components stage opens with **Box select components** active in **Crossing** mode. Drag a box to select any component it touches. Choose **Fully enclosed** to select only components entirely inside the box. Both modes work in either drag direction. Ctrl-click a component in the viewport or assembly tree to add or remove it. Ctrl-drag adds the box hits to your current selection. These Ctrl gestures also work for mesh nodes in Mounting.
+The assembly tree highlights the selected parts. Set **Engineering
+role** once in Properties to apply it to all of them. Shift-drag pans while the tool is active.
+For one component, edit **Component name** in Properties and press Enter or leave the field to save.
+Escape cancels the name edit. Renaming keeps the compatible mesh and its reviewed fixed nodes.
+
+In **Materials**, use **Component** to select all filled regions of each part, or **Region** to select individual regions within a part. Crossing and Fully enclosed work with both targets. Ctrl-click toggles items and Ctrl-drag adds another box. If you already selected several parts in **Components**, choose **Assign material to selected parts** to carry that selection into Materials. The Properties heading shows the number of selected regions. Choose a library material once to apply it to the selection. Selecting a whole part leaves its empty cavities open.
 
 **A saved model is required before a new run.** With no model file, the ready action reads **Save model
 and run…**: choose the `.aqmodel` name and folder once, the save resumes the pending submit exactly
@@ -569,6 +618,7 @@ Select a measured frame, enable **Deformed geometry**, set the deformation scale
   global +X, and the force basis. Body seating and Closing therefore use different axes; the body's
   upward seating is never projected onto the door's closing direction. A legacy record without step
   metadata is labelled as such instead of borrowing another step's direction.
+- **Multi-W/S door pressure.** Choose a door profile to see its pressure graph and arrows or export its nodal pressures. A continuous door shared by several strips has one profile. Results with separately recorded door and body pressures also open on the door side.
 - **Door contact pressure** appears below the force–displacement response when the submitted deck
   requested it. The graph plots the displayed frame's door-side nodal `CPRESS` in **kPa** against
   cumulative distance along the selected door profile in **mm**. Profile orientation and stations are
@@ -664,6 +714,7 @@ output for design decisions or material-model validation.
 | DWG reader unavailable | Restore `integrations/dwg/bin` from the repository. No CAD converter is required. |
 | This DWG version is not supported by the installed reader | Export the drawing as DXF, or open and re-save it in a supported AutoCAD version. |
 | Unreadable drawing unit code | Set a recognised unit in the CAD header; the importer never guesses. |
+| A section point exceeds the XY tolerance | Import automatically sets Z to zero for section points from −0.01 to +0.01 mm, inclusive, after unit conversion. For a larger offset, locate the indicated layer and handle in CAD, flatten the section curves to world XY in a copy and import the copy. |
 | Converted coordinate is outside the ±1e6 mm range | Check the declared unit instead of rescaling the drawing. |
 | Drawing metadata is inconsistent | Correct `$INSUNITS`/`$MEASUREMENT`; the unit header is authoritative and the conflict is recorded. |
 | Unsupported DXF entities | Explode blocks and export `LINE`, `ARC`, `CIRCLE`, `SPLINE` or closed `LWPOLYLINE`. |

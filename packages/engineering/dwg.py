@@ -11,9 +11,14 @@ from hashlib import sha256
 import math
 from pathlib import Path
 
-from .geometry import Builder
+from shapely.geometry import LineString, Point
+from shapely.ops import polygonize, unary_union
+
+from .dwg_repair import assemble_with_repairs
+from .geometry import Builder, face_polygon, sample_edges
 from .model import Source, SplineData
-from .section import assemble
+from .section import assemble, chains
+from .section_plane import project_point
 from . import units as units_policy
 
 SUPPORTED = {"LINE", "LWPOLYLINE", "POLYLINE", "SPLINE", "ARC", "CIRCLE", "POINT", "INSERT"}
@@ -70,8 +75,43 @@ def _bulge_arc(first, second, bulge):
     return center, radius, start, sweep
 
 
-def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
-    """Map a DWG inventory (see ``integrations/dwg``) onto a project and a report."""
+def _partition_guides(builder):
+    """Recognize isolated LINE entities crossing a closed outline in section coordinates."""
+    closed, open_groups = chains(builder.edges)
+    by_id = {edge.id: edge for edge in builder.edges}
+    candidates = [by_id[group[0]] for group in open_groups if len(group) == 1]
+    candidates = [e for e in candidates if e.kind == "line" and e.name == f"Line {e.source_handle}"]
+    if not closed or not candidates:
+        return []
+    curves = sample_edges(builder)
+    lines = {key: LineString([p[:2] for p in points]) for key, points in curves.items()}
+    outlines = unary_union(list(polygonize([lines[key] for key in sorted(closed)])))
+    guides = []
+    removed = set()
+    for edge in candidates:
+        line = lines[edge.id]
+        start, end = list(line.coords)
+        if (line.crosses(outlines) and outlines.distance(Point(start)) > 1e-6
+                and outlines.distance(Point(end)) > 1e-6):
+            guides.append({"handle": edge.source_handle, "layer": edge.layer, "stroke": [start, end]})
+            removed.add(edge.id)
+    if removed:
+        builder.edges = [e for e in builder.edges if e.id not in removed]
+        used = {v for e in builder.edges for v in (e.start, e.end)}
+        builder.vertices = [v for v in builder.vertices if v.id in used]
+    return guides
+
+
+def import_inventory(inventory, name, units="N-mm-s-tonne", digest="", *, detect_guides=False):
+    """Map a native DWG inventory to a validated project and import report."""
+    unit = _drawing_units(inventory.get("source", {}))
+    return assemble_with_repairs(
+        inventory, unit.factor,
+        lambda data: _import_inventory(data, name, units, digest, detect_guides=detect_guides),
+    )
+
+
+def _import_inventory(inventory, name, units, digest, *, detect_guides):
     if units != "N-mm-s-tonne":
         raise ValueError("This application uses N-mm-s-tonne project units.")
     source = inventory.get("source", {})
@@ -82,8 +122,8 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
     warnings = list(inventory.get("warnings", []))
     spline_provenance = Counter()
 
-    def point(value, label):
-        return unit.point(tuple(value), label)
+    def point(value):
+        return project_point(value, unit, kind, handle, layer)
 
     def length(value, label):
         return unit.apply(value, label)
@@ -108,16 +148,18 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
             )
             continue
         if kind == "LINE":
+            start = point(entity["start"])
+            end = point(entity["end"])
             builder.edge(
-                point(entity["start"], f"Line {handle}"),
-                point(entity["end"], f"Line {handle}"),
+                start,
+                end,
                 "section",
                 name=f"Line {handle}",
                 handle=handle,
                 layer=layer,
             )
         elif kind == "ARC":
-            center = point(entity["center"], f"Arc {handle} center")
+            center = point(entity["center"])
             radius = length(entity["radius"], f"Arc {handle} radius")
             # The native helper emits the equivalent planar WCS arc: center and
             # both endpoints already transformed with the arbitrary-axis basis,
@@ -132,8 +174,9 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
                 skipped.append({"handle": handle, "reason": "zero-sweep arc"})
                 continue
             if entity.get("start") and entity.get("center"):
+                arc_start = point(entity["start"])
                 start = math.atan2(
-                    entity["start"][1] - center[1], entity["start"][0] - center[0]
+                    arc_start[1] - center[1], arc_start[0] - center[0]
                 )
             else:
                 start = entity["startAngle"]
@@ -150,7 +193,7 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
                     layer=layer,
                 )
         elif kind == "CIRCLE":
-            center = point(entity["center"], f"Circle {handle} center")
+            center = point(entity["center"])
             parts, step = _arc_parts(
                 center, length(entity["radius"], f"Circle {handle} radius"), 0.0, math.tau
             )
@@ -169,8 +212,10 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
             vertices = entity.get("vertices", [])
             if not entity.get("closed") and vertices:
                 pass  # an open polyline is a legitimate rigid profile candidate
+            # Older inventories have only the common object-space elevation.
+            elevation = entity.get("elevation", 0.0) * entity.get("normal", [0, 0, 1])[2]
             ordered = [
-                point((v["x"], v["y"], 0.0), f"Polyline {handle} vertex")
+                point((v["x"], v["y"], v.get("z", elevation)))
                 for v in vertices
             ]
             pairs = list(zip(ordered, ordered[1:]))
@@ -205,16 +250,15 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
                     )
         elif kind == "SPLINE":
             control = [
-                point(value, f"Spline {handle} control point")
+                point(value)
                 for value in entity.get("controlPoints", [])
             ]
-            fits = [
-                point(value, f"Spline {handle} fit point")
+            fits = [] if control else [
+                point(value)
                 for value in entity.get("fitPoints", [])
             ]
             degree = int(entity.get("degree") or 3)
             if control:
-                fits = []
                 provenance = "control_points"
             elif fits:
                 provenance = "fit_points"
@@ -249,7 +293,7 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
                 knots=knots if provenance == "control_points" else [],
                 weights=[float(value) for value in entity.get("weights", [])],
                 tangents=[
-                    point(entity[key], f"Spline {handle} tangent")
+                    (*unit.point(entity[key], f"Spline {handle} tangent")[:2], 0.0)
                     for key in ("startTangent", "endTangent")
                     if entity.get(key)
                 ],
@@ -290,7 +334,17 @@ def import_inventory(inventory, name, units="N-mm-s-tonne", digest=""):
             digest=digest or source.get("sha256", ""),
         ),
     )
+    guides = _partition_guides(builder) if detect_guides else []
     project, report = assemble(builder, name, source_model, allow_open_profiles=True)
+    if detect_guides:
+        curves = sample_edges(project)
+        regions = {f.id: face_polygon(f, curves) for f in project.faces if not f.cavity}
+        for guide in guides:
+            line = LineString(guide["stroke"])
+            guide["faces"] = [key for key, poly in regions.items() if line.crosses(poly)]
+            if not guide["faces"]:
+                raise ValueError(f"Guide {guide['handle']} does not cross a material region.")
+        report["partition_guides"] = guides
     report.update(
         {
             "reader": inventory.get("reader", {}),

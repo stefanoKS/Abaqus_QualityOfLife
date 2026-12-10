@@ -8,7 +8,7 @@ import shutil
 import sqlite3
 import time
 from contextlib import contextmanager
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from uuid import UUID, uuid4
 
 from services import activity, ownership
@@ -159,6 +159,8 @@ def initialize():
         # the digest of the inputs that decide reuse; a deck job records the mesh
         # it consumed and the fixture revision it was prepared against.
         jobs_columns = {row["name"] for row in db.execute("PRAGMA table_info(jobs)")}
+        if "off_plane" not in jobs_columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN off_plane TEXT")
         for name in ("mesh", "mesh_digest", "mesh_compat", "fixture_hash", "fixture_labels"):
             if name not in jobs_columns:
                 db.execute(f"ALTER TABLE jobs ADD COLUMN {name} TEXT")
@@ -410,7 +412,7 @@ def append_revision(db, setup, project=None, base=None, source_id=None, group=No
         if not head:
             raise KeyError("Project not found")
         if head["head"] != base:
-            raise Conflict("Another revision was saved. Reopen the project before saving.")
+            raise Conflict("This model was changed by another tab. Retry to merge your edits.")
         number = db.execute("SELECT number FROM revisions WHERE id=?", (base,)).fetchone()[0] + 1
         db.execute("UPDATE projects SET head=? WHERE id=?", (rid, project))
     db.execute(
@@ -878,6 +880,8 @@ def public(row):
     result = dict(row)
     result["status"] = status(result)
     result["manifest"] = json.loads(result["manifest"])
+    if result.get("off_plane"):
+        result["off_plane"] = json.loads(result["off_plane"])
     # ``review_labels`` is the live fixture on a mesh job; ``fixture_labels`` is the
     # immutable snapshot a deck job was prepared from.
     labels = result.pop("review_labels", None)
@@ -890,11 +894,20 @@ def public(row):
     snapshot = result.pop("fixture_labels", None)
     result["fixture_labels"] = None if snapshot is None else json.loads(snapshot)
     summary = result_summary(result)
+    origin_path = result.pop("origin_model_path", None)
+    model_filename = (
+        PureWindowsPath(result.get("model_path") or "").name
+        or (summary or {}).get("model_filename")
+        or PureWindowsPath(origin_path or "").name
+    )
+    if model_filename:
+        result["project_name"] = model_filename
     generation = int(result.get("result_generation") or 0)
     result["result"] = {
         # Summary facts first; the durable pointer and availability are
         # authoritative and must not be shadowed by a stale summary member.
         **(summary or {}),
+        "model_filename": model_filename,
         "state": result.get("result_state") or "none",
         "available": result_available(result),
         "summary": summary,
@@ -930,6 +943,10 @@ def public(row):
 JOB_SELECT = """SELECT j.*,r.project,r.number,
  json_extract(r.setup,'$.dimension') AS dimension,json_extract(r.setup,'$.name') AS project_name,
  r.setup AS revision_setup,
+ CASE WHEN j.scenario='imported' AND json_valid(j.result_summary) THEN
+   (SELECT origin.model_path FROM jobs origin
+    WHERE origin.id=json_extract(j.result_summary,'$.origin_job'))
+ END AS origin_model_path,
  p.group_id AS "group",g.name AS group_name,
  (SELECT labels FROM fixtures f WHERE f.job=j.id) AS review_labels,
  (SELECT labels_hash FROM fixtures f WHERE f.job=j.id) AS review_labels_hash
@@ -1493,6 +1510,7 @@ def import_result_job(revision, name, members, provenance, availability="complet
         "imported": True,
         "origin_job": str(origin.get("id") or ""),
         "origin_name": str(origin.get("name") or ""),
+        "model_filename": PureWindowsPath(str(origin.get("model_filename") or "")).name,
         "generation": 1,
         "result_dir": f"results/gen-1-{jid}",
         "provenance_complete": solver_outcome != "Unknown" and extraction_outcome != "Unknown",

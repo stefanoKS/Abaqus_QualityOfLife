@@ -1,4 +1,4 @@
-import type { Picked, SelectionMode, Surface } from './viewportModel'
+import type { ComponentBoxMode, Picked, SelectionMode, Surface } from './viewportModel'
 
 export type ScreenPoint = [number, number, number]
 export interface Projected {
@@ -32,6 +32,64 @@ function triangleDepth(
   const v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d
   const w = 1 - u - v
   return Math.min(u, v, w) >= -1e-8 ? a[2] * u + b[2] * v + c[2] * w : null
+}
+
+interface ScreenBox { left: number; right: number; top: number; bottom: number }
+
+function insideBox([x, y]: ScreenPoint, box: ScreenBox) {
+  return x >= box.left && x <= box.right && y >= box.top && y <= box.bottom
+}
+
+// Clip the segment's parameter interval to the horizontal and vertical slabs.
+function segmentTouchesBox(a: ScreenPoint, b: ScreenPoint, box: ScreenBox) {
+  let enter = 0, leave = 1
+  for (const axis of [0, 1] as const) {
+    const low = axis === 0 ? box.left : box.top
+    const high = axis === 0 ? box.right : box.bottom
+    const delta = b[axis] - a[axis]
+    if (delta === 0) {
+      if (a[axis] < low || a[axis] > high) return false
+    } else {
+      const t0 = (low - a[axis]) / delta, t1 = (high - a[axis]) / delta
+      enter = Math.max(enter, Math.min(t0, t1))
+      leave = Math.min(leave, Math.max(t0, t1))
+      if (enter > leave) return false
+    }
+  }
+  return true
+}
+
+function touchesBox(cell: number[], points: ScreenPoint[], kind: Surface['kind'], box: ScreenBox) {
+  if (cell.some(i => insideBox(points[i], box))) return true
+  for (let i = 1; i < cell.length; i++) {
+    if (segmentTouchesBox(points[cell[i - 1]], points[cell[i]], box)) return true
+  }
+  if (kind !== 'face' || cell.length < 3) return false
+  const first = points[cell[0]]
+  if (segmentTouchesBox(points[cell[cell.length - 1]], first, box)) return true
+  // With no boundary crossing, a box can still lie wholly inside a filled cell.
+  for (let i = 2; i < cell.length; i++) {
+    if (triangleDepth(box.left, box.top, first, points[cell[i - 1]], points[cell[i]]) !== null) return true
+  }
+  return false
+}
+
+export function geometryInBox(scene: Projected[], x0: number, y0: number, x1: number, y1: number,
+  mode: ComponentBoxMode, kind: 'component' | 'face') {
+  const box = { left: Math.min(x0, x1), right: Math.max(x0, x1), top: Math.min(y0, y1), bottom: Math.max(y0, y1) }
+  const crossing = mode === 'crossing'
+  const matches = new Map<string, boolean>()
+  for (const { surface, points } of scene) {
+    if (kind === 'face' && surface.kind !== 'face') continue
+    for (const [index, cell] of surface.cells.entries()) {
+      const owner = kind === 'component' ? surface.cad?.component ?? surface.elements?.[index]?.component
+        : surface.cad?.source ?? surface.cad?.entity
+      if (!owner || !cell.length || matches.get(owner) === crossing) continue
+      matches.set(owner, crossing ? touchesBox(cell, points, surface.kind, box)
+        : cell.every(i => insideBox(points[i], box)))
+    }
+  }
+  return [...matches].filter(([, hit]) => hit).map(([id]) => id)
 }
 
 function selection(
@@ -157,6 +215,8 @@ export function outline(
   ctx.lineWidth = hover ? 2 : 3
   ctx.strokeStyle = hover ? '#147d9a' : '#d77514'
   ctx.fillStyle = '#fff'
+  const components = picked.componentIds && new Set(picked.componentIds)
+  const faces = picked.faceIds && new Set(picked.faceIds)
   for (const { surface: s, points } of scene) {
     if (picked.kind === 'node') {
       if (s.instance !== picked.instance) continue
@@ -170,7 +230,12 @@ export function outline(
     }
     const edges = new Map<string, [number, number]>()
     for (let i = 0; i < s.cells.length; i++) {
-      if (!matches(s, i, picked)) continue
+      if (components) {
+        const owner = s.cad?.component ?? s.elements?.[i]?.component
+        if (!owner || !components.has(owner)) continue
+      } else if (faces) {
+        if (s.kind !== 'face' || !faces.has(s.cad?.source ?? s.cad?.entity ?? '')) continue
+      } else if (!matches(s, i, picked)) continue
       const cell = s.cells[i]
       const count = s.kind === 'face' ? cell.length : cell.length - 1
       for (let j = 0; j < count; j++) {

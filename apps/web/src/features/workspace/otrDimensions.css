@@ -1,0 +1,28 @@
+.otr-dimension-guide {
+  margin: 14px 0 10px;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface-sunken);
+}
+.otr-dimension-guide figcaption { font-size: .83rem; font-weight: 650; }
+.otr-dimension-guide svg { display: block; width: 100%; max-height: 170px; margin: 6px 0; }
+.otr-dimension-guide svg text {
+  font: 600 12px system-ui, sans-serif;
+  fill: #253d50;
+  stroke: var(--color-surface-sunken);
+  stroke-width: 3px;
+  paint-order: stroke;
+}
+.otr-dimension-guide svg circle { fill: #244561; }
+.otr-dimension-guide svg circle.initial { fill: #9e4f21; }
+.otr-dimension-guide svg .tool, .otr-dimension-guide svg .guide,
+.otr-dimension-guide svg .start-wall, .otr-dimension-guide svg .dimension { fill: none; }
+.otr-dimension-guide .tool { stroke: #496477; stroke-width: 3; }
+.otr-dimension-guide .guide { stroke: #16627f; stroke-width: 2.6; }
+.otr-dimension-guide .bond { stroke: #057b6f; stroke-width: 4; }
+.otr-dimension-guide .start-wall { stroke: #9e4f21; stroke-width: 2.5; stroke-dasharray: 6 3; }
+.otr-dimension-guide .reference { stroke: #82919c; stroke-dasharray: 4 3; }
+.otr-dimension-guide .dimension { stroke: #975126; stroke-width: 1.3; }
+.otr-dimension-guide .extension { stroke: #a7b2ba; stroke-width: 1; }
+.property-body .otr-dimension-guide p { margin: 0; line-height: 1.45; font-size: .8rem; white-space: pre-line; }

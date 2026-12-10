@@ -58,6 +58,7 @@ test('CAD picking honors the cavity, mount, camera and extruded region identity'
   const stage = page.getByRole('navigation', { name: 'Workflow' })
   const properties = page.locator('.property-body')
   await stage.getByRole('button', { name: 'Materials' }).click()
+  await page.getByLabel('Selection mode', { exact: true }).selectOption('face')
 
   // Pick a point within the crown, then the void bounded by the inner arc.
   await pick(0, 11.75)
@@ -82,11 +83,14 @@ test('CAD picking honors the cavity, mount, camera and extruded region identity'
 
   const foot = await screen(0, 1.6)
   await stage.getByRole('button', { name: 'Materials' }).click()
+  await page.getByLabel('Selection mode', { exact: true }).selectOption('face')
   // Move the camera, then click the translated position in screen space.
+  await page.keyboard.down('Shift')
   await page.mouse.move(foot.x, foot.y)
   await page.mouse.down()
   await page.mouse.move(foot.x + 48, foot.y - 32, { steps: 4 })
   await page.mouse.up()
+  await page.keyboard.up('Shift')
   await page.mouse.click(foot.x + 48, foot.y - 32)
   await expect(
     properties.getByRole('heading', { name: 'Mounting foot' })

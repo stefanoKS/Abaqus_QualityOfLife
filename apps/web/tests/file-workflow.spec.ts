@@ -35,6 +35,7 @@ test('New → Save As → edit → Save keeps the pathname and Save As keeps the
   expect(new URL((await selection).url()).searchParams.get('initial')).toBe('File model.aqmodel')
   await expect.poll(() => existsSync(first), { timeout: 20000 }).toBe(true)
   await expect(page.getByTestId('model-file')).toContainText('seal.aqmodel')
+  await expect(page.locator('.page-heading h1')).toHaveText('seal.aqmodel')
   const originalHash = hashFile(first)
 
   await selectSavePath(page, '')
@@ -78,6 +79,7 @@ test('New → Save As → edit → Save keeps the pathname and Save As keeps the
   await page.getByTestId('file-bar').getByLabel(/Model file|モデルファイル/).fill(copy)
   await page.getByTestId('file-bar').getByRole('button', { name: /^Open$|^開く$/ }).click()
   await expect(page.getByTestId('model-file')).toContainText('seal-copy.aqmodel')
+  await expect(page.locator('.page-heading h1')).toHaveText('seal-copy.aqmodel')
   // The copy is a new independent model; its own history starts at revision 1.
   await expect(page.locator('.run-banner, .page-heading')).toBeVisible()
 })
@@ -95,7 +97,7 @@ test('Dashboard Save As honors the selected file and checks later external edits
   await selectSavePath(page, path, approved)
   await row.getByRole('button', { name: 'Save As…', exact: true }).click()
   await expect(page.getByTestId('model-file')).toContainText('existing.aqmodel')
-  await expect(page).toHaveURL(new RegExp(revision.id + '$'))
+  await expect(page).toHaveURL(new RegExp(revision.project + '$'))
   expect(hashFile(path)).not.toBe(approved)
 
   writeFileSync(path, 'changed after saving')

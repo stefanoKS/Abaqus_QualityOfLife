@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 from shapely.geometry import Polygon
 
-from services.welt_exports import export
+from services.welt_exports import export, otr_mesh_dxf, otr_result_dxf
 
 
 def hollow_block(bottom=0):
@@ -32,6 +32,31 @@ def facets(raw):
     count, = struct.unpack_from("<I", raw, 80)
     assert len(raw) == 84 + count*50
     return np.array([record[:12] for record in struct.iter_unpack("<12fH",raw[84:])]).reshape(-1,4,3)
+
+
+def test_otr_surface_and_section_drawings_use_only_the_seal_at_actual_scale():
+    idx, frame = hollow_block()
+    idx["otr"] = idx.pop("welt")
+    inst = idx["instances"][0]
+    idx["instances"].insert(0, {"name": "FLOOR-1", "nodes": [[1, 500, 500, 500]], "elements": []})
+    mesh = {"otr": idx["otr"], "nodes": [{"id": n, "xyz": xyz} for n, *xyz in inst["nodes"]],
+            "elements": [{"type": e["type"], "nodes": e["connectivity"]} for e in inst["elements"]]}
+    expected = {tuple(xyz) for _, *xyz in inst["nodes"]}
+    shifted = {(x + 0.25 + y/2, y, z) for x, y, z in expected}
+    for raw, vertices in [(otr_mesh_dxf(mesh), expected), (otr_result_dxf(idx, frame, "surface.dxf"), shifted)]:
+        doc = ezdxf.read(io.StringIO(raw.decode()))
+        faces = list(doc.modelspace())
+        # Eight bricks in a 3x3 ring have 32 exposed quads including the cavity.
+        assert doc.units == ezdxf.units.MM and len(faces) == 64
+        assert all(f.dxftype() == "3DFACE" and f.dxf.layer == "OTR_WS_SURFACE" for f in faces)
+        assert {tuple(v) for f in faces for v in f.wcs_vertices()} == vertices
+    doc = ezdxf.read(io.StringIO(otr_result_dxf(idx, frame, "section-xy.dxf").decode()))
+    poly, = doc.modelspace()
+    assert poly.closed and poly.dxf.layer == "OTR_XY"
+    assert Polygon([(v.x, v.y) for v in poly.vertices_in_wcs()]).area == pytest.approx(3)
+    frame["displacements"]["WS-1"].pop()
+    with pytest.raises(ValueError, match="missing"):
+        otr_result_dxf(idx, frame, "surface.dxf")
 
 
 @pytest.mark.parametrize("mirror", [False, True])

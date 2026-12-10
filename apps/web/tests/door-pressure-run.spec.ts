@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
 import { selectSavePath } from './submit'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import type { Display } from '../src/viewportModel'
 
 const LICENSED = process.env.SEAL_DOOR_LICENSED === '1'
@@ -24,7 +24,7 @@ const STROKE = process.env.SEAL_DOOR_STROKE || '2.5'
 const DURATION = process.env.SEAL_DOOR_DURATION || '0.5'
 
 async function revisionId(page: Page) {
-  return page.url().split('/').pop()!
+  return await currentSetupId(page)
 }
 
 async function assign(page: Page, region: string, card: string) {

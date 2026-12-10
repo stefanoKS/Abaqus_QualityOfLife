@@ -66,6 +66,28 @@ def bounds(project):
     return (min(xs), max(xs), min(ys), max(ys))
 
 
+@pytest.mark.parametrize("elevation_mm", [-0.01, 0.01, 0.010001])
+def test_dxf_projects_polyline_and_arc_centres_after_unit_conversion(tmp_path, elevation_mm):
+    from packages.engineering.section_plane import OffPlaneCurve
+
+    doc = ezdxf.new("R2010", units=1)
+    model = doc.modelspace()
+    elevation = elevation_mm / MM_PER_INCH
+    model.add_lwpolyline([(0, 0), (1, 0), (1, 1), (0, 1)], close=True,
+                         dxfattribs={"elevation": elevation})
+    model.add_circle((0.5, 0.5, elevation), 0.1)
+    path = tmp_path / "raised.dxf"
+    doc.saveas(path)
+    if abs(elevation_mm) > 0.01:
+        with pytest.raises(OffPlaneCurve) as error:
+            engineering.import_dxf(path, "Section")
+        assert error.value.detail["kind"] == "LWPOLYLINE"
+        return
+    project = engineering.import_dxf(path, "Section")
+    assert all(v.xyz[2] == 0 for v in project.vertices)
+    assert {edge.center for edge in project.edges if edge.center} == {(12.7, 12.7, 0)}
+
+
 def test_unit_policy_values():
     assert units_policy.interpret(None).basis == units_policy.HEADER_MISSING_AS_MM
     assert units_policy.interpret(None).factor == 1.0

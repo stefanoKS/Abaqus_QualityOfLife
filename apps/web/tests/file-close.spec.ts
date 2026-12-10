@@ -135,7 +135,7 @@ test('Materials is a detour: Workspace returns to the active document', async ({
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Materials' }).click()
   await expect(page).toHaveURL(/#materials/)
   await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Workspace' }).click()
-  await expect(page).toHaveURL(new RegExp('#workspace/' + revision.id))
+  await expect(page).toHaveURL(new RegExp('#workspace/' + revision.project))
   await expect(page.getByTestId('model-save')).toBeEnabled()
 })
 
@@ -195,7 +195,7 @@ test('a second tab keeps its own active document', async ({ context, request }) 
   await two.bringToFront()
   await expect(two.getByTestId('model-save')).toBeEnabled()
   await two.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Workspace' }).click()
-  await expect(two).toHaveURL(new RegExp('#workspace/' + second.id))
+  await expect(two).toHaveURL(new RegExp('#workspace/' + second.project))
   expect(first.project).not.toBe(second.project)
 })
 

@@ -532,6 +532,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/workspace/{model_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Current Model
+         * @description Open the current editable model, including from an older workspace bookmark.
+         */
+        get: operations["current_model_api_workspace__model_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/duplicate": {
         parameters: {
             query?: never;
@@ -810,6 +830,23 @@ export interface paths {
         put?: never;
         /** Create Mesh */
         post: operations["create_mesh_api_meshes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meshes/{jid}/otr-surface.dxf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Otr Mesh Drawing */
+        get: operations["otr_mesh_drawing_api_meshes__jid__otr_surface_dxf_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1145,6 +1182,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/jobs/{jid}/welt-measurements/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Welt Station Measurements */
+        get: operations["welt_station_measurements_api_jobs__jid__welt_measurements__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{jid}/otr-export/{kind}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Otr Geometry Export */
+        get: operations["otr_geometry_export_api_jobs__jid__otr_export__kind__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/jobs/{jid}/welt-export/{kind}": {
         parameters: {
             query?: never;
@@ -1308,13 +1379,13 @@ export interface components {
              * @default door_only
              * @enum {string}
              */
-            mode: "door_only" | "body_then_door" | "welt_followability";
+            mode: "door_only" | "body_then_door" | "welt_followability" | "otr_followability";
             /**
              * Template
              * @default implicit_dynamic_closing
              * @enum {string}
              */
-            template: "implicit_dynamic_closing" | "static_welt_followability";
+            template: "implicit_dynamic_closing" | "static_welt_followability" | "static_otr_followability";
             /**
              * Thickness
              * @default 1
@@ -1352,13 +1423,13 @@ export interface components {
              * @default door_only
              * @enum {string}
              */
-            mode: "door_only" | "body_then_door" | "welt_followability";
+            mode: "door_only" | "body_then_door" | "welt_followability" | "otr_followability";
             /**
              * Template
              * @default implicit_dynamic_closing
              * @enum {string}
              */
-            template: "implicit_dynamic_closing" | "static_welt_followability";
+            template: "implicit_dynamic_closing" | "static_welt_followability" | "static_otr_followability";
             /**
              * Thickness
              * @default 1
@@ -1468,6 +1539,11 @@ export interface components {
              * Format: binary
              */
             file: string;
+            /**
+             * Detect Partition Guides
+             * @default false
+             */
+            detect_partition_guides: boolean;
         };
         /** Body_import_cae_library_api_material_library_cae_import_post */
         Body_import_cae_library_api_material_library_cae_import_post: {
@@ -1816,6 +1892,20 @@ export interface components {
             /** Anchor */
             anchor?: number | null;
         };
+        /** DrawingRepair */
+        DrawingRepair: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "line_overrun" | "arc_placement";
+            /** Handle */
+            handle: string;
+            /** Related Handles */
+            related_handles: string[];
+            /** Displacement Mm */
+            displacement_mm: number;
+        };
         /** DuplicateModel */
         DuplicateModel: {
             /** Name */
@@ -1899,6 +1989,7 @@ export interface components {
         };
         /** Extrusion */
         "Extrusion-Input": {
+            otr?: components["schemas"]["OtrPanel-Input"] | null;
             /** Axial Size */
             axial_size?: number | null;
             /**
@@ -1924,6 +2015,7 @@ export interface components {
         };
         /** Extrusion */
         "Extrusion-Output": {
+            otr: components["schemas"]["OtrPanel-Output"] | null;
             /** Axial Size */
             axial_size: number | null;
             /**
@@ -2276,6 +2368,7 @@ export interface components {
             fixture_labels?: string[] | null;
             /** Diagnostic */
             diagnostic: string;
+            off_plane?: components["schemas"]["OffPlaneDetail"] | null;
             /** Manifest */
             manifest: string[];
             /** Input Hash */
@@ -2644,6 +2737,11 @@ export interface components {
              * @default true
              */
             recombine: boolean;
+            /**
+             * Resample
+             * @default false
+             */
+            resample: boolean;
         };
         /** MeshSpec */
         "MeshSpec-Output": {
@@ -2661,6 +2759,11 @@ export interface components {
              * @default true
              */
             recombine: boolean;
+            /**
+             * Resample
+             * @default false
+             */
+            resample: boolean;
         };
         /**
          * ModelFileRequest
@@ -2808,7 +2911,7 @@ export interface components {
              * @default compression
              * @enum {string}
              */
-            simulation: "compression" | "welt_followability";
+            simulation: "compression" | "welt_followability" | "otr_followability";
             /** Name */
             name: string;
             /**
@@ -2857,10 +2960,107 @@ export interface components {
              */
             token: string;
         };
+        /** OffPlaneDetail */
+        OffPlaneDetail: {
+            /** Kind */
+            kind: string;
+            /** Handle */
+            handle: string;
+            /** Layer */
+            layer: string;
+            /** Z Mm */
+            z_mm: number;
+            /** Tolerance Mm */
+            tolerance_mm: number;
+        };
         /** OpenFileRequest */
         OpenFileRequest: {
             /** Path */
             path: string;
+        };
+        /** OtrPanel */
+        "OtrPanel-Input": {
+            /**
+             * Guide Length
+             * @default 79.99134467
+             */
+            guide_length: number;
+            /**
+             * Base Tilt
+             * @default 13.39249775
+             */
+            base_tilt: number;
+            /**
+             * Wall Offset
+             * @default 10.79351657
+             */
+            wall_offset: number;
+            /**
+             * Wall Angle
+             * @default 109.39249775
+             */
+            wall_angle: number;
+            /**
+             * Wall Height
+             * @default 22.5
+             */
+            wall_height: number;
+            /**
+             * Wall Start Angle
+             * @default 45
+             */
+            wall_start_angle: number;
+            /** Wall Start Distance */
+            wall_start_distance?: number | null;
+            /**
+             * Floor Width
+             * @default 27.95739401
+             */
+            floor_width: number;
+            /** Bond Edges */
+            bond_edges?: string[];
+        };
+        /** OtrPanel */
+        "OtrPanel-Output": {
+            /**
+             * Guide Length
+             * @default 79.99134467
+             */
+            guide_length: number;
+            /**
+             * Base Tilt
+             * @default 13.39249775
+             */
+            base_tilt: number;
+            /**
+             * Wall Offset
+             * @default 10.79351657
+             */
+            wall_offset: number;
+            /**
+             * Wall Angle
+             * @default 109.39249775
+             */
+            wall_angle: number;
+            /**
+             * Wall Height
+             * @default 22.5
+             */
+            wall_height: number;
+            /**
+             * Wall Start Angle
+             * @default 45
+             */
+            wall_start_angle: number;
+            /** Wall Start Distance */
+            wall_start_distance: number | null;
+            /**
+             * Floor Width
+             * @default 27.95739401
+             */
+            floor_width: number;
+            /** Bond Edges */
+            bond_edges: string[];
         };
         /** PackageResultRequest */
         PackageResultRequest: {
@@ -3091,7 +3291,7 @@ export interface components {
              * @default plane_stress
              * @enum {string}
              */
-            formulation: "plane_stress" | "extrusion_preview" | "welt_followability";
+            formulation: "plane_stress" | "extrusion_preview" | "welt_followability" | "otr_followability";
             /**
              * Units
              * @default N-mm-s-tonne
@@ -3139,7 +3339,7 @@ export interface components {
              * @default plane_stress
              * @enum {string}
              */
-            formulation: "plane_stress" | "extrusion_preview" | "welt_followability";
+            formulation: "plane_stress" | "extrusion_preview" | "welt_followability" | "otr_followability";
             /**
              * Units
              * @default N-mm-s-tonne
@@ -3311,6 +3511,8 @@ export interface components {
              * @default
              */
             unit_provenance: string;
+            /** Repairs */
+            repairs?: components["schemas"]["DrawingRepair"][];
         };
         /** Source */
         "Source-Output": {
@@ -3354,6 +3556,8 @@ export interface components {
              * @default
              */
             unit_provenance: string;
+            /** Repairs */
+            repairs: components["schemas"]["DrawingRepair"][];
         };
         /**
          * SplineData
@@ -4641,6 +4845,37 @@ export interface operations {
             };
         };
     };
+    current_model_api_workspace__model_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                model_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Revision"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     duplicate_model_api_projects__pid__duplicate_post: {
         parameters: {
             query?: never;
@@ -5026,6 +5261,7 @@ export interface operations {
         parameters: {
             query?: {
                 section?: boolean;
+                wall_start?: boolean;
             };
             header?: never;
             path?: never;
@@ -5109,6 +5345,35 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Job"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    otr_mesh_drawing_api_meshes__jid__otr_surface_dxf_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {
@@ -5718,6 +5983,73 @@ export interface operations {
             header?: never;
             path: {
                 jid: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    welt_station_measurements_api_jobs__jid__welt_measurements__kind__get: {
+        parameters: {
+            query: {
+                generation: number;
+            };
+            header?: never;
+            path: {
+                jid: string;
+                kind: "peaks.json" | "stations.csv";
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    otr_geometry_export_api_jobs__jid__otr_export__kind__get: {
+        parameters: {
+            query: {
+                generation: number;
+                frame: number;
+            };
+            header?: never;
+            path: {
+                jid: string;
+                kind: "surface.dxf" | "section-xy.dxf";
             };
             cookie?: never;
         };

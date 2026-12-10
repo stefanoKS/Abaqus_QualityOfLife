@@ -1,6 +1,6 @@
 import type { Revision } from '../src/api'
 import { registerTestMaterials } from './libraryFixture'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import { expect, test } from './fixtures'
 
 test('new Welt model keeps its simulation type and exposes its path inputs', async ({ page }) => {
@@ -13,7 +13,7 @@ test('new Welt model keeps its simulation type and exposes its path inputs', asy
   await page.locator('[data-stage="mesh"]').click()
   await expect(page.getByText('Bend radius', { exact: false }).first()).toBeVisible()
   await expect(page.locator('[data-stage="motion"]')).toHaveCount(0)
-  const revision = await (await page.request.get('/api/revisions/' + page.url().split('/').pop())).json()
+  const revision = await (await page.request.get('/api/revisions/' + (await currentSetupId(page)))).json()
   expect(revision.setup.analysis.template).toBe('static_welt_followability')
   expect(revision.setup.extrusion).toMatchObject({ length: 100, radius: 50, tangent_angle: 40, axial_size: 1 })
   expect(revision.setup.mesh.size).toBe(1)
@@ -49,7 +49,7 @@ test('Welt partitions and assigns on XY before sweeping with separate mesh sizes
   await page.locator('input[type=file]').setInputFiles({
     name: 'section.dxf', mimeType: 'application/dxf', buffer: Buffer.from(pairs.join('\n') + '\n'),
   })
-  await expect(page.locator('.crumb')).toContainText('Revision 02', { timeout: 60000 })
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2', { timeout: 60000 })
   const stage = (name: string) => page.locator('[data-stage="' + name + '"]').click()
   await stage('components')
   const viewport = page.getByTestId('vtk-viewport')
@@ -89,7 +89,7 @@ test('Welt partitions and assigns on XY before sweeping with separate mesh sizes
     await input.press('Tab')
   }
   await saveRevision(page)
-  const head: Revision = await (await request.get('/api/revisions/' + page.url().split('/').pop())).json()
+  const head: Revision = await (await request.get('/api/revisions/' + (await currentSetupId(page)))).json()
   expect(head.setup.dimension).toBe('3D')
   expect(head.setup.mesh.size).toBe(0.6)
   expect(Object.values(head.setup.mesh.local)).toContain(0.4)

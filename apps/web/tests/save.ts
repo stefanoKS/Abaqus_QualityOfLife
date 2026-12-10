@@ -1,5 +1,12 @@
 import { expect, type Page } from '@playwright/test'
 
+/** Snapshot currently displayed inside the stable model URL. */
+export async function currentSetupId(page: Page) {
+  const id = await page.locator('.workspace').getAttribute('data-setup-id')
+  if (!id) throw new Error('No model setup is open')
+  return id
+}
+
 /**
  * The ordinary workspace replaces the current model automatically, so tests no
  * longer click a manual "Save revision" button. Settle the automatic writer

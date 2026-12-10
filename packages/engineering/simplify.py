@@ -155,6 +155,9 @@ def _protected_edges(project, faces_at_edge):
         if len(uses) > 1:
             protected.add(edge_id)
     protected.update(project.mesh.local)
+    if project.is_otr:
+        from .otr import bond_edges
+        protected.update(bond_edges(project, required=False))
     if project.is_welt:
         xy = {v.id: v.xyz for v in project.vertices}
         protected.update(e.id for e in project.edges if e.kind == 'line' and
@@ -830,7 +833,8 @@ def _vertex_id(project, point):
 
 def _key(project):
     return (
-        project.is_welt,
+        project.formulation,
+        tuple(sorted(project.extrusion.otr.bond_edges)) if project.is_otr else (),
         tuple(
             (edge.id, edge.start, edge.end, edge.kind, edge.center, edge.sweep)
             for edge in project.edges

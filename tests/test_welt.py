@@ -1,5 +1,6 @@
 """License-free station, fixture, deck and result checks for the 3D Welt case."""
 
+import json
 import math
 
 import pytest
@@ -86,8 +87,33 @@ def test_welt_measurements_preserve_missing_nodes():
     rows = welt_measurements(
         w, coords, {"WS-1": [[1, 0, 0, 0], [2, 0, -0.2, 0], [3, 1, 0, 1]]}
     )
-    assert rows[0][7:] == pytest.approx([0, 2.8])
-    assert rows[1][4:] == [1, 0, 0, 0, None]
+    assert rows[0][7:] == pytest.approx([0, 2.8, 2.8])
+    assert rows[1][4:] == [1, 0, 0, 0, None, None]
+
+
+def test_peak_y_follows_the_highest_node_each_frame_and_station(tmp_path):
+    from services.welt_exports import legacy_peak_measurements
+
+    welt = dict(stations=[0, 2], stride=3, section_nodes=[1, 2, 3], guide=[1, 4],
+                target=[[0, 0, 0], [0, 0, -2]])
+    coords = {n: [n % 3, y, -z] for z, first in [(0, 1), (2, 4)]
+              for n, y in enumerate([-2, 1, 3], first)}
+    index = {"instances": [{"name": "WS-1", "nodes": [[n, *xyz] for n, xyz in coords.items()]}],
+             "welt": {"measurements": []}, "frames": []}
+    current = []
+    for i, u2 in enumerate([[0] * 6, [0, 5, -2, -8, -5, -5], [0, 0, 0, 0, None, 0]]):
+        shifts = {"WS-1": [[n, 0, u, 0] for n, u in enumerate(u2, 1) if u is not None]}
+        rows = welt_measurements(welt, coords, shifts)
+        current.append({"time": i, "rows": rows})
+        index["welt"]["measurements"].append({"time": i, "rows": [r[:9] for r in rows]})
+        filename = f"frame-{i:05d}.json"
+        index["frames"].append({"file": filename})
+        (tmp_path / filename).write_text(json.dumps({"displacements": shifts}))
+    assert [[r[-1] for r in entry["rows"]] for entry in current] == [[3, 3], [6, -2], [3, None]]
+    assert current[1]["rows"][0][-2] == 8  # span and absolute peak differ
+    assert legacy_peak_measurements(tmp_path, index) == {
+        "reference_peak_y": 3, "measurements": current,
+    }
 
 
 def test_welt_import_mesh_and_deck_use_the_derived_base(tmp_path, monkeypatch):

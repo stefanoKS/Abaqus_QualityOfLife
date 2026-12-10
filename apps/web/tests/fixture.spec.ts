@@ -219,7 +219,7 @@ test('a motion edit reuses the mesh and a remesh forces fixture review', async (
   await page.getByLabel('Door panel stroke (mm)').fill('5')
   await page.getByLabel('Door panel stroke (mm)').press('Tab')
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   await page
     .getByRole('navigation', { name: 'Workflow' })
     .getByRole('button', { name: 'Mesh' })
@@ -239,7 +239,7 @@ test('a motion edit reuses the mesh and a remesh forces fixture review', async (
   await page.getByLabel('Global size (mm)').fill('0.8')
   await page.getByLabel('Global size (mm)').press('Tab')
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 03')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '3')
   await expect(page.getByTestId('mesh-status')).toContainText(
     'These mesh inputs changed. Generate the mesh again.',
     { timeout: 30000 },
@@ -441,6 +441,31 @@ test('an in-progress fixed-node selection survives a language switch', async ({
   await expect(page.getByLabel('矩形選択モード')).toBeChecked()
   await expect(page.getByTestId('fixture-status')).toHaveText(selected + ' 節点を保存済み')
   expect(await count(page)).toBe(selected)
+})
+
+test('Ctrl toggles individual fixture nodes and adds boxes in Replace mode', async ({ page, request }) => {
+  const revision: Revision = await (
+    await request.post('/api/projects', { data: { name: 'Ctrl node selection', example: true } })
+  ).json()
+  await openMeshStage(page, revision)
+  await generateMesh(page)
+  await openMountingStage(page)
+  await page.getByLabel('Fixed-node box mode').check()
+  await page.getByRole('button', { name: 'Fit and reset view' }).click()
+  const at = projector()
+  const a = await at(page, -9, 0), b = await at(page, 9, 0)
+  await page.mouse.click(a.x, a.y)
+  await expect.poll(() => count(page)).toBe(1)
+  await page.keyboard.down('Control')
+  await page.mouse.click(b.x, b.y)
+  await expect.poll(() => count(page)).toBe(2)
+  await page.mouse.click(b.x, b.y)
+  await expect.poll(() => count(page)).toBe(1)
+  await dragBox(page, {x: b.x - 3, y: b.y - 3}, {x: b.x + 3, y: b.y + 3})
+  await page.keyboard.up('Control')
+  await expect.poll(() => count(page)).toBe(2)
+  await expect(page.getByTestId('fixture-status')).toHaveAttribute('data-saving', 'false')
+  expect((await meshJob(request, revision)).fixture?.count).toBe(2)
 })
 
 test('a later Clear queued during a slow selection uses the acknowledged hash', async ({ page, request }) => {

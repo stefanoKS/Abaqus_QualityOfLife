@@ -15,6 +15,8 @@ const ROLE_KEYS = {
 export function AssemblyTree({
   project,
   currentComponent,
+  selectedComponents,
+  selectedFaces,
   chosen,
   hidden,
   expanded,
@@ -25,12 +27,14 @@ export function AssemblyTree({
 }: {
   project: Project
   currentComponent?: string
+  selectedComponents?: string[]
+  selectedFaces?: string[]
   chosen?: string
   hidden: string[]
   expanded: string[]
   onExpand: (componentId: string) => void
   onVisibility: (componentId: string) => void
-  onPick: (kind: SelectionMode, id: string, component: string) => void
+  onPick: (kind: SelectionMode, id: string, component: string, multi?: boolean) => void
   onRename: (componentId: string, alias: string) => void
 }) {
   const t = useTranslate()
@@ -61,7 +65,7 @@ export function AssemblyTree({
         const label = componentLabel(component)
         return (
           <div key={component.id}>
-            <div className={'tree-row ' + (currentComponent === component.id ? 'current' : '')}>
+            <div className={'tree-row ' + (currentComponent === component.id || selectedComponents?.includes(component.id) ? 'current' : '')}>
               <button
                 type="button"
                 aria-expanded={open}
@@ -112,7 +116,7 @@ export function AssemblyTree({
                     type="button"
                     className="tree-item"
                     aria-label={label + ' · ' + t(ROLE_KEYS[component.role] ?? 'role.unassigned')}
-                    onClick={() => onPick('component', component.id, component.id)}
+                    onClick={(event) => onPick('component', component.id, component.id, event.ctrlKey || event.metaKey)}
                   >
                     <Box />
                     <span className="tree-label">{label}</span>
@@ -149,8 +153,8 @@ export function AssemblyTree({
                   <button
                     key={entity.id}
                     type="button"
-                    className={chosen === entity.id ? 'active' : ''}
-                    onClick={() => onPick(entity.kind, entity.id, component.id)}
+                    className={chosen === entity.id || selectedFaces?.includes(entity.id) ? 'active' : ''}
+                    onClick={(e) => onPick(entity.kind, entity.id, component.id, e.ctrlKey || e.metaKey)}
                   >
                     {entity.kind === 'face' ? <Layers3 /> : <ScanLine />}
                     {entity.name}

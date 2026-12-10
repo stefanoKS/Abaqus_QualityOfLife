@@ -173,6 +173,8 @@ solver job.
 
 ## Documentation
 
+- [Local MCP server for drawing setup, meshing and analysis](integrations/mcp/README.md)
+
 | Document | Contents |
 |---|---|
 | [AGENTS.md](AGENTS.md) | Repository conventions, entry points and regression commands for contributors |

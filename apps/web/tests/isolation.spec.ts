@@ -1,3 +1,4 @@
+import { currentSetupId } from './save'
 import { registerTestMaterials } from './libraryFixture'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
@@ -34,10 +35,10 @@ async function upload(page: Page, revision: Revision, file: string, fresh = true
   if (fresh) await expect(page.getByTestId('no-drawing')).toBeVisible()
   await page.locator('input[type=file]').setInputFiles(file)
   await expect(page.locator('.subtitle')).toContainText('section.dxf', { timeout: 60000 })
-  await expect(page.locator('.crumb')).toContainText(
-    'Revision ' + String(revision.number + 1).padStart(2, '0'),
+  await expect(page.locator('.workspace')).toHaveAttribute(
+    'data-save-number', String(revision.number + 1),
   )
-  const id = page.url().split('/').pop()!
+  const id = await currentSetupId(page)
   const imported: Revision = await (await page.request.get('/api/revisions/' + id)).json()
   expect(imported.project).toBe(revision.project)
   return imported
@@ -165,7 +166,7 @@ test('a cancelled or failed import never replaces the last good drawing', async 
     .getByRole('button', { name: 'Import' })
     .click()
   await page.locator('input[type=file]').setInputFiles([])
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
 
   // A failed replacement keeps the model, its bytes and its head unchanged.
   await page.locator('input[type=file]').setInputFiles({
@@ -183,7 +184,7 @@ test('a cancelled or failed import never replaces the last good drawing', async 
   )
 })
 
-test('replacing a drawing adds a revision and the earlier one stays downloadable', async ({
+test('old workspace links open the replacement drawing and its predecessor stays downloadable', async ({
   page,
   request,
 }) => {
@@ -196,7 +197,7 @@ test('replacing a drawing adds a revision and the earlier one stays downloadable
   expect(second.setup.source.digest).not.toBe(first.setup.source.digest)
 
   await page.goto('/#workspace/' + first.id)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-setup-id', second.id)
   await expect(page.locator('.subtitle')).toContainText('section.dxf')
   await page
     .getByRole('navigation', { name: 'Workflow' })
@@ -206,10 +207,9 @@ test('replacing a drawing adds a revision and the earlier one stays downloadable
     .getByRole('link', { name: 'Download source drawing' })
     .getAttribute('href')
   const bytes = await (await request.get(download!)).body()
-  expect(digest(bytes)).toBe(
-    digest(readFileSync(CAVITY)),
-  )
-  expect(second.setup.source.digest).not.toBe(first.setup.source.digest)
+  expect(digest(bytes)).toBe(digest(readFileSync(SOLID)))
+  const original = await (await request.get('/api/revisions/' + first.id + '/drawing')).body()
+  expect(digest(original)).toBe(digest(readFileSync(CAVITY)))
 })
 
 test('an import that finishes in A stays in A while B is open', async ({ page, request }) => {

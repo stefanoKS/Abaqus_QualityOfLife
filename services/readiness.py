@@ -422,7 +422,7 @@ def evaluate(rid):
             revision, setup, findings, {}, None, head_id, None, archived=archived
         )
 
-    if setup.dimension != "2D" and not setup.is_welt:
+    if setup.dimension != "2D" and not setup.is_followability:
         findings.append(finding("drawing.extrusion_preview", "import", BLOCKER))
 
     source = setup.source
@@ -489,14 +489,19 @@ def evaluate(rid):
 
     unassigned_components = [c.id for c in setup.components if c.role == "unassigned"]
     role_issues = role_findings(setup.components, setup.edges, setup.faces)
-    if setup.is_welt:
+    if setup.is_followability:
         from packages.engineering import welt
-        role_issues = [] if len(setup.components) == 1 and setup.components[0].role == "seal" else [{"code": "welt.one_seal"}]
+        role_issues = [] if len(setup.components) == 1 and setup.components[0].role == "seal" else [{"code": "otr.one_seal" if setup.is_otr else "welt.one_seal"}]
         try:
-            welt.stations(setup.extrusion)
-            welt.base_edges(setup)
+            if setup.is_otr:
+                from packages.engineering import otr
+                otr.stations(setup.extrusion)
+                otr.bond_edges(setup)
+            else:
+                welt.stations(setup.extrusion)
+                welt.base_edges(setup)
         except ValueError as exc:
-            findings.append(finding("welt.path_invalid", "mesh", BLOCKER, {"detail": str(exc)}))
+            findings.append(finding("otr.path_invalid" if setup.is_otr else "welt.path_invalid", "mesh", BLOCKER, {"detail": str(exc)}))
     for entry in role_issues:
         code = entry["code"]
         severity = BLOCKER
@@ -531,7 +536,7 @@ def evaluate(rid):
         for material in assigned_materials
         if material.density is None or material.density <= 0
     ]
-    if missing_density and not setup.is_welt:
+    if missing_density and not setup.is_followability:
         findings.append(
             finding(
                 "material.missing_density",
@@ -568,7 +573,7 @@ def evaluate(rid):
             )
         )
 
-    if not setup.is_welt:
+    if not setup.is_followability:
         findings.extend(_motion_issues(setup))
 
     active, latest, compat = _mesh_state(project, setup, mesh_jobs)
@@ -633,7 +638,7 @@ def evaluate(rid):
 
     # Motion is measured after the mesh exists: side, clearance and direction
     # depend on the assembled geometry, and a zero travel is a valid hold.
-    assembly = None if setup.is_welt else _assembly(active if mesh_usable else None, setup, findings)
+    assembly = None if setup.is_followability else _assembly(active if mesh_usable else None, setup, findings)
 
     # The newest deck for this revision is the only submittable one. Deck state
     # belongs to Submit; it never disables Prepare.
@@ -672,10 +677,10 @@ def evaluate(rid):
         )
     else:
         current_deck = latest_deck
-        if setup.is_welt:
+        if setup.is_followability:
             from integrations.abaqus.welt import deck_issue
 
-            issue = deck_issue(store.job_dir(current_deck["id"]))
+            issue = deck_issue(store.job_dir(current_deck["id"]), setup.formulation)
             if issue:
                 findings.append(finding(issue, "action", BLOCKER, actions=["submit"]))
         if current_deck.get("mesh") and active and current_deck["mesh"] != active["id"]:
@@ -860,7 +865,7 @@ def _stage_states(setup, findings, fixture_count, mesh_usable, geometry_ready, c
             {"state": "incomplete", "code": "drawing.missing"}
             if setup.is_empty
             else {"state": "blocked", "code": "drawing.extrusion_preview"}
-            if setup.dimension != "2D" and not setup.is_welt
+            if setup.dimension != "2D" and not setup.is_followability
             else {"state": "incomplete", "code": "drawing.no_closed_region"}
             if not setup.faces
             else {"state": "complete"}
@@ -934,7 +939,7 @@ def _document(revision, setup, findings, counts, latest_run, head_id, assembly=N
     prepare_issues = actions_for("prepare")
     submit_issues = actions_for("submit")
     head = counts.get("head_revision", True) if counts else True
-    supported = setup.dimension == "2D" or setup.is_welt
+    supported = setup.dimension == "2D" or setup.is_followability
     can_prepare = bool(
         not empty
         and supported
@@ -945,11 +950,17 @@ def _document(revision, setup, findings, counts, latest_run, head_id, assembly=N
     can_submit = bool(can_prepare and not submit_issues)
 
     roles = [c.role for c in setup.components]
+    if setup.is_followability:
+        names = ["Seating", "Followability"] if setup.is_otr else ["Followability"]
+        steps = {"mode": setup.formulation, "findings": [], "counts": {"seal": roles.count("seal")},
+                 "steps": [{"id": name.lower(), "name": name, "role": "seal"} for name in names]}
+    else:
+        steps = step_plan(setup.components, setup.edges, setup.faces)
     geometry_ready = (
         bool(setup.faces)
         and bool(roles)
         and "unassigned" not in roles
-        and (roles == ["seal"] if setup.is_welt else "moving_panel" in roles)
+        and (roles == ["seal"] if setup.is_followability else "moving_panel" in roles)
     )
     mesh_usable = (counts or {}).get("mesh_artifact") == "ok"
     fixture_count = (counts or {}).get("fixture_count", 0) or 0
@@ -988,7 +999,7 @@ def _document(revision, setup, findings, counts, latest_run, head_id, assembly=N
         "assembly": assembly,
         # The derived step sequence and role findings, so the browser shows the
         # same plan the server stores instead of a separate manual switch.
-        "steps": ({"mode": "welt_followability", "steps": [{"id": "followability", "name": "Followability", "role": "seal"}], "findings": [], "counts": {"seal": roles.count("seal")}} if setup.is_welt else step_plan(setup.components, setup.edges, setup.faces)),
+        "steps": steps,
         "updated": _iso(time.time()),
         "setup_updated": _iso(revision["created"]),
     }

@@ -11,14 +11,12 @@ import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
 import { prepareRunSave } from './submit'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import type { Job, Revision } from '../src/api'
 import type { Display } from '../src/viewportModel'
 
 async function revisionNumber(page: Page) {
-  const crumb = await page.locator('.crumb').innerText()
-  const match = /Revision\s+(\d+)/.exec(crumb)
-  return match ? Number(match[1]) : 0
+  return Number(await page.locator('.workspace').getAttribute('data-save-number'))
 }
 
 async function projectPoint(page: Page, x: number, y: number) {
@@ -71,7 +69,7 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
   await expect(workflow.locator('[data-stage="import"]')).toHaveAttribute('data-state', 'incomplete')
   await page.locator('input[type=file]').setInputFiles(resolve('../../examples/hollow-section.dxf'))
   await expect(page.locator('.subtitle')).toContainText('hollow-section.dxf', { timeout: 60000 })
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   await expect(workflow.locator('[data-stage="import"]')).toHaveAttribute('data-state', 'complete')
 
   // --- Components owns roles and the region list.
@@ -107,7 +105,7 @@ test('empty model → DXF import → roles → cut → material → mesh → fix
   // Face IDs/names from a DXF import are not guaranteed to pair the foot with a
   // fixed name, so identify the foot by its real y-extent and use that face.
   const currentRevision = (await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()) as Revision
   const display: Display = await (
     await request.post('/api/display', { data: currentRevision.setup })

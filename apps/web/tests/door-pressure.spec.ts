@@ -61,6 +61,32 @@ async function plotPoint(page: Page, x: number, y: number) {
 const reference = process.env.SEAL_DOOR_REFERENCE
 const evidence = process.env.SEAL_DOOR_EVIDENCE || process.cwd()
 
+test('multi-W/S results with measured body pressure offer only the submitted door profiles', async ({ page }) => {
+  const path = process.env.SEAL_MULTI_PRESSURE_REFERENCE
+  test.skip(!path, 'Set SEAL_MULTI_PRESSURE_REFERENCE to a multi-door result with body pressure.')
+  const job = await openReference(page, path!)
+  const index = await (await page.request.get('/api/jobs/' + job.id + '/artifacts/results.json')).json()
+  const components: { instance: string; role: string }[] = index.components
+  const profiles: { id: string; instance: string; maximum_pressure_kpa: number }[] = index.door_pressure.profiles
+  const doorInstances = new Set(components.filter((c) => c.role === 'door').map((c) => c.instance))
+  const doors = profiles.filter((p) => doorInstances.has(p.instance))
+  expect(doors.length).toBeGreaterThan(1)
+  expect(profiles.some((p) => !doorInstances.has(p.instance) && p.maximum_pressure_kpa > 0)).toBe(true)
+  const selector = page.getByTestId('pressure-profile')
+  const options = await selector.locator('option').evaluateAll((rows) =>
+    rows.map((row) => (row as HTMLOptionElement).value))
+  expect(options.sort()).toEqual(doors.map((p) => p.id).sort())
+  await setSlider(page, index.frames.length - 1)
+  const chosen = doors[doors.length - 1]
+  await selector.selectOption(chosen.id)
+  const chart = page.getByTestId('pressure-chart')
+  await expect(chart).toHaveAttribute('data-profile', chosen.id)
+  await expect(chart).toHaveAttribute('data-positive', /[1-9]/)
+  const viewport = page.locator('.seal-vtk-host')
+  await expect(viewport).toHaveAttribute('data-pressure-profile', chosen.id)
+  await expect(viewport).toHaveAttribute('data-pressure-arrows', /[1-9]/)
+})
+
 test('GENKOU reference: separated patches, station readout, direction and zero frame', async ({
   page,
 }) => {

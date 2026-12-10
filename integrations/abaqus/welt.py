@@ -6,15 +6,15 @@ from packages.engineering.welt import position
 from .deck import material_cards, set_lines
 
 
-def deck_issue(directory):
+def deck_issue(directory, formulation="welt_followability"):
     try:
         with (directory / "result-metadata.json").open(encoding="utf-8") as stream:
             recorded = json.load(stream)
     except (OSError, ValueError):
         recorded = {}
     if recorded.get("sets", {}).get("xy_symmetry") != "XY_SYMM":
-        return "deck.welt_symmetry"
-    if "S" not in recorded.get("requested", []):
+        return "deck.otr_symmetry" if formulation == "otr_followability" else "deck.welt_symmetry"
+    if formulation == "welt_followability" and "S" not in recorded.get("requested", []):
         return "deck.welt_stress"
     return None
 
@@ -26,14 +26,11 @@ def _element_outputs(project):
 
 
 def fixture_labels(mesh):
-    return [f"WS-1:{n}" for n in sorted(mesh["welt"]["base"])]
+    return [f"WS-1:{n}" for n in sorted((mesh.get("otr") or mesh.get("welt"))["base"])]
 
 
-def write_inp(project, mesh, fixture):
-    w = mesh["welt"]
-    if set(fixture or []) != set(fixture_labels(mesh)):
-        raise ValueError("The Welt base constraint must match the swept Y=0 base.")
-    lines = ["*Heading", "Welt followability, N-mm-s-tonne", "*Part, name=WS", "*Node"]
+def solid_part(project, mesh, title):
+    lines = ["*Heading", title + ", N-mm-s-tonne", "*Part, name=WS", "*Node"]
     lines.extend(
         f"{n['id']}, " + ", ".join(f"{x:.12g}" for x in n["xyz"]) for n in mesh["nodes"]
     )
@@ -56,9 +53,18 @@ def write_inp(project, mesh, fixture):
                 ",",
             ]
         )
+    lines.append("*End Part")
+    return lines
+
+
+def write_inp(project, mesh, fixture):
+    w = mesh["welt"]
+    if set(fixture or []) != set(fixture_labels(mesh)):
+        raise ValueError("The Welt base constraint must match the swept Y=0 base.")
+    lines = solid_part(project, mesh, "Welt followability")
+    materials = {m.id: (m, f"MAT_{i}") for i, m in enumerate(project.materials, 1)}
     lines.extend(
         [
-            "*End Part",
             "*Assembly, name=Assembly",
             "*Instance, name=WS-1, part=WS",
             "*End Instance",
@@ -103,7 +109,12 @@ def write_inp(project, mesh, fixture):
     )
     lines.extend(boundaries)
     lines.extend(["*Output, field, number interval=10", "*Node Output", "U, RF"])
-    lines.extend(["*Element Output, position=INTEGRATION POINTS", ", ".join(_element_outputs(project))])
+    lines.extend(
+        [
+            "*Element Output, position=INTEGRATION POINTS",
+            ", ".join(_element_outputs(project)),
+        ]
+    )
     return "\n".join([*lines, "*End Step", ""])
 
 

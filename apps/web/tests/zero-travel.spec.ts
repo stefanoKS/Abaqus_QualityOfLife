@@ -1,5 +1,5 @@
 import { expect, test, type Page } from './fixtures'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import { meshAndDeck } from './pipeline'
 import type { Display, Revision } from '../src/api'
 
@@ -68,8 +68,8 @@ test('zero travel holds, drafts keep geometry, and the deck has true zeros', asy
   await body.fill('0')
   await body.press('Tab')
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
-  const savedId = page.url().split('/').pop()!
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
+  const savedId = await currentSetupId(page)
   await page.getByRole('button', { name: 'Dashboard' }).click()
   await page.goto('/#workspace/' + savedId)
   await expect.poll(() => actors(page)).toBeGreaterThan(0)
@@ -96,9 +96,9 @@ test('zero travel holds, drafts keep geometry, and the deck has true zeros', asy
   await page.getByLabel('Door panel stroke (mm)').fill('0')
   await page.getByLabel('Door panel stroke (mm)').press('Tab')
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 03')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '3')
   revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   expect(revision.setup.motion.body.travel).toBe(0)
   expect(revision.setup.motion.travel).toBe(0)

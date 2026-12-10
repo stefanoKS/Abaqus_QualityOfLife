@@ -969,7 +969,7 @@ export default function MaterialsPage({ notify }: { notify: (message: string) =>
                 <ul className="usage-list">
                   {detail.usage.map((row) => (
                     <li key={row.revision}>
-                      {row.model_name} · {t('dashboard.revision', { number: row.number })} ·{' '}
+                      {row.model_name} ·{' '}
                       {t('materialsLibrary.pinnedVersion', {
                         version: row.pinned_version ?? '—',
                       })}

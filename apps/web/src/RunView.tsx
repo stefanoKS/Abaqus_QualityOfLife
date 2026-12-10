@@ -14,6 +14,7 @@ import {
 } from 'lucide-react'
 import { artifact, displayMetadata, elapsed, err, go, request, type Job, type Revision } from './api'
 import { Badge, JobActions } from './Dashboard'
+import { sectionPlaneMessage } from './features/workspace/importDiagnostic'
 import Viewport from './Viewport'
 import type { Picked, ResultFrame, ResultInstance } from './viewportModel'
 import {
@@ -33,6 +34,8 @@ export type { FieldId } from './features/run/fields'
 import { Plot } from './Plot'
 import { progressOf } from './features/run/progress'
 import { RunningPreview } from './features/run/RunningPreview'
+import { HeightChangePlot } from './features/run/HeightChangePlot'
+import type { OtrMount } from './features/run/heightChange'
 import { ProgressSummary } from './features/run/ProgressSummary'
 import {
   DEFAULT_STATION_INTERVAL_MM,
@@ -91,8 +94,8 @@ interface Closing {
 
 interface Index {
   sets?: { xy_symmetry?: string }
-  welt?: { length: number; radius: number; tangent_angle: number; reference_height: number;
-    target: number[][]; measurements: { time: number; rows: (number | null)[][] }[] }
+  otr?: OtrMount & { target: number[][] }
+  welt?: { length: number; radius: number; tangent_angle: number; target: number[][] }
   components?: { component: string; instance: string; alias: string; role: string }[]
   panel_history?: Record<string, HistoryRow[]>
   notice: string
@@ -168,7 +171,7 @@ interface DoorPressureIndex {
   scope?: string
   enabled: boolean
   profiles?: DoorProfileDefinition[]
-  instances?: { instance: string; component?: string | null; alias?: string }[]
+  instances?: { instance: string; component?: string | null; alias?: string; role?: string }[]
   native_unit?: string
   display_unit?: string
   conversion?: number
@@ -367,9 +370,11 @@ export function RunView({
   id,
   resultView,
   notify,
+  initialMultiplier = 1,
 }: {
   id: string
   resultView: boolean
+  initialMultiplier?: number
   notify: (s: string) => void
 }) {
   const { t, formatDate } = useI18n()
@@ -405,7 +410,7 @@ export function RunView({
   const [scaleDraft, setScaleDraft] = useState('1')
   const [weltExport, setWeltExport] = useState<'solid.stl' | 'section-xy.dxf'>('solid.stl')
   const [mirrorWelt, setMirrorWelt] = useState(false)
-  const [exportingWelt, setExportingWelt] = useState(false)
+  const [exportingGeometry, setExportingGeometry] = useState(false)
   const [displayedFrame, setDisplayedFrame] = useState<number | null>(null)
   const [pendingFrame, setPendingFrame] = useState<number | null>(null)
   const [frameError, setFrameError] = useState<number | null>(null)
@@ -437,8 +442,8 @@ export function RunView({
   // One dimensionless display factor for engineering responses. It is separate
   // from geometric deformation exaggeration and from the reporting width; the
   // stored measurements are never rewritten.
-  const [multiplier, setMultiplier] = useState(1)
-  const [multiplierDraft, setMultiplierDraft] = useState('1')
+  const [multiplier, setMultiplier] = useState(initialMultiplier)
+  const [multiplierDraft, setMultiplierDraft] = useState(String(initialMultiplier))
   const [multiplierError, setMultiplierError] = useState(false)
   // Pressure-arrow calibration: Automatic screen size is the initial mode;
   // Manual keeps its own last valid model-space calibration per open result.
@@ -505,7 +510,7 @@ export function RunView({
     request<Index>(artifact(id, 'results.json', resultGeneration), 'GET', undefined, ac.signal)
       .then((payload) => {
         setIndex(payload)
-        if (payload.welt) setRangeModes(modes => ({ ...modes, displacement: 'auto', stress: 'auto' }))
+        if (payload.welt || payload.otr) setRangeModes(modes => ({ ...modes, displacement: 'auto', stress: 'auto' }))
         setIndexGeneration(resultGeneration)
       })
       .catch((e) => {
@@ -539,17 +544,15 @@ export function RunView({
     setFrameError(null)
     setDisplayMeta(null)
     setIndex(null)
-    // A newly opened result starts at ×1 and Automatic arrows, including a
-    // portable file reopened under a new job identity.
-    setMultiplier(1)
-    setMultiplierDraft('1')
+    setMultiplier(initialMultiplier)
+    setMultiplierDraft(String(initialMultiplier))
     setMultiplierError(false)
     setArrowMode('auto')
     setManualMm('5')
     setManualMmError(false)
     setReverseX(false)
     setReverseY(false)
-  }, [id])
+  }, [id, initialMultiplier])
   // Only the newest request may commit. The last complete frame stays on screen
   // while the next one loads, so playback never blanks the viewport.
   const frameRequest = useRef(0)
@@ -948,7 +951,6 @@ export function RunView({
   const loadBasis = loadBasisTag(index ?? {})
   // The frame identity that is actually on screen, not the one being requested.
   const shownFrame = displayedFrame ?? n
-  const weltRows = displayedFrame == null ? [] : index?.welt?.measurements[displayedFrame]?.rows ?? []
   const shownEntry = index?.frames[shownFrame]
   const frameStep = shownEntry?.step
   const activeSample =
@@ -1136,17 +1138,29 @@ export function RunView({
     ...(stressAvailable ? stressOptions : []),
     ...(contactAvailable ? (['CNormf'] as FieldId[]) : []),
     ...DISPLACEMENT_FIELDS,
-    ...(index?.welt ? ['U3'] as const : []),
+    ...(index?.welt || index?.otr ? ['U3'] as const : []),
   ]
   // --- Door-panel contact pressure -----------------------------------------
   const doorIndex = index?.door_pressure ?? null
-  const allPanelPressures = doorIndex?.scope === 'participating_panels'
+  // Earlier multi-W/S results recorded doors and bodies together. Resolve their
+  // submitted roles before choosing a profile, its arrow scale or its CSV.
+  const legacyPanelProfiles = doorIndex?.scope === 'participating_panels'
+  const doorDefinitions = useMemo(() => {
+    const profiles = doorIndex?.profiles ?? []
+    if (!legacyPanelProfiles) return profiles
+    const doors = new Set(
+      (index?.components ?? doorIndex?.instances ?? [])
+        .filter((part) => part.role === 'door')
+        .map((part) => part.instance),
+    )
+    return profiles.filter((profile) => doors.has(profile.instance))
+  }, [doorIndex, legacyPanelProfiles, index?.components])
   const doorProfiles = useMemo(
     () =>
-      (doorIndex?.profiles ?? []).filter(
+      doorDefinitions.filter(
         (entry) => entry.supported && (entry.labels?.length ?? 0) > 0,
       ),
-    [doorIndex],
+    [doorDefinitions],
   )
   // Persisted orientation: choosing a profile never re-derives its axis. The
   // default is the profile with the largest run-wide measured pressure.
@@ -1277,7 +1291,9 @@ export function RunView({
     })
   }, [pressureEntry, pressureData, displacementByLabel, deformed, deformationScale, multiplier])
   const pressureMaximum = useMemo(() => {
-    const recorded = displayMeta?.ranges.pressure
+    const recorded = legacyPanelProfiles
+      ? Math.max(0, ...doorProfiles.map((entry) => entry.maximum_pressure_kpa ?? 0))
+      : displayMeta?.ranges.pressure
     if (typeof recorded === 'number' && recorded > 0) return recorded
     return pressureRows.reduce(
       (largest, row) =>
@@ -1286,7 +1302,7 @@ export function RunView({
           : Math.max(largest, Math.abs(row.rawPressure)),
       0,
     )
-  }, [displayMeta?.ranges.pressure, pressureRows])
+  }, [legacyPanelProfiles, doorProfiles, displayMeta?.ranges.pressure, pressureRows])
   const displayedPressureMaximum = pressureMaximum * multiplier
   const pressureStationsOk =
     !!pressureEntry &&
@@ -1371,7 +1387,7 @@ export function RunView({
     : !doorIndex.enabled
       ? ('disabled' as const)
       : !doorProfiles.length
-        ? (doorIndex.profiles?.find((entry) => !entry.supported)?.reason ?? 'no_profile')
+        ? (doorDefinitions.find((entry) => !entry.supported)?.reason ?? 'no_profile')
         : !pressureFrame
           ? ('frame_missing' as const)
           : pressureData?.supported === false
@@ -1557,23 +1573,25 @@ export function RunView({
       notify(err(error))
     }
   }
-  async function exportWelt() {
-    if (!job || !index?.welt || !displacementAvailable || displayedFrame === null ||
-        indexGeneration !== resultGeneration || exportingWelt) return
-    setExportingWelt(true)
-    const mirrored = weltExport === 'solid.stl' && mirrorWelt && index.sets?.xy_symmetry === 'XY_SYMM'
+  async function exportGeometry(kind: 'solid.stl' | 'section-xy.dxf' | 'surface.dxf') {
+    if (!job || !(index?.welt || index?.otr) || !displacementAvailable || displayedFrame === null ||
+        indexGeneration !== resultGeneration || exportingGeometry) return
+    setExportingGeometry(true)
+    const mirrored = kind === 'solid.stl' && mirrorWelt && index.sets?.xy_symmetry === 'XY_SYMM'
     const query = new URLSearchParams({
-      generation: String(indexGeneration), frame: String(displayedFrame), mirror: String(mirrored),
+      generation: String(indexGeneration), frame: String(displayedFrame),
     })
+    if (mirrored) query.set('mirror', 'true')
+    const endpoint = index.otr ? 'otr-export' : 'welt-export'
     try {
-      const response = await fetch('/api/jobs/' + id + '/welt-export/' + weltExport + '?' + query)
+      const response = await fetch('/api/jobs/' + id + '/' + endpoint + '/' + kind + '?' + query)
       if (!response.ok) throw new Error((await response.json()).detail)
       download(safeName(job.name) + '-' + id.slice(0, 8) + '-g' + indexGeneration + '-f' + displayedFrame +
-        (mirrored ? '-mirrored-' : '-') + weltExport, await response.blob())
+        (mirrored ? '-mirrored-' : '-') + kind, await response.blob())
     } catch (error) {
       notify(err(error))
     } finally {
-      setExportingWelt(false)
+      setExportingGeometry(false)
     }
   }
   async function exportProfile() {
@@ -1626,7 +1644,7 @@ export function RunView({
         : `dx${formatNumber(pressureSpacingValue)}mm`
     const frame = `frame-${String(shownFrame).padStart(5, '0')}`
     const filename =
-      (allPanelPressures ? 'panel-pressure-' : 'door-pressure-') +
+      'door-pressure-' +
       id.slice(0, 8) +
       '-' +
       safeName(pressureEntry.id) +
@@ -1640,7 +1658,7 @@ export function RunView({
       (multiplier === 1 ? '' : '-x' + formatNumber(multiplier)) +
       (resultPartial ? '-partial' : '') +
       '.csv'
-    download(filename, twoRowCsv(allPanelPressures ? 'panel station(mm)' : 'door station(mm)', pressureExportLabel, pressureExportPoints))
+    download(filename, twoRowCsv('door station(mm)', pressureExportLabel, pressureExportPoints))
   }
   if (!job) return <main className="page">{t('run.opening')}</main>
   // A history-only or entirely empty generation has no playable frame. Playback,
@@ -1764,8 +1782,6 @@ export function RunView({
             {job.project_name}
             <i />
             {job.dimension}
-            <i />
-            {t('workspace.revision', { number: job.number })}
           </div>
         </div>
         <JobActions job={job} notify={notify} refresh={() => refresh((x) => x + 1)} />
@@ -1854,7 +1870,7 @@ export function RunView({
           )}
           {!!job.diagnostic && (
             <span className="error-text" data-testid="partial-diagnostic">
-              {job.diagnostic}
+              {sectionPlaneMessage(t, job) ?? job.diagnostic}
             </span>
           )}
           <button type="button" onClick={() => go('diagnostics/' + id)}>
@@ -1919,11 +1935,11 @@ export function RunView({
             <div className="result-viewport">
               <Viewport
                 display={null}
-                dimension={index.welt ? '3D' : '2D'}
+                dimension={index.welt || index.otr ? '3D' : '2D'}
                 mode={mode}
                 selection={sel}
                 onSelect={select}
-                results={{ instances: index.instances, frame, guide: index.welt?.target, bounds: displayMeta?.bounds?.extent ?? null }}
+                results={{ instances: index.instances, frame, guide: index.otr?.target ?? index.welt?.target, bounds: displayMeta?.bounds?.extent ?? null }}
                 deformed={deformed}
                 deformationScale={deformationScale}
                 elementValues={fieldIsStress ? displayElementValues : undefined}
@@ -2105,7 +2121,7 @@ export function RunView({
                   />
                   {t('run.deformed')}
                 </label>
-                {!index.welt && <button type="button" onClick={() => void exportProfile()} data-testid="export-profile"
+                {!index.welt && !index.otr && <button type="button" onClick={() => void exportProfile()} data-testid="export-profile"
                   disabled={!deformed || !displacementAvailable || !Object.values(frame?.displacements ?? {}).some((rows) => rows.length) || displayedFrame === null || indexGeneration !== resultGeneration}>
                   {t('run.exportProfile')}
                 </button>}
@@ -2128,7 +2144,7 @@ export function RunView({
               {/* Pressure arrows live with the other field-visualization
                   controls below the viewport. One compact group serves every
                   field; its calibration is independent of zoom and deformation. */}
-              {!index.welt && <div
+              {!index.welt && !index.otr && <div
                 className="arrow-controls"
                 data-testid="arrow-controls"
                 role="group"
@@ -2257,14 +2273,32 @@ export function RunView({
               )}
             </div>
           </section>
-          {index.welt ? <aside className="card" data-testid="welt-result">
+          {index.otr ? <aside className="card" data-testid="otr-result">
+            <div className="panel-title"><Activity /> {t('otr.name')}</div>
+            <div className="property-body">
+              <HeightChangePlot instances={index.instances} frame={frame} mount={index.otr}
+                step={shownEntry?.step_id ?? frameStep} localTime={shownEntry?.local_time} />
+              <a className="button" href={artifactUrl('history.csv')}
+                download><Download /> {t('welt.csv')}</a>
+              <fieldset className="result-controls"
+                disabled={exportingGeometry || index.mode !== 'ABAQUS' || !displacementAvailable || displayedFrame === null || indexGeneration !== resultGeneration}>
+                <legend>{t('welt.exportTitle')}</legend>
+                <small>{t('welt.exportScale')}</small>
+                <button type="button" onClick={() => void exportGeometry('surface.dxf')}>
+                  <Download /> {t('otr.surfaceDxf')}
+                </button>
+                <button type="button" onClick={() => void exportGeometry('section-xy.dxf')}>
+                  <Download /> {t('welt.sectionDxf')}
+                </button>
+              </fieldset>
+            </div>
+          </aside> : index.welt ? <aside className="card" data-testid="welt-result">
             <div className="panel-title"><Activity /> {t('welt.name')}</div>
             <div className="property-body">
               <p>{t('welt.guide')} · {index.welt.length} mm · R {index.welt.radius} mm · {index.welt.tangent_angle}°</p>
-              <p>{t('welt.heightHelp', { height: formatNumber(index.welt.reference_height) })}</p>
-              <Plot x={weltRows.map(r => r[0] ?? NaN)} y={weltRows.map(r => r[8] ?? NaN)}
-                xlabel={t('welt.station')} ylabel={t('welt.height')} label={t('welt.height')} />
-              <a className="button" href={artifactUrl('history.csv')} download><Download /> {t('welt.csv')}</a>
+              <HeightChangePlot instances={index.instances} frame={frame} />
+              <a className="button" href={'/api/jobs/' + id + '/welt-measurements/stations.csv?generation=' + resultGeneration}
+                download><Download /> {t('welt.csv')}</a>
               <fieldset className="result-controls">
                 <legend>{t('welt.exportTitle')}</legend>
                 <label>
@@ -2280,9 +2314,9 @@ export function RunView({
                 </label>}
                 <small>{t('welt.exportScale')}</small>
                 <button type="button" data-testid="welt-export"
-                  disabled={exportingWelt || !displacementAvailable || displayedFrame === null || indexGeneration !== resultGeneration}
-                  onClick={() => void exportWelt()}>
-                  <Download /> {t(exportingWelt ? 'welt.exporting' : 'welt.downloadGeometry')}
+                  disabled={exportingGeometry || !displacementAvailable || displayedFrame === null || indexGeneration !== resultGeneration}
+                  onClick={() => void exportGeometry(weltExport)}>
+                  <Download /> {t(exportingGeometry ? 'welt.exporting' : 'welt.downloadGeometry')}
                 </button>
               </fieldset>
             </div>
@@ -2491,15 +2525,15 @@ export function RunView({
               {/* Door-panel contact pressure is a separate spatial view. Its
                   curve and its glyphs read the same displayed frame, so a
                   scrub, playback step or delayed frame cannot desynchronize. */}
-              <h2>{t(allPanelPressures ? 'run.panelPressure' : 'run.doorPressure')}</h2>
-              <p>{t(allPanelPressures ? 'run.panelPressureHelp' : 'run.doorPressureHelp')}</p>
+              <h2>{t('run.doorPressure')}</h2>
+              <p>{t('run.doorPressureHelp')}</p>
               {doorProfiles.length ? (
                 <>
                   {doorProfiles.length > 1 && (
                     <label>
-                      {t(allPanelPressures ? 'run.panelProfile' : 'run.pressureProfile')}
+                      {t('run.pressureProfile')}
                       <select
-                        aria-label={t(allPanelPressures ? 'run.panelProfile' : 'run.pressureProfile')}
+                        aria-label={t('run.pressureProfile')}
                         data-testid="pressure-profile"
                         value={pressureEntry?.id ?? ''}
                         onChange={(event) => setPressureProfile(event.target.value)}
@@ -2539,7 +2573,7 @@ export function RunView({
                         data-testid="pressure-caption"
                       >
                         <span>{pressureAxisLabel}</span>
-                        <span className="plot-caption-x">{t(allPanelPressures ? 'run.panelDistanceAxis' : 'run.pressureDistanceAxis')}</span>
+                        <span className="plot-caption-x">{t('run.pressureDistanceAxis')}</span>
                       </p>
                       {pressureStationsOk && pressureMapping.ok ? (
                         <div
@@ -2555,10 +2589,10 @@ export function RunView({
                           <Plot
                             x={pressureCurve.x}
                             y={pressureCurve.y}
-                            xlabel={t(allPanelPressures ? 'run.panelDistanceAxis' : 'run.pressureDistanceAxis')}
+                            xlabel={t('run.pressureDistanceAxis')}
                             ylabel={pressureAxisLabel}
                             label={
-                              pressureAxisLabel + ' · ' + t(allPanelPressures ? 'run.panelDistanceAxis' : 'run.pressureDistanceAxis')
+                              pressureAxisLabel + ' · ' + t('run.pressureDistanceAxis')
                             }
                             describedBy="pressure-plot-caption"
                             active={pressureStation ?? undefined}
@@ -2707,7 +2741,7 @@ export function RunView({
                         }
                       >
                         <Download />
-                        {t(allPanelPressures ? 'run.exportPanelPressure' : 'run.exportPressureTwoRows')}
+                        {t('run.exportPressureTwoRows')}
                       </button>
                       {pressureExportIssue ? (
                         <p className="notice" data-testid="pressure-export-issue">
@@ -2819,7 +2853,7 @@ export function RunView({
               <h2>{labelFrom(t, 'phase', job.phase)}</h2>
               {job.diagnostic && (
                 <>
-                  <p className="error-text">{job.diagnostic}</p>
+                  <p className="error-text">{sectionPlaneMessage(t, job) ?? job.diagnostic}</p>
                   <button
                     type="button"
                     onClick={() => setLogFile(sourceLog(job))}

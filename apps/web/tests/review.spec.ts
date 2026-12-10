@@ -1,6 +1,6 @@
 import { expect, test, type Page } from './fixtures'
 import { submitRun } from './submit'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import { meshAndDeck } from './pipeline'
 import type { Job, Revision } from '../src/api'
 
@@ -64,9 +64,9 @@ test('Review prepares decks without ever enqueueing a mesh', async ({ page, requ
   await page.getByLabel('Door panel stroke (mm)').fill('6.5')
   await page.getByLabel('Door panel stroke (mm)').press('Tab')
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   const saved: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   await openReview(page, saved)
   const second = await prepare(page)

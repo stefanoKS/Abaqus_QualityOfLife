@@ -79,7 +79,7 @@ export function Viewport(props: ViewportProps) {
   }, [props.results?.instances, props.results?.bounds])
   const fitKey = [
     props.dimension,
-    resultExtent || props.display?.bounds.join(','),
+    resultExtent || props.drawingView || props.display?.bounds.join(','),
     props.resetKey ?? 0,
   ].join('|')
   const lastFit = useRef<string | null>(null)
@@ -116,8 +116,9 @@ export function Viewport(props: ViewportProps) {
         y: number
         moved: boolean
         pan: boolean
-        box: boolean
+        box: 'node' | 'component' | 'face' | null
         button: number
+        multi: boolean
       } | null = null
       const local = (e: PointerEvent) => {
         const rect = el.getBoundingClientRect()
@@ -149,11 +150,10 @@ export function Viewport(props: ViewportProps) {
           // In fixed-node mode a plain left drag is a selection rectangle; Shift
           // and the secondary buttons keep panning, so camera gestures stay
           // distinct from selection gestures.
-          const box =
-            !!latest.current.boxSelect &&
-            latest.current.mode === 'node' &&
-            e.button === 0 &&
-            !e.shiftKey
+          const current = latest.current
+          const box = e.button !== 0 || e.shiftKey || current.cut?.active ? null
+            : (current.mode === 'component' || current.mode === 'face') && current.onGeometryBox ? current.mode
+            : current.mode === 'node' && current.boxSelect ? 'node' : null
           drag = {
             pointer: e.pointerId,
             startX: e.clientX,
@@ -166,6 +166,7 @@ export function Viewport(props: ViewportProps) {
             pan: e.shiftKey || e.button > 0,
             box,
             button: e.button,
+            multi: e.ctrlKey || e.metaKey,
           }
         },
         { signal },
@@ -233,7 +234,12 @@ export function Viewport(props: ViewportProps) {
           const [lx, ly] = local(e)
           if (drag.box) {
             view!.setBox(null)
-            if (drag.moved) {
+            if (drag.moved && drag.box !== 'node') {
+              latest.current.onGeometryBox?.(
+                view!.geometryInBox(drag.startLocalX, drag.startLocalY, lx, ly, drag.box, latest.current.componentBoxMode),
+                drag.multi,
+              )
+            } else if (drag.moved) {
               latest.current.onBoxSelect?.(
                 view!.nodesInBox(
                   drag.startLocalX,
@@ -242,9 +248,10 @@ export function Viewport(props: ViewportProps) {
                   ly,
                   latest.current.nodeInstances,
                 ),
+                drag.multi,
               )
             } else {
-              latest.current.onSelect(view!.pick(latest.current.mode, lx, ly))
+              latest.current.onSelect(view!.pick(latest.current.mode, lx, ly), drag.multi)
             }
           } else if (!drag.moved && drag.button === 0) {
             const cut = latest.current.cut
@@ -252,7 +259,7 @@ export function Viewport(props: ViewportProps) {
               const [mx, my] = view!.modelAt(lx, ly)
               latest.current.onCutPoint?.([mx, my])
             } else {
-              latest.current.onSelect(view!.pick(latest.current.mode, lx, ly))
+              latest.current.onSelect(view!.pick(latest.current.mode, lx, ly), drag.multi)
             }
           }
           el.dataset.camera = view!.cameraSignature()
@@ -265,6 +272,7 @@ export function Viewport(props: ViewportProps) {
       el.addEventListener(
         'lostpointercapture',
         () => {
+          if (drag?.box) view!.setBox(null)
           drag = null
           setGrabbing(false)
         },

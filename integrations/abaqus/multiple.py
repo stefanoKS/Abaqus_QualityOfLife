@@ -222,9 +222,9 @@ def write_assembly(project, mesh, reviewed):
                 str(part.reference),
                 f"*Rigid Body, ref node={part.rp_set}, elset={part.instance}.PROFILE",
             ]
-            if project.analysis.door_pressure:
+            if project.analysis.door_pressure and part.role == "door":
                 lines += deck.set_lines(
-                    f"*Nset, nset=PANEL_PROFILE_NODES, instance={part.instance}", part.labels
+                    f"*Nset, nset=DOOR_PROFILE_NODES, instance={part.instance}", part.labels
                 )
     lines.append("*End Assembly")
     used_materials = {f.material for f in project.material_regions}
@@ -252,8 +252,6 @@ def write_assembly(project, mesh, reviewed):
             if part.role == "door" and name == "Body seating":
                 target = {"delta": [0.0, 0.0]}
             lines += deck._motion_boundary_lines(target, part.rp_set)
-        lines += deck.output_cards(
-            project, duration, [p.rp_set for p in rigid], "PANEL_PROFILE_NODES"
-        )
+        lines += deck.output_cards(project, duration, [p.rp_set for p in rigid])
         lines.append("*End Step")
     return "\n".join(lines + [""])

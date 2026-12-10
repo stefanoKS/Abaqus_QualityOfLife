@@ -6,6 +6,8 @@ export interface NumberInputProps {
   label: string
   value: number
   onChange: (value: number) => void
+  /** Preview valid typing without committing a partial entry to the model. */
+  onPreview?: (value: number | null) => void
   min?: number
   max?: number
   step?: string
@@ -47,6 +49,7 @@ export function NumberInput({
   label,
   value,
   onChange,
+  onPreview,
   min,
   max,
   step = 'any',
@@ -85,6 +88,7 @@ export function NumberInput({
 
   function commit(raw: string) {
     setTouched(true)
+    onPreview?.(null)
     if (invalidValue(raw, min, max)) {
       // Keep the invalid text on screen so the engineer can see and correct it;
       // never revert to the saved value while Save could then appear to succeed.
@@ -114,9 +118,11 @@ export function NumberInput({
           onChange={(e) => {
             const raw = e.target.value
             setDraft(raw)
+            const invalid = invalidValue(raw, min, max)
+            if (!invalid) onPreview?.(Number(raw))
             // Synchronous registration: a click on Save in the same task must
             // already see the invalid state.
-            setFieldInvalid(id, invalidValue(raw, min, max))
+            setFieldInvalid(id, invalid)
           }}
           onBlur={(e) => commit(e.target.value)}
           onKeyDown={(e) => {
@@ -124,6 +130,7 @@ export function NumberInput({
               e.preventDefault()
               commit(e.currentTarget.value)
             } else if (e.key === 'Escape') {
+              onPreview?.(null)
               setDraft(String(value))
               setFieldInvalid(id, false)
               setTouched(false)

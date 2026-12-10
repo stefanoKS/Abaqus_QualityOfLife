@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { request, err } from '../../api'
 import { useTranslate } from '../../i18n'
 import { Plot } from '../../Plot'
+import { HeightChangePlot } from './HeightChangePlot'
+import type { OtrMount } from './heightChange'
 import Viewport from '../../Viewport'
 import type { Picked, ResultFrame, ResultInstance } from '../../viewportModel'
 
@@ -16,7 +18,8 @@ interface Snapshot {
   frame: ResultFrame
   maximum: number
   guide?: number[][]
-  heights?: [number, number | null][]
+  otr_mount?: OtrMount
+  local_time?: number
   curves?: Record<string, [number | null, number | null][]>
   force_unit?: string
 }
@@ -103,11 +106,11 @@ export const RunningPreview = memo(function RunningPreview({ id, running }: { id
                 deformed deformationScale={1} resultComponent="magnitude" resultUnit="mm"
                 resultRange={snapshot.maximum} resultLabel={t('run.field.Umag')} plain />
             </div>
-            {(snapshot.heights || names.length > 0) && (
+            {(snapshot.guide || names.length > 0) && (
               <div className="preview-plot">
-                {snapshot.heights && (
-                  <Plot x={snapshot.heights.map(row => row[0])} y={snapshot.heights.map(row => row[1])}
-                    xlabel={t('welt.station')} ylabel={t('welt.height')} label={t('welt.height')} />
+                {snapshot.guide && (
+                  <HeightChangePlot instances={snapshot.instances} frame={snapshot.frame} mount={snapshot.otr_mount}
+                    step={snapshot.step} localTime={snapshot.local_time} />
                 )}
                 {names.length > 1 && (
                   <label>

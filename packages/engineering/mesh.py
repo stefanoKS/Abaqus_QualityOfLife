@@ -18,7 +18,7 @@ from .roles import multi_instances
 from . import fidelity
 from . import simplify
 from .geometry import face_polygon, sample_edges
-from .spline import occ_descriptor
+from .spline import occ_descriptor, tessellate
 
 _GMSH = Lock()  # Gmsh holds a process-global kernel and options.
 
@@ -26,6 +26,7 @@ BOUNDARY_TOLERANCE = 0.02  # mm, FE boundary versus the analytic drawing curve
 SIMPLIFY_TOLERANCE = simplify.TOLERANCE_MM  # mm, mesh-only span deviation budget
 SIMPLIFY_GUARD = BOUNDARY_TOLERANCE  # mm, near-opposing-wall protection
 CURVATURE_ELEMENTS = 24  # elements per full turn of curvature, first attempt
+RESAMPLE_BUDGET = 0.8 * BOUNDARY_TOLERANCE  # leave room for the independent FE contour check
 MAX_RECOVERY_ATTEMPTS = 6
 MAX_LOCAL_REFINEMENTS = 3
 
@@ -59,11 +60,16 @@ class MeshStrategyError(ValueError):
 
 def generate_mesh(project):
     from . import welt
-    if project.is_welt:
+    if project.is_followability:
         if len(project.components) != 1 or project.components[0].role != "seal":
             raise ValueError("Welt followability requires one connected weatherstrip section.")
-        welt.stations(project.extrusion)
-        welt.base_edges(project)
+        if project.is_otr:
+            from . import otr
+            otr.stations(project.extrusion)
+            otr.bond_edges(project)
+        else:
+            welt.stations(project.extrusion)
+            welt.base_edges(project)
     elif project.dimension != "2D" or project.formulation != "plane_stress":
         raise ValueError(
             "3D extrusion supports inspection only. Return to the 2D section to mesh and solve."
@@ -81,7 +87,7 @@ def generate_mesh(project):
             "Assign a supported component role."
         )
     panels = [c for c in project.components if c.role == "moving_panel"]
-    if not project.is_welt and (not panels or (project.schema_version < 4 and len(panels) != 1)):
+    if not project.is_followability and (not panels or (project.schema_version < 4 and len(panels) != 1)):
         raise ValueError("Assign an open rigid profile to each participating door panel.")
     mode = project.analysis.mode
     body = [c.id for c in project.components if c.role == "vehicle_body"]
@@ -148,6 +154,8 @@ def generate_mesh(project):
             gmsh.option.setNumber("General.Terminal", 0)
             gmsh.option.setNumber("General.NumThreads", 1)
             mesh = _build(project, faces_at_edge, excluded)
+            if project.is_otr:
+                return otr.extrude(project, mesh)
             if project.is_welt:
                 return welt.extrude(project, mesh)
             instances = multi_instances(project)
@@ -258,6 +266,8 @@ def _build(p, faces_at_edge, excluded=()):
         else:
             # Approximation keeps the analytic spline canonical and the chord
             # within its declared deviation; the tag chain is meshed as one edge.
+            if p.mesh.resample:
+                samples[edge.id] = tessellate(edge.spline, min(edge.spline.tolerance, RESAMPLE_BUDGET))
             tags = [point(edge.start)]
             for sample in samples[edge.id][1:-1]:
                 tags.append(occ.addPoint(*sample, meshSize=p.mesh.size))
@@ -285,11 +295,28 @@ def _build(p, faces_at_edge, excluded=()):
     # The floor must not clamp curvature refinement, or a tight boundary radius
     # plateaus above the boundary tolerance.
     gmsh.option.setNumber("Mesh.MeshSizeMin", min([p.mesh.size, *p.mesh.local.values()]) / 100)
-    for edge_id, size in p.mesh.local.items():
-        for tag, length in zip(curves[edge_id], lengths[edge_id]):
-            gmsh.model.mesh.setTransfiniteCurve(
-                tag, max(2, 1 + math.ceil(length / min(size, p.mesh.size)))
-            )
+    resampled_segments = {}
+    if p.mesh.resample:
+        # A small boundary segment must terminate locally in the triangulation.
+        # Interpolating its size across the face creates a dense patch at every
+        # longitudinal station of a sweep.
+        gmsh.option.setNumber("Mesh.MeshSizeExtendFromBoundary", 0)
+    for edge in p.edges:
+        resample_curve = p.mesh.resample and edge.kind != "line"
+        if not resample_curve and edge.id not in p.mesh.local:
+            continue
+        target = min(p.mesh.size, p.mesh.local.get(edge.id, p.mesh.size))
+        for tag, length in zip(curves[edge.id], lengths[edge.id]):
+            segments = max(1, math.ceil(length / target))
+            if resample_curve and edge.kind == "arc":
+                radius = math.dist(xyz[edge.start], edge.center)
+                # Angular spacing for the allowed sagitta of a circular chord.
+                half_chord_ratio = math.sqrt(min(1.0, RESAMPLE_BUDGET / (2 * radius)))
+                angle = min(math.pi / 2, 4 * math.asin(half_chord_ratio))
+                segments = max(segments, math.ceil(edge.sweep / angle))
+            gmsh.model.mesh.setTransfiniteCurve(tag, segments + 1)
+            if resample_curve:
+                resampled_segments[tag] = segments
     # A simplified boundary carries long spans beside short retained chords, so
     # the triangulation matters. The setting is a simplify policy input (it is
     # part of the mesh digest), and the alternative is benchmarked on the edited
@@ -405,6 +432,8 @@ def _build(p, faces_at_edge, excluded=()):
                     )
         used = {n for elem in elements for n in elem["nodes"]}
         meshing = simplify.as_dict(plan)
+        if p.mesh.resample:
+            meshing["resample"] = True
         if plan.spans:
             # Recorded only for a simplified boundary so an unsimplified model's
             # historical mesh.json digest is unchanged.
@@ -441,24 +470,28 @@ def _build(p, faces_at_edge, excluded=()):
     # to all triangles silently: that candidate is offered only for review.
     edge_by_id = {edge.id: edge for edge in p.edges}
 
-    def refine_arc(edge_id, value, produced):
+    def refine_curve(edge_id, value, produced):
         edge = edge_by_id[edge_id]
-        if edge.kind != "arc":
+        native_spline = p.mesh.resample and edge.kind == "spline" and len(curves[edge_id]) == 1
+        if edge.kind != "arc" and not native_spline:
             return None
         # setTransfiniteCurve takes a node count, including both endpoints.
         # Keep both user limits and refine relative to the actual previous mesh.
         length = sum(lengths[edge_id])
-        radius = math.dist(xyz[edge.start], edge.center)
         budget = 0.8 * BOUNDARY_TOLERANCE
         target = min(p.mesh.size, p.mesh.local.get(edge_id, p.mesh.size))
-        if budget < radius:
-            target = min(target, 2 * math.sqrt(budget * (2 * radius - budget)))
+        if edge.kind == "arc":
+            radius = math.dist(xyz[edge.start], edge.center)
+            if budget < radius:
+                target = min(target, 2 * math.sqrt(budget * (2 * radius - budget)))
         previous = len(produced["edge_nodes"][edge_id]) - 1
         segments = max(math.ceil(length / target), math.ceil(previous * math.sqrt(value / budget)))
         count = segments + 1
         if count > 4000:
             return None
         gmsh.model.mesh.setTransfiniteCurve(curves[edge_id][0], count)
+        if p.mesh.resample:
+            resampled_segments[curves[edge_id][0]] = segments
         return {"edge": edge_id, "count": count, "target_mm": length / segments}
 
     attempts = []
@@ -489,6 +522,11 @@ def _build(p, faces_at_edge, excluded=()):
             if local_refinements >= MAX_LOCAL_REFINEMENTS or attempt_number == MAX_RECOVERY_ATTEMPTS:
                 raise MeshStrategyError("Could not preserve the material contours.", attempts) from exc
             per_turn *= 2
+            # A transfinite curve ignores Gmsh's automatic curvature refinement.
+            # Retry a pinched contour with finer explicit boundary chords too.
+            for tag in resampled_segments:
+                resampled_segments[tag] *= 2
+                gmsh.model.mesh.setTransfiniteCurve(tag, resampled_segments[tag] + 1)
             local_refinements += 1
             continue
         except InvalidElementShape as exc:
@@ -549,7 +587,7 @@ def _build(p, faces_at_edge, excluded=()):
             break
         refined = []
         for edge_id in ranked_edges:
-            result = refine_arc(edge_id, offenders[edge_id], produced)
+            result = refine_curve(edge_id, offenders[edge_id], produced)
             if result:
                 refined.append(result)
         if refined:

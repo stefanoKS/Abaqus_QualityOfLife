@@ -1,3 +1,4 @@
+import { currentSetupId } from './save'
 /**
  * Gate A: a standalone file document is editable even while the historical
  * migration group is archived.
@@ -75,10 +76,7 @@ test('File → New is editable while the migration group is archived', async ({
     timeout: 20000,
   })
 
-  const created = await head(
-    request,
-    (await (await request.get('/api/revisions/' + model)).json()).project,
-  )
+  const created = await head(request, model)
   expect(created.archived).toBe(false)
   expect(created.group_archived).toBe(false)
 
@@ -126,7 +124,7 @@ test('Open Model produces an editable document and recovery is deliberate', asyn
   await expect(page.getByTestId('archived-banner')).toHaveCount(0)
   await expect(page.getByTestId('model-save')).toBeEnabled()
 
-  const opened = await (await request.get('/api/revisions/' + page.url().split('/').pop())).json()
+  const opened = await (await request.get('/api/revisions/' + (await currentSetupId(page)))).json()
   expect(opened.project).not.toBe(source.project)
   expect(opened.archived).toBe(false)
   expect(opened.group_archived).toBe(false)

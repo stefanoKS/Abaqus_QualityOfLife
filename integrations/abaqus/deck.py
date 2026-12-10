@@ -2395,6 +2395,9 @@ def solid_sections(project, nodes, ws, seal_nodes):
 
 
 def write_inp(project, mesh, fixture=None):
+    if project.is_otr:
+        from .otr import write_inp as write_otr
+        return write_otr(project, mesh, fixture)
     if project.is_welt:
         from .welt import write_inp as write_welt
         return write_welt(project, mesh, fixture)

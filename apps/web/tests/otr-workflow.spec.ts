@@ -12,7 +12,7 @@ import { registerTestMaterials } from './libraryFixture'
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import type { Revision } from '../src/api'
 import type { Display } from '../src/viewportModel'
 
@@ -20,8 +20,8 @@ async function importDrawing(page: Page, file: string) {
   const input = page.locator('input[type=file]')
   await input.setInputFiles(resolve('../../examples/' + file))
   await expect(page.locator('.subtitle')).toContainText(file, { timeout: 90000 })
-  await expect(page.locator('.crumb')).toContainText('Revision 02', { timeout: 90000 })
-  return page.url().split('/').pop()!
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2', { timeout: 90000 })
+  return await currentSetupId(page)
 }
 
 async function currentRevision(
@@ -29,7 +29,7 @@ async function currentRevision(
   request: import('@playwright/test').APIRequestContext,
 ) {
   return (await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()) as Revision
 }
 

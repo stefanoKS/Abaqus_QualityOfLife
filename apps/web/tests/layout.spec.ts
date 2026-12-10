@@ -195,11 +195,11 @@ test('the empty viewport has no import button; Import owns one chooser', async (
   const picker = await chooser
   expect(picker).toBeTruthy()
   // Cancelling the picker leaves the revision unchanged.
-  await expect(page.locator('.crumb')).toContainText('Revision 01')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '1')
 
   await page.locator('input[type=file]').setInputFiles(resolve('../../examples/hollow-section.dxf'))
   await expect(page.locator('.subtitle')).toContainText('hollow-section.dxf')
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   const siblingAfter = await (await request.get('/api/revisions/' + sibling.id)).json()
   expect(siblingAfter.setup).toEqual(siblingBefore.setup)
 })

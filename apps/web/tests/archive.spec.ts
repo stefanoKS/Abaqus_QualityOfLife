@@ -49,7 +49,7 @@ test('an archived historical model is identified and opens read-only', async ({ 
   await expect(row).toBeVisible()
   await expect(row).toContainText('Archived')
   await row.getByTestId('open-document').click()
-  await expect(page).toHaveURL(new RegExp('#workspace/' + created.model.id))
+  await expect(page).toHaveURL(new RegExp('#workspace/' + created.model.project))
   await expect(page.getByTestId('archived-banner')).toBeVisible()
 })
 

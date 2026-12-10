@@ -17,11 +17,15 @@ import psutil
 
 from integrations import drawings, dwg
 from packages import engineering
+from packages.engineering.intersections import CrossingCurves
 from packages.engineering.model import Project
+from packages.engineering.section_plane import OffPlaneCurve
 from integrations.abaqus import deck, interchange, launcher, results
 from services import store
 
 KNOWN_FILES = {
+    "import-report.json",
+    "import-preview.json",
     "setup.json",
     "mesh.json",
     "mesh-identity.json",
@@ -184,12 +188,20 @@ def perform(row, owner):
                 (directory / "dwg-inventory.json").write_text(
                     json.dumps(inventory, indent=2, sort_keys=True), encoding="utf-8"
                 )
+                suppressed = []
+                if setup.is_otr:
+                    from packages.engineering.otr import review_retraces
+                    inventory, suppressed = review_retraces(inventory)
                 imported, report = engineering.dwg.import_inventory(
                     inventory,
                     setup.name,
                     metadata["units"],
                     digest=store.digest(source),
+                    detect_guides=metadata.get("detect_partition_guides", False),
                 )
+                if suppressed:
+                    report["suppressed_retraces"] = suppressed
+                    report["warnings"].append("Overlapping linework: " + ", ".join(suppressed))
                 (directory / "import-report.json").write_text(
                     json.dumps(report, indent=2, sort_keys=True), encoding="utf-8"
                 )
@@ -201,20 +213,23 @@ def perform(row, owner):
             # topology are carried over; mesh refinements that name old edges are not.
             imported.dimension = setup.dimension
             imported.formulation = setup.formulation
-            imported.extrusion = setup.extrusion
-            if setup.is_welt and len(imported.components) == 1 and imported.material_regions:
+            imported.extrusion = setup.extrusion.model_copy(deep=True)
+            if setup.is_otr:
+                imported.extrusion.otr.bond_edges = []
+            if setup.is_followability and len(imported.components) == 1 and imported.material_regions:
                 imported.components[0].role = "seal"
             imported.analysis = setup.analysis
             imported.motion = setup.motion
             imported.contact = setup.contact
             imported.mesh.size = setup.mesh.size
             imported.mesh.recombine = setup.mesh.recombine
+            imported.mesh.resample = setup.mesh.resample
             fields.update(solver="Succeeded", extraction="Succeeded", phase="Drawing imported")
         elif row["mode"] == "MESH":
             mesh = engineering.generate_mesh(setup)
             (directory / "mesh.json").write_text(store.encoded(mesh), encoding="utf-8")
             mesh_digest = store.digest(directory / "mesh.json")
-            if setup.is_welt:
+            if setup.is_followability:
                 from integrations.abaqus.welt import fixture_labels as welt_fixture
                 derived_base = welt_fixture(mesh)
             compat = engineering.mesh_compat(setup)
@@ -280,7 +295,7 @@ def perform(row, owner):
             if row["mesh_digest"] and store.digest(directory / "mesh.json") != row["mesh_digest"]:
                 raise ValueError("Mesh digest differs from the reviewed deck.")
             store.update(
-                jid, owner, solver="Running", phase="Welt followability" if setup.is_welt else "Panel closing", manifest=manifest(directory)
+                jid, owner, solver="Running", phase="OTR followability" if setup.is_otr else "Welt followability" if setup.is_welt else "Panel closing", manifest=manifest(directory)
             )
             if row["mode"] == "DEMO":
                 log(directory, "DEMO — synthetic results, not an Abaqus analysis.")
@@ -609,6 +624,12 @@ def perform(row, owner):
                 phase="Preparation or execution failed",
                 diagnostic=preparation_diagnostic(exc),
             )
+            if isinstance(exc, OffPlaneCurve):
+                fields["off_plane"] = json.dumps(exc.detail)
+            if row["mode"] == "IMPORT" and isinstance(exc, CrossingCurves):
+                (directory / "import-preview.json").write_text(
+                    json.dumps(exc.preview, separators=(",", ":")), encoding="utf-8"
+                )
             # A failure after the solver wrote an ODB is still recoverable.
             possible, why = store._candidate_evidence(directory)
             if possible:

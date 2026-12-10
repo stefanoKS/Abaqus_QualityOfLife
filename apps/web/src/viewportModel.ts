@@ -1,8 +1,11 @@
 // CAD IDs live on primitives. FE IDs are always paired with an instance name.
 export type SelectionMode = 'component' | 'edge' | 'face' | 'element' | 'node'
+export type ComponentBoxMode = 'enclosed' | 'crossing'
 export type Picked = {
   kind: SelectionMode
   id: string
+  componentIds?: string[]
+  faceIds?: string[]
   component?: string
   entity?: string
   instance?: string
@@ -21,6 +24,7 @@ export interface DisplayPrimitive {
   cells: number[][]
 }
 export interface Display {
+  wall_start_distance?: number
   primitives: DisplayPrimitive[]
   bounds: number[]
 }
@@ -119,13 +123,15 @@ export interface ViewportProps {  dimension: '2D' | '3D'
   display: Display | null
   mode: SelectionMode
   selection: Picked | null
-  onSelect: (selection: Picked | null) => void
+  onSelect: (selection: Picked | null, multi?: boolean) => void
   colors?: Record<string, string>
   hidden?: string[]
   mesh?: ViewMesh | null
   results?: ViewResults | null
   deformed?: boolean
   resetKey?: number
+  /** A drawing and view that should keep its camera when edited geometry changes bounds. */
+  drawingView?: string
   panelOffset?: number
   /**
    * Rigid profiles as separate assembled instances. The moving door is
@@ -191,7 +197,9 @@ export interface ViewportProps {  dimension: '2D' | '3D'
   /** Instances whose nodes may be box-selected; others are ignored. */
   nodeInstances?: string[]
   /** Receives the instance-qualified labels inside the drawn rectangle. */
-  onBoxSelect?: (labels: string[]) => void
+  onBoxSelect?: (labels: string[], multi: boolean) => void
+  componentBoxMode?: ComponentBoxMode
+  onGeometryBox?: (ids: string[], multi: boolean) => void
   /** Proposed partition line in model XY, drawn as an overlay only. */
   guide?: number[][] | null
   /**
@@ -390,7 +398,7 @@ function instanceSurfaces(
       continue
     const line = element.type === 'R2D2'
     // Solid connectivity has already been reduced to the exposed faces above.
-    if (!line && !solidFaces[element.type] && !['CPS3', 'CPS4', 'CPS4R'].includes(element.type)) continue
+    if (!line && !solidFaces[element.type] && !['CPS3', 'CPS4', 'CPS4R', 'R3D4'].includes(element.type)) continue
     if (!element.connectivity.every((id) => coords.has(id))) continue
     const cellValue = cellValues
       ? cellValues[source.instance]?.[element.id]
@@ -897,7 +905,7 @@ export function makeScene(props: ViewportProps): Scene {
   for (const p of props.display?.primitives ?? []) {
     if (props.hidden?.some((id) => id === p.component || id === p.entity))
       continue
-    if (solidMesh && p.entity !== 'welt-guide') continue
+    if (solidMesh && p.entity !== 'welt-guide' && !p.entity.startsWith('otr-')) continue
     if (props.mesh && props.dimension === '2D' && p.kind === 'face') continue
     const preview = props.previewTranslation?.[p.component] ?? [0, 0]
     surfaces.push({
@@ -911,8 +919,8 @@ export function makeScene(props: ViewportProps): Scene {
       cad: { entity: p.entity, component: p.component, source: p.source },
       color:
         p.kind === 'edge'
-          ? p.entity === 'welt-guide' ? '#235ad7' : '#354f55'
-          : cadColor(p.source ?? p.entity, p.component, props.colors ?? {}),
+          ? p.entity.endsWith('-guide') ? '#235ad7' : '#354f55'
+          : p.entity.startsWith('otr-') ? '#80949b' : cadColor(p.source ?? p.entity, p.component, props.colors ?? {}),
       meshEdges: false,
     })
   }

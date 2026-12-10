@@ -16,6 +16,7 @@ import pytest
 
 from integrations import dwg
 from packages.engineering.dwg import import_inventory
+from packages.engineering.section_plane import OffPlaneCurve
 from packages.engineering.geometry import sample_edges
 from packages.engineering.mesh import generate_mesh
 
@@ -134,6 +135,52 @@ def test_imported_fit_point_lip_can_be_partitioned():
     assert info["child_count"] == 2
     children = [face for face in candidate.faces if face.id in {child["id"] for child in info["children"]}]
     assert sorted(len(child.loops) for child in children) == [1, 2]
+
+
+def test_off_plane_spline_reports_cad_identity_and_converted_mm():
+    spline = {
+        "type": "SPLINE", "layer": "Door outline", "handle": "AC",
+        "fitPoints": [[0, 0, 0], [1, 0, -0.0004]], "degree": 3,
+    }
+    with pytest.raises(OffPlaneCurve) as error:
+        import_inventory(inventory([spline], units=1), "Section in inches")
+    assert error.value.detail == {
+        "kind": "SPLINE", "layer": "Door outline", "handle": "AC",
+        "z_mm": -0.01016, "tolerance_mm": 0.01,
+    }
+
+
+def test_elevated_section_matches_flat_section_including_spline_definitions():
+    entities = hollow_section()
+    flat, _ = import_inventory(inventory(entities), "Section")
+    for entity in entities:
+        for key in ("fitPoints", "controlPoints"):
+            for index, point in enumerate(entity.get(key, [])):
+                point[2] = -0.01 if index % 2 else 0.01
+        if entity["type"] == "LINE":
+            entity["start"][2] = 0.004
+            entity["end"][2] = -0.004
+    projected, _ = import_inventory(inventory(entities), "Section")
+    assert projected.vertices == flat.vertices
+    assert projected.edges == flat.edges
+    assert projected.faces == flat.faces
+
+
+@pytest.mark.parametrize("z", [-0.0100000001, 0.0100000001])
+@pytest.mark.parametrize("geometry", [
+    {"type": "ARC", "radius": 2, "startAngle": 0, "endAngle": 1},
+    {"type": "CIRCLE", "radius": 2},
+    {"type": "LWPOLYLINE", "elevation": 0},
+])
+def test_dwg_checks_curve_elevation_before_constructing_xy_edges(z, geometry):
+    entity = dict(geometry, handle="AA", layer="Section")
+    if entity["type"] == "LWPOLYLINE":
+        entity["vertices"] = [dict(x=0, y=0, z=z), dict(x=2, y=0, z=z)]
+    else:
+        entity["center"] = [0, 0, z]
+    with pytest.raises(OffPlaneCurve) as error:
+        import_inventory(inventory([entity]), "Section")
+    assert error.value.detail["z_mm"] == z
 
 
 def test_inventory_maps_hollow_seal_spline_door_and_body_lines():
@@ -507,3 +554,61 @@ def test_original_drawing_reaches_a_deck_without_any_converter(monkeypatch, tmp_
         block = re.search(r"\*Nset, nset=WSFIX.*?\n(.*?)(?=\n\*|\Z)", text, re.S | re.I)
         written = {int(value) for value in re.findall(r"\d+", block.group(1))}
         assert written == {int(label.split(":")[1]) for label in labels}
+
+
+def repair_fixture(overrun=0.02, *, competing=False):
+    def line(handle, first, second):
+        return {"type": "LINE", "handle": handle, "layer": "WS",
+                "start": [*first, 0], "end": [*second, 0]}
+
+    arc = {
+        "type": "ARC", "handle": "ROUND", "layer": "WS", "radius": 2,
+        "center": [14, 4, 0], "start": [16, 4, 0], "end": [14, 6, 0],
+        "normal": [0, 0, 1], "sweep": math.pi / 2,
+        "ocs": {"center": [4, 4, 0], "startAngle": 0, "endAngle": math.pi / 2},
+    }
+    entities = [
+        line("BASE", (0, 0), (6, 0)),
+        line("RIGHT", (6, 0), (6, 4)),
+        arc,
+        line("TOP", (4, 6), (-overrun, 6)),
+        line("LEFT", (0, 6), (0, 0)),
+        {"type": "CIRCLE", "handle": "VOID", "layer": "WS", "radius": 1,
+         "center": [3, 3, 0]},
+    ]
+    if competing:
+        entities.append({**arc, "handle": "OTHER", "center": [24, 4, 0],
+                         "start": [26, 4, 0], "end": [24, 6, 0]})
+    return inventory(entities)
+
+
+def test_native_dwg_repairs_close_the_outer_loop_and_keep_the_cavity():
+    source = repair_fixture()
+    original = json.dumps(source, sort_keys=True)
+    model, report = import_inventory(source, "Repairs")
+    assert json.dumps(source, sort_keys=True) == original
+    assert report["regions"] == report["cavities"] == 1
+    assert len(model.components) == 1
+    assert report["openChains"] == 0
+    assert [r.kind for r in model.source.repairs] == ["line_overrun", "arc_placement"]
+    assert model.source.repairs[0].handle == "TOP"
+    assert model.source.repairs[0].displacement_mm == pytest.approx(0.02)
+    assert model.source.repairs[1].handle == "ROUND"
+    assert model.source.repairs[1].related_handles == ["RIGHT", "TOP"]
+    assert report["repairs"] == [r.model_dump() for r in model.source.repairs]
+    assert {e.source_handle for e in model.edges} == {
+        "BASE", "RIGHT", "ROUND", "TOP", "LEFT", "VOID",
+    }
+
+
+@pytest.mark.parametrize("options", [{"overrun": 0.06}, {"competing": True}])
+def test_native_dwg_refuses_large_or_ambiguous_contour_repairs(options):
+    with pytest.raises(ValueError, match="cross or overlap"):
+        import_inventory(repair_fixture(**options), "Ambiguous")
+
+
+def test_native_dwg_does_not_trim_a_line_to_an_interior_crossing():
+    source = repair_fixture()
+    source["entities"][4]["start"] = [0, 6.2, 0]
+    with pytest.raises(ValueError, match="cross or overlap"):
+        import_inventory(source, "Interior crossing")

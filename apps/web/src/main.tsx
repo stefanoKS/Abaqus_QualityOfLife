@@ -6,7 +6,7 @@ import Dashboard from './Dashboard'
 import MaterialsPage from './MaterialsPage'
 import Workspace from './Workspace'
 import { RunView } from './RunView'
-import { err, go, rememberModel, request, workspaceTarget, type Revision, type Summary, type Job } from './api'
+import { err, go, rememberModel, replaceRouteSilent, request, workspaceTarget, type Revision, type Summary, type Job } from './api'
 import { I18nProvider, useI18n, type Language } from './i18n'
 import { CompatibilityBanner, CompatibilityProvider } from './Compat'
 import './theme/tokens.css'
@@ -53,7 +53,8 @@ function App() {
       window.removeEventListener('abaqus-qol:route', handler)
     }
   }, [])
-  const [view, id] = route.split('/')
+  const [view, id, option] = route.split('/')
+  const requestedMultiplier = view === 'results' && option ? Number(option) : 1
   useEffect(() => {
     const ac = new AbortController()
     async function open() {
@@ -71,9 +72,12 @@ function App() {
         go('dashboard')
         return
       }
-      const r = await request<Revision>('/api/revisions/' + rid, 'GET', undefined, ac.signal)
+      const r = await request<Revision>((view === 'setup' ? '/api/revisions/' : '/api/workspace/') + rid, 'GET', undefined, ac.signal)
       // Only an explicitly opened, editable model becomes the Workspace target.
-      if (view !== 'setup') rememberModel(r.project)
+      if (view !== 'setup') {
+        rememberModel(r.project)
+        replaceRouteSilent('workspace/' + r.project + (route.endsWith('/save-as') ? '/save-as' : ''))
+      }
       setRev(r)
     }
     void open().catch((e) => {
@@ -98,7 +102,7 @@ function App() {
       const found = target
         ? ps.find((p) => p.id === target || p.revision === target)
         : undefined
-      go(found ? 'workspace/' + found.revision : 'dashboard')
+      go(found ? 'workspace/' + found.id : 'dashboard')
     } catch (e) {
       notify(err(e))
     }
@@ -150,13 +154,14 @@ function App() {
       ) : view === 'dashboard' ? (
         <Dashboard notify={notify} />
       ) : view === 'diagnostics' || view === 'results' ? (
-        <RunView key={route} id={id} resultView={view === 'results'} notify={notify} />
+        <RunView key={route} id={id} resultView={view === 'results'} notify={notify}
+          initialMultiplier={Number.isFinite(requestedMultiplier) && requestedMultiplier >= 0 ? requestedMultiplier : 1} />
       ) : rev ? (
         <Workspace
           key={route + rev.id}
           initial={rev}
           locked={job}
-          startSaveAs={route === 'workspace/' + rev.id + '/save-as'}
+          startSaveAs={view === 'workspace' && route.endsWith('/save-as')}
           notify={notify}
         />
       ) : (

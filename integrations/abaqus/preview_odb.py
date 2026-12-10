@@ -33,10 +33,14 @@ def latest_frame(odb, metadata):
                 "maximum": max(math.sqrt(sum(x*x for x in row[1:])) for rows in displacements.values() for row in rows),
             }
             welt = metadata.get("welt")
-            if welt:
+            if metadata.get("otr"):
+                otr = metadata["otr"]
+                payload.update(guide=otr["target"], local_time=float(frame.frameValue),
+                               otr_mount={k: otr[k] for k in ("length", "guide_length", "radius", "tangent_angle", "base_tilt")})
+            elif welt:
                 coords = {n[0]: n[1:] for inst in instances if inst["name"] == "WS-1" for n in inst["nodes"]}
                 rows = welt_measurements(welt, coords, displacements)
-                payload.update(guide=welt["target"], heights=[[row[0], row[8]] for row in rows])
+                payload.update(guide=welt["target"], heights=[[row[0], row[9]] for row in rows])
             else:
                 motion = next((s for s in metadata.get("steps", []) if canonical_step(s["name"]) == canonical_step(name)), {})
                 series = {}

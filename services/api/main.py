@@ -837,6 +837,16 @@ def revision_history(pid: UUID):
     return store.revision_history(pid)
 
 
+@app.get("/api/workspace/{model_id}", response_model=Revision)
+def current_model(model_id: UUID):
+    """Open the current editable model, including from an older workspace bookmark."""
+    try:
+        head = store.head_revision(model_id)
+    except KeyError:
+        head = store.head_revision(store.revision(model_id)["project"])
+    return revision_payload(store.revision(head))
+
+
 @app.post("/api/projects/{pid}/duplicate", response_model=Revision)
 def duplicate_model(pid: UUID, body: DuplicateModel = DuplicateModel()):
     """Copy the current model into a new, independent model.
@@ -953,11 +963,11 @@ def create(body: NewProject):
         setup = engineering.synthetic(body.name)
     else:
         setup = engineering.empty(body.name)
-    if body.simulation == "welt_followability":
+    if body.simulation in ("welt_followability", "otr_followability"):
         if body.example:
-            raise ValueError("Import a weatherstrip section for Welt followability.")
-        setup.dimension, setup.formulation = "3D", "welt_followability"
-        setup.analysis.mode, setup.analysis.template = "welt_followability", "static_welt_followability"
+            raise ValueError("Import a weatherstrip section for followability.")
+        setup.dimension, setup.formulation = "3D", body.simulation
+        setup.analysis.mode, setup.analysis.template = body.simulation, "static_" + body.simulation
         setup.analysis.outputs = ["U", "RF", "S"]
         setup.extrusion.length = 100
         setup.extrusion.subdivisions = 24
@@ -965,6 +975,15 @@ def create(body: NewProject):
         setup.extrusion.tangent_angle = 40
         setup.extrusion.axial_size = 1.0
         setup.mesh.size = 1.0
+        if setup.is_otr:
+            from packages.engineering.model import OtrPanel
+            # Explicit creation values keep archived setups and legacy field defaults intact.
+            setup.extrusion.otr = OtrPanel(
+                guide_length=80, base_tilt=10, wall_offset=10, wall_angle=110,
+                wall_height=20, floor_width=30,
+            )
+            setup.extrusion.radius = 30
+            setup.extrusion.subdivisions = 20
     elif body.dimension == "3D":
         setup.dimension, setup.formulation = "3D", "extrusion_preview"
     return revision_payload(
@@ -1035,7 +1054,7 @@ def partition_preview(body: PartitionPreview):
     return {
         "plan": result,
         "setup": candidate.model_dump(mode="json"),
-        "display": engineering.display(candidate, section=candidate.is_welt),
+        "display": engineering.display(candidate, section=candidate.is_followability),
     }
 
 
@@ -1103,6 +1122,7 @@ def drawing(
     base: UUID = Form(...),
     units: str = Form("N-mm-s-tonne"),
     file: UploadFile = File(...),
+    detect_partition_guides: bool = Form(False),
 ):
     assert_editable(pid)
     previous = store.revision(base)
@@ -1133,7 +1153,8 @@ def drawing(
                     raise ValueError("Maximum drawing size is 8 MiB.")
                 output.write(chunk)
         (directory / "source.json").write_text(
-            store.encoded({"filename": original, "units": units}), encoding="utf-8"
+            store.encoded({"filename": original, "units": units,
+                           "detect_partition_guides": detect_partition_guides}), encoding="utf-8"
         )
         return store.submit(str(base), "Import drawing", "IMPORT", sid)
     except Exception:
@@ -1170,8 +1191,8 @@ def original_drawing(rid: UUID):
 
 
 @app.post("/api/display")
-def display(body: Project, section: bool = False):
-    return engineering.display(body, section=section)
+def display(body: Project, section: bool = False, wall_start: bool = False):
+    return engineering.display(body, section=section, wall_start=wall_start)
 
 
 @app.post("/api/meshes", response_model=Job)
@@ -1184,7 +1205,7 @@ def create_mesh(body: Build):
             "This model has no drawing yet. Import a DXF or DWG at Import, assign the "
             "component roles and materials, then generate the mesh."
         )
-    if setup.dimension != "2D" and not setup.is_welt:
+    if setup.dimension != "2D" and not setup.is_followability:
         raise ValueError(
             "Mesh generation is available for 2D sections. The extrusion is a geometry preview."
         )
@@ -1204,6 +1225,23 @@ def meshes(project: UUID | None = None):
     return store.jobs(("MESH",), project=project)
 
 
+@app.get("/api/meshes/{jid}/otr-surface.dxf", response_class=Response)
+def otr_mesh_drawing(jid: UUID):
+    from services.welt_exports import otr_mesh_dxf
+
+    job = store.job(jid)
+    if (job["mode"] != "MESH" or job["status"] != "Completed" or not job["mesh_digest"]
+            or store.mesh_artifact_state(jid, job["mesh_digest"]) != "ok"):
+        raise store.Conflict("A completed, intact OTR mesh is required for export.")
+    try:
+        content = otr_mesh_dxf(mesh_artifact(jid))
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(content, media_type="application/dxf", headers={
+        "Content-Disposition": f'attachment; filename="otr-{jid}-undeformed-surface.dxf"'
+    })
+
+
 @app.put("/api/meshes/{jid}/fixture", response_model=Job)
 def save_fixture(jid: UUID, body: Fixture):
     row = store.job(jid)
@@ -1211,6 +1249,8 @@ def save_fixture(jid: UUID, body: Fixture):
         raise store.Conflict("Generate the mesh before reviewing its fixed nodes.")
     mesh = mesh_artifact(jid)
     labels = engineering.fixture.normalize(body.labels, mesh)
+    if mesh.get("otr") and {f"WS-1:{n}" for n in mesh["otr"]["base"]} != set(labels):
+        raise ValueError("The OTR fixture is derived from the selected bonded footprint.")
     if mesh.get("welt") and {f"WS-1:{n}" for n in mesh["welt"]["base"]} != set(labels):
         raise ValueError("The Welt base fixture is derived from the section origin.")
     # Compare and update under one SQLite write transaction. The pre-read above
@@ -1269,7 +1309,7 @@ def create_deck(body: Deck):
             "This model has no drawing yet. Prepare the input deck only after importing a "
             "drawing, meshing it and reviewing the fixed nodes."
         )
-    if setup.dimension != "2D" and not setup.is_welt:
+    if setup.dimension != "2D" and not setup.is_followability:
         raise ValueError(
             "Input generation is available for 2D sections. The extrusion is a geometry preview."
         )
@@ -1345,14 +1385,14 @@ def submit(body: Submit):
                 "reusing the earlier request."
             )
         return prior
-    if setup.is_welt:
+    if setup.is_followability:
         from integrations.abaqus.welt import deck_issue
 
-        issue = deck_issue(store.job_dir(str(body.deck)))
+        issue = deck_issue(store.job_dir(str(body.deck)), setup.formulation)
         if issue == "deck.welt_stress":
             raise store.Conflict("Prepare a new Welt input deck with stress output before submitting.")
         if issue:
-            raise store.Conflict("Prepare a new Welt input deck with XY-face symmetry before submitting.")
+            raise store.Conflict("Prepare a new input deck with starting XY-face symmetry before submitting.")
     # A new run requires a saved .aqmodel binding. The output folder is derived
     # from that exact file's folder on the server; a caller-supplied folder can
     # never redirect it and a missing/stale binding cannot be bypassed.
@@ -1577,14 +1617,18 @@ def _display_metadata_payload(job, generation=None):
     return {**derived, "source": "derived"}
 
 
-def _result_frame(jid, generation, frame):
+def _result_directory(jid, generation):
     job = store.job(jid)
     if not job["result"]["available"]:
         raise store.Conflict("No measured result is available.")
     root, pinned = store.result_generation_dir(jid, generation)
     if generation != pinned:
         raise KeyError("Result generation unavailable")
-    root = root or store.job_dir(jid)
+    return root or store.job_dir(jid)
+
+
+def _result_frame(jid, generation, frame):
+    root = _result_directory(jid, generation)
     index = json.loads((root / "results.json").read_text(encoding="utf-8"))
     if not 0 <= frame < len(index["frames"]):
         raise HTTPException(422, "The selected field frame is unavailable.")
@@ -1610,6 +1654,50 @@ def component_exports(jid: UUID, generation: int, frame: int, instances: str, sc
                     headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
+@app.get("/api/jobs/{jid}/welt-measurements/{kind}")
+def welt_station_measurements(jid: UUID, generation: int, kind: Literal["peaks.json", "stations.csv"]):
+    import csv
+    import io
+
+    from integrations.abaqus.interchange import write_welt_history
+    from services.welt_exports import legacy_peak_measurements
+
+    directory = _result_directory(jid, generation)
+    index = json.loads((directory / "results.json").read_text(encoding="utf-8"))
+    welt = index.get("welt")
+    if not welt:
+        raise HTTPException(422, "Welt station measurements require a Welt result.")
+    if "reference_peak_y" in welt:
+        if kind == "stations.csv":
+            return FileResponse(directory / "history.csv", filename="welt-stations.csv", media_type="text/csv")
+        return {"reference_peak_y": welt["reference_peak_y"], "measurements": welt["measurements"]}
+    try:
+        derived = legacy_peak_measurements(directory, index)
+    except (ValueError, OSError) as exc:
+        raise HTTPException(422, str(exc)) from exc
+    if kind == "peaks.json":
+        return derived
+    output = io.StringIO(newline="")
+    write_welt_history(csv.writer(output), derived["measurements"])
+    return Response(output.getvalue().encode("utf-8-sig"), media_type="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="welt-stations.csv"'})
+
+
+@app.get("/api/jobs/{jid}/otr-export/{kind}", response_class=Response)
+def otr_geometry_export(jid: UUID, kind: Literal["surface.dxf", "section-xy.dxf"],
+                        generation: int, frame: int):
+    from services.welt_exports import otr_result_dxf
+
+    index, data = _result_frame(jid, generation, frame)
+    try:
+        content = otr_result_dxf(index, data, kind)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    return Response(content, media_type="application/dxf", headers={
+        "Content-Disposition": f'attachment; filename="otr-{jid}-g{generation}-f{frame}-{kind}"'
+    })
+
+
 @app.get("/api/jobs/{jid}/welt-export/{kind}", response_class=Response)
 def welt_geometry_export(jid: UUID, kind: Literal["solid.stl", "section-xy.dxf", "base-xz.dxf"],
                          generation: int, frame: int, mirror: bool = False):
@@ -1633,7 +1721,7 @@ def deformed_profile(jid: UUID, generation: int, frame: int, scale: float = 1.0)
 
     index, data = _result_frame(jid, generation, frame)
     try:
-        if index.get("welt"):
+        if index.get("welt") or index.get("otr"):
             raise HTTPException(422, "The 2D profile export requires a plane-stress result.")
         binary = render(index, data, scale)
     except dwg.DwgError as exc:

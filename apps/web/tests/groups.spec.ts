@@ -27,7 +27,7 @@ test('historical project groups stay reachable as legacy documents without a Pro
   await expect(row).toHaveAttribute('data-document-source', 'legacy')
   await expect(row).toContainText('Historical model')
   await row.getByTestId('open-document').click()
-  await expect(page).toHaveURL(new RegExp('#workspace/' + model.id))
+  await expect(page).toHaveURL(new RegExp('#workspace/' + model.project))
   await expect(page.locator('.subtitle')).toContainText('3D')
 })
 

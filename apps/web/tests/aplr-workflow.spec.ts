@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { expect, test, type Page } from './fixtures'
 import { selectSavePath } from './submit'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import type { Revision } from '../src/api'
 import type { Display } from '../src/viewportModel'
 
@@ -24,15 +24,15 @@ async function currentRevision(
   page: Page,
   request: import('@playwright/test').APIRequestContext,
 ) {
-  return (await (await request.get('/api/revisions/' + page.url().split('/').pop())).json()) as Revision
+  return (await (await request.get('/api/revisions/' + (await currentSetupId(page)))).json()) as Revision
 }
 
 async function importDrawing(page: Page, file: string) {
   const input = page.locator('input[type=file]')
   await input.setInputFiles(file)
   await expect(page.locator('.subtitle')).toContainText('APLR.dwg', { timeout: 120000 })
-  await expect(page.locator('.crumb')).toContainText('Revision 02', { timeout: 120000 })
-  return page.url().split('/').pop()!
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2', { timeout: 120000 })
+  return await currentSetupId(page)
 }
 
 function meanY(setup: Revision['setup'], component: string) {
@@ -270,7 +270,7 @@ test('original APLR imports one door and one body, keeps both cavities, and prep
   await page.getByTestId('file-bar').getByLabel(/Model file|モデルファイル/).fill(modelPath)
   await page.getByTestId('file-bar').getByRole('button', { name: /^Open$|^開く$/ }).click()
   await expect(page.getByTestId('model-file')).toContainText('APLR.aqmodel')
-  const reopenedId = page.url().split('/').pop()!
+  const reopenedId = await currentSetupId(page)
   await expect
     .poll(async () => (await request.get('/api/revisions/' + reopenedId)).ok())
     .toBe(true)

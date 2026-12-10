@@ -20,7 +20,7 @@ Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class NewProject(Contract):
-    simulation: Literal["compression", "welt_followability"] = "compression"
+    simulation: Literal["compression", "welt_followability", "otr_followability"] = "compression"
     name: Name
     dimension: Literal["2D", "3D"] = "2D"
     # Models live in a project group. Omitted (legacy clients) lands in the
@@ -370,6 +370,14 @@ class Submit(Build):
     model_sha: str | None = Field(default=None, max_length=64)
 
 
+class OffPlaneDetail(BaseModel):
+    kind: str
+    handle: str
+    layer: str
+    z_mm: float
+    tolerance_mm: float
+
+
 class Job(BaseModel):
     id: str
     revision: str
@@ -406,6 +414,7 @@ class Job(BaseModel):
     fixture: FixtureInfo | None = None
     fixture_labels: list[str] | None = None
     diagnostic: str
+    off_plane: OffPlaneDetail | None = None
     manifest: list[str]
     input_hash: str | None
     output_dir: str | None = None

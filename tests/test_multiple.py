@@ -69,7 +69,12 @@ def test_multiple_parts_and_fixture_ownership(tmp_path):
     results.write_metadata(project, mesh, tmp_path, fixed)
     meta = json.loads((tmp_path / "result-metadata.json").read_text())
     assert all(len(step["references"]) == 2 for step in meta["steps"])
-    assert len(meta["door_pressure"]["instances"]) == 4
+    assert [p["instance"] for p in meta["door_pressure"]["instances"]] == ["PANEL-1", "PANEL-2"]
+    nset = meta["door_pressure"]["request"]["nset"]
+    assert [line for line in inp.splitlines() if line.startswith(f"*Nset, nset={nset},")] == [
+        f"*Nset, nset={nset}, instance=PANEL-{i}" for i in (1, 2)
+    ]
+    assert inp.count(f"*Contact Output, nset={nset}") == 2
     assert meta["sets"]["regions"]["face2"].startswith("WS-2.")
 
 
@@ -88,7 +93,9 @@ def test_24_sets_keep_every_fixture_and_panel_reference(tmp_path):
         assert {ref["instance"] for ref in step["references"]} == {
             f"{prefix}-{i}" for i in range(1, 25)
         }
-    assert len(meta["door_pressure"]["instances"]) == 48
+    assert {p["instance"] for p in meta["door_pressure"]["instances"]} == {
+        f"PANEL-{i}" for i in range(1, 25)
+    }
 
 
 def test_batch_export_keeps_instance_labels_and_missing_samples_separate():

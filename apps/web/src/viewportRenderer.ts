@@ -18,10 +18,11 @@ import {
 import {
   outline,
   pickAt,
+  geometryInBox,
   type Projected,
   type ScreenPoint,
 } from './viewportPicking'
-import type { SelectionMode } from './viewportModel'
+import type { ComponentBoxMode, SelectionMode } from './viewportModel'
 
 type Bounds = [number, number, number, number, number, number]
 const identityBounds: Bounds = [-1, 1, -1, 1, -1, 1]
@@ -461,6 +462,9 @@ export class ViewportRenderer {
   }
   pick(mode: SelectionMode, x: number, y: number) {
     return pickAt(this.projected, mode, x, y)
+  }
+  geometryInBox(x0: number, y0: number, x1: number, y1: number, kind: 'component' | 'face', mode: ComponentBoxMode = 'crossing') {
+    return geometryInBox(this.projected, x0, y0, x1, y1, mode, kind)
   }
   /** Instance-qualified labels whose projected node lies inside the rectangle. */
   nodesInBox(x0: number, y0: number, x1: number, y1: number, instances?: string[]) {

@@ -322,8 +322,11 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None, assessments=No
 
 
 def write_metadata(project, mesh, job_dir, fixture=None):
-    if project.is_welt:
-        from .welt import metadata
+    if project.is_followability:
+        if project.is_otr:
+            from .otr import metadata
+        else:
+            from .welt import metadata
         write_json(Path(job_dir) / "result-metadata.json", metadata(project, mesh))
         return
     if mesh.get("component_instances"):
@@ -357,11 +360,12 @@ def write_metadata(project, mesh, job_dir, fixture=None):
                                   for p in parts if p.role == step["role"]]
         pressure = metadata["door_pressure"]
         if pressure["enabled"]:
-            pressure["instances"] = [c for c in metadata["components"] if c["role"] in ("door", "body")]
-            pressure["request"]["nset"] = "PANEL_PROFILE_NODES"
-            pressure["scope"] = "participating_panels"
-            pressure["contact_attribution"] = {"kind": "rigid_panel_contact", "label": "panel contact",
-                                               "basis": "Nodal contact output on each submitted rigid profile."}
+            pressure["instances"] = [c for c in metadata["components"] if c["role"] == "door"]
+            pressure["scope"] = "door_panels"
+            pressure["contact_attribution"] = {
+                "kind": "door_seal", "label": "door–seal",
+                "basis": "Nodal contact output on the submitted door panel profiles.",
+            }
         write_json(Path(job_dir) / "result-metadata.json", metadata)
         return
     nodes, ws, panel, body = _mesh_parts(project, mesh)

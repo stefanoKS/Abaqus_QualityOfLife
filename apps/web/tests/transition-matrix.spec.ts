@@ -1,3 +1,4 @@
+import { currentSetupId } from './save'
 /**
  * Gate C: setting order, action readiness and locks.
  *
@@ -13,7 +14,7 @@ import type { Job, Revision } from '../src/api'
 import { meshAndFixture, meshAndDeck } from './pipeline'
 
 async function headRelease(request: import('@playwright/test').APIRequestContext, page: Page) {
-  return (await request.get('/api/revisions/' + page.url().split('/').pop())).json() as Promise<Revision>
+  return (await request.get('/api/revisions/' + (await currentSetupId(page)))).json() as Promise<Revision>
 }
 
 async function readiness(
@@ -55,7 +56,7 @@ async function assertActionsMatchApi(
 ) {
   await openResults(page)
   await settle(page)
-  const revision = page.url().split('/').pop()!
+  const revision = await currentSetupId(page)
   const document = await readiness(request, revision)
   const prepare = page.getByTestId('prepare')
   const submit = page.getByTestId('submit')
@@ -238,7 +239,7 @@ test('friction edit keeps the mesh and fixture, keeps Mounting usable and rebuil
   // The edit advanced the head automatically; the deck built for the previous
   // revision is stale and Prepare is independently available.
   await openResults(page)
-  await expect(page.locator('.crumb')).not.toContainText('Revision 01')
+  await expect(page.locator('.workspace')).not.toHaveAttribute('data-save-number', '1')
   await expect(page.getByTestId('submit')).toBeDisabled()
   await expect(page.getByTestId('prepare')).toBeEnabled()
   const head = await headRelease(request, page)
@@ -449,7 +450,7 @@ test('3D remains preview-only and never claims a prepareable analysis', async ({
   await expect
     .poll(async () => {
       const head = (await (
-        await request.get('/api/revisions/' + page.url().split('/').pop())
+        await request.get('/api/revisions/' + (await currentSetupId(page)))
       ).json()) as Revision
       return head.setup.extrusion.length
     })

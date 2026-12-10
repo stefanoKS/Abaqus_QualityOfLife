@@ -349,19 +349,52 @@ def _history(step, metadata, start_time, reference=None):
     return []
 
 
+def section_y_extrema(labels, coords, shifts):
+    if not labels or any(n not in coords or n not in shifts for n in labels):
+        return None, None
+    ys = [coords[n][1] + shifts[n][1] for n in labels]
+    return min(ys), max(ys)
+
+
 def welt_measurements(welt, coords, displacement):
     """Measurements on original material slices; preserve absent ODB samples."""
     shifts = {row[0]: row[1:] for row in displacement.get("WS-1", [])}
     rows = []
     for i, (s, guide, target) in enumerate(zip(welt["stations"], welt["guide"], welt["target"])):
         labels = [node + i * welt["stride"] for node in welt["section_nodes"]]
-        height = None
-        if all(n in shifts and n in coords for n in labels):
-            ys = [coords[n][1] + shifts[n][1] for n in labels]
-            height = max(ys) - min(ys)
+        low_y, peak_y = section_y_extrema(labels, coords, shifts)
+        span = peak_y - low_y if peak_y is not None else None
         xyz = [coords[guide][k] + shifts[guide][k] for k in range(3)] if guide in shifts and guide in coords else [None] * 3
         error = math.dist(xyz, target) if xyz[0] is not None else None
-        rows.append([s, *target, *xyz, error, height])
+        rows.append([s, *target, *xyz, error, span, peak_y])
+    return rows
+
+
+def otr_measurements(otr, coords, displacement):
+    """Project each deformed material section onto its nominal local panel frame."""
+    shifts = {row[0]: row[1:] for row in displacement.get("WS-1", [])}
+    tilt = math.radians(otr["base_tilt"])
+    side = 1 if otr["wall_offset"] >= 0 else -1
+    beta = math.radians(otr["wall_angle"])
+    wall_u, wall_v = -side * math.cos(beta), math.sin(beta)
+    rows = []
+    for i, s in enumerate(otr["stations"]):
+        labels = [n + i * otr["stride"] for n in otr["section_nodes"]]
+        if i >= len(otr["target"]) or any(n not in shifts or n not in coords for n in labels):
+            rows.append([s, None, None])
+            continue
+        target = otr["target"][i]
+        theta = otr["section_angles"][i]
+        heights, gaps = [], []
+        for n in labels:
+            x,y,z = (a+b-c for a,b,c in zip(coords[n], shifts[n], target))
+            transverse_y = y*math.cos(theta) + z*math.sin(theta)
+            u = x*math.cos(tilt) + transverse_y*math.sin(tilt) - otr["wall_offset"]
+            v = -x*math.sin(tilt) + transverse_y*math.cos(tilt)
+            heights.append(v)
+            if 0 <= u*wall_u + v*wall_v <= otr["wall_height"]:
+                gaps.append(side * (wall_u*v - wall_v*u))
+        rows.append([s, max(heights), min(gaps) if gaps else None])
     return rows
 
 
@@ -395,11 +428,19 @@ def extract(odb, metadata, directory):
     instances = instance_topology(odb, metadata)
     result = result_header(metadata, "ABAQUS", instances)
     welt = metadata.get("welt")
+    otr = metadata.get("otr")
+    if otr:
+        coords = {n[0]: n[1:] for inst in instances if inst["name"] == "WS-1" for n in inst["nodes"]}
+        result["otr"] = {k:v for k,v in otr.items() if k not in ("section_nodes", "section_angles", "stride")}
+        result["otr"]["measurements"] = []
+        result.update(history_description="Original material stations projected onto the nominal OTR floor and wall.",
+                      history_components=[], reporting_width_mm=None)
     if welt:
         result["welt"] = {k: welt[k] for k in ("length", "radius", "tangent_angle", "reference_height", "target")}
         result["welt"]["measurements"] = []
         coords = {node[0]: node[1:] for inst in instances if inst["name"] == "WS-1" for node in inst["nodes"]}
-        result.update(history_description="Measured guide positions and deformed section heights by material station.",
+        result["welt"]["reference_peak_y"] = max(xyz[1] for xyz in coords.values())
+        result.update(history_description="Measured guide positions, section spans and peak global Y by material station.",
                       history_components=[], reporting_width_mm=None)
     reset_staging(directory)
     # The door profile axis is derived once from the ODB's own assembled R2D2
@@ -529,6 +570,9 @@ def extract(odb, metadata, directory):
                     for key in sorted(requested - available)
                 },
             }
+            if otr:
+                result["otr"]["measurements"].append({"step":display_name, "time":total_time,
+                    "rows":otr_measurements(otr, coords, displacement)})
             if welt:
                 rows = welt_measurements(welt, coords, displacement)
                 result["welt"]["measurements"].append({"time": total_time, "rows": rows})
@@ -571,7 +615,7 @@ def extract(odb, metadata, directory):
                         values = [row[key] for row in rows]
                         total[key] = sum(values) if None not in values else None
                     result["history"].append(total)
-            elif not welt:
+            elif not (welt or otr):
                 result["history"].extend(_history(step, metadata, step.totalTime))
         except Exception as error:  # noqa: BLE001 - a missing history keeps its reason
             skipped.append(
@@ -591,7 +635,7 @@ def extract(odb, metadata, directory):
             if profile.get("supported"):
                 profile["maximum_pressure_kpa"] = profile_max.get(profile.get("id"), 0.0)
     result["unavailable"].extend(sorted(requested - seen))
-    if not welt and not result["history"]:
+    if not (welt or otr) and not result["history"]:
         result["unavailable"].append("Panel U2/RF2 history on a common time interval")
     result["skipped_frames"] = skipped
     result["gaps"] = [

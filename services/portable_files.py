@@ -403,6 +403,7 @@ def package_job(job_id: str, folder: str | None = None, allow_running: bool = Fa
             "solver": job.get("solver"),
             "extraction": job.get("extraction"),
             "input_hash": job.get("input_hash"),
+            "model_filename": job["result"]["model_filename"],
         },
         "result": {
             "availability": availability,

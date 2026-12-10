@@ -12,6 +12,26 @@ from shapely.geometry import LineString, box
 TOL = 1e-7
 
 
+class CrossingCurves(ValueError):
+    def __init__(self, first, second, project, samples):
+        self.pair = (first, second)
+        self.project = project
+        self.preview = {
+            "handles": [first.source_handle, second.source_handle],
+            "curves": [
+                {
+                    "points": [point[:2] for point in samples[edge.id]],
+                    "highlight": edge.id in (first.id, second.id),
+                }
+                for edge in project.edges
+            ],
+        }
+        super().__init__(
+            f"Edges from handles {first.source_handle} and {second.source_handle} cross or overlap. "
+            "Split curves at shared endpoints."
+        )
+
+
 def invalid_pair(a, b, coordinates, samples=None):
     if samples is not None and (a.kind == "spline" or b.kind == "spline"):
         return _sampled_invalid(a, b, coordinates, samples)
@@ -128,9 +148,7 @@ def validate_intersections(project, samples):
                 continue
             b = project.edges[j]
             if invalid_pair(a, b, coordinates, samples):
-                raise ValueError(
-                    f"Edges from handles {a.source_handle} and {b.source_handle} cross or overlap. Split curves at shared endpoints."
-                )
+                raise CrossingCurves(a, b, project, samples)
             if a.component != b.component and {a.start, a.end} & {b.start, b.end}:
                 raise ValueError(
                     "Separate the rigid panel profile from the undeformed section before import."

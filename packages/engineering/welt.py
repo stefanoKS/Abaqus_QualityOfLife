@@ -24,7 +24,9 @@ def stations(spec):
         divisions = max(angular_minimum, math.ceil(arc / spec.axial_size))
         count = math.ceil((length - arc) / spec.axial_size)
         if 3 * (1 + divisions + count) > 250000:
-            raise ValueError("The requested lengthwise size exceeds the 250000-node mesh budget.")
+            raise ValueError(
+                "The requested lengthwise size exceeds the 250000-node mesh budget."
+            )
     points = [0.0] + [arc * i / divisions for i in range(1, divisions + 1)]
     if length > arc + 1e-10:
         points.extend(arc + (length - arc) * i / count for i in range(1, count + 1))
@@ -107,30 +109,13 @@ def extrude(project, section):
         for layer, s in enumerate(levels)
         for i, v in coords.items()
     ]
-    elements, face_elements = [], defaultdict(list)
-    kind = {"CPS3": "C3D6H", "CPS4R": "C3D8RH", "CPS4": "C3D8"}
-    for layer in range(len(levels) - 1):
-        for e in section["elements"]:
-            conn = [
-                n + level * stride for level in (layer + 1, layer) for n in e["nodes"]
-            ]
-            label = len(elements) + 1
-            elements.append(
-                dict(
-                    id=label,
-                    type=kind[e["type"]],
-                    nodes=conn,
-                    component=e["component"],
-                    entity=e["entity"],
-                )
-            )
-            face_elements[e["entity"]].append(label)
+    elements, face_elements = sweep_elements(section, levels, stride, positive_z=False)
     guide = [origin[0] + i * stride for i in range(len(levels))]
     return {
         **section,
         "nodes": nodes,
         "elements": elements,
-        "face_elements": dict(face_elements),
+        "face_elements": face_elements,
         "counts": dict(Counter(e["type"] for e in elements)),
         "welt": {
             "stations": levels,
@@ -143,3 +128,27 @@ def extrude(project, section):
             "target": [position(project.extrusion, s) for s in levels],
         },
     }
+
+
+def sweep_elements(section, levels, stride, *, positive_z):
+    elements, face_elements = [], defaultdict(list)
+    kind = {"CPS3": "C3D6H", "CPS4R": "C3D8RH", "CPS4": "C3D8"}
+    for layer in range(len(levels) - 1):
+        for e in section["elements"]:
+            conn = [
+                n + level * stride
+                for level in ((layer, layer + 1) if positive_z else (layer + 1, layer))
+                for n in e["nodes"]
+            ]
+            label = len(elements) + 1
+            elements.append(
+                dict(
+                    id=label,
+                    type=kind[e["type"]],
+                    nodes=conn,
+                    component=e["component"],
+                    entity=e["entity"],
+                )
+            )
+            face_elements[e["entity"]].append(label)
+    return elements, dict(face_elements)

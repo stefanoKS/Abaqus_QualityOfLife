@@ -120,7 +120,7 @@ test('an assembly-tree rename is persisted without changing CAD identity', async
   ).toBeVisible()
 
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   const projects = (await (await request.get('/api/projects')).json()) as {
     id: string
     revision: string

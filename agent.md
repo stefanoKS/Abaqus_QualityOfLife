@@ -1,5 +1,190 @@
 # Abaqus QOL release status
 
+## Holding-force reference analysis · 10 December 2026
+
+Read-only analysis of the local supplied METAL_34_04_030_07.inp and user sketch. No application implementation or solver execution in this pass. The existing working tree contains extensive uncommitted changes, including OTR, DWG and MCP work; retain those changes.
+
+The reference is 2D plane stress: WS has 3,203 nodes and 2,975 elements (2,893 CPS4R / 82 CPS3). Its METAL region has 345 elements and shares 345 nodes with rubber regions: retain a conforming bonded material interface, not a separate rigid insert. METAL is elastic (E=206000, nu=0.3); E11 uses Marlow data and E13/E27H use hyperfoam test data. Section thickness fields are blank; explicitly record the intended unit system and solver/reporting width in a new workflow. The rigid imported PANEL has 76 R2D2 elements; the fixed JIG has 27 R2D2 elements in two disconnected vertical segments with one rigid-body reference point. General all-exterior hard contact assigns F07 (mu=0.7); F03 and F09 are unused.
+
+Step-1 drives panel U1 to +12 over 1 s and holds UR3, with U2 released by OP=NEW. Twelve WS nodes around x=26.31–26.66, y=17.64–18.27 are temporarily held in translation. Step-2 returns panel U1 to zero over 1 s, holds UR3, leaves U2 free and removes that WS restraint. Both steps use nonlinear implicit dynamics, ramp amplitudes, initial increment 0.0001, minimum 1e-13, increment limit 100000 and unsymmetric solution. JIG remains encastre throughout. Output is PRESELECT at 0.02 s; no explicit panel RP force history request is present.
+
+Next executable slice: add a distinct holding-force analysis mode through schema, readiness, deck, extraction and bilingual UI; reuse DWG import, partitions/materials and mesh tools. Provide an imported moving-panel role, two drawable fixed wall segments, insertion-only WS fixture selection, insertion/withdrawal strokes and durations, and an explicit transverse free/guided setting (reference is free). Preserve state between insertion and withdrawal and request panel RP displacement/reaction histories plus energy diagnostics. Show separate insertion and withdrawal curves and the maximum signed withdrawal resistance with its displacement; retain raw RF components and explicit thickness/reporting-width scaling. Do not substitute the final withdrawn force for peak holding force. Validate generated step restraints and bonded mesh, then synthetic UI/solver cases; numerical sensitivity and physical correlation remain separate.
+
+Checks performed: parsed all keyword blocks, counted mesh elements, resolved assembly sets and material regions, verified shared metal/rubber node IDs, and inspected the current schema and release/validation records. No regression tests, licensed solve, ODB extraction or measured force in this analysis.
+
+
+## Automatic DWG contour repairs · 7 December 2026
+
+Native import now repairs a short line overrun to a unique existing endpoint and restores an isolated arc when its recorded coordinates match both ends of one open contour. It reruns the standard topology checks and records the accepted repairs in the revision and import report. Import and Components show the handles and endpoint movement in both languages. The original drawing remains downloadable.
+
+NONAME_47 imported from the original DWG into one seal region with two cavities and zero open chains. See the [validation record](docs/engineering-validation.md#noname_47-automatic-dwg-repairs--7-december-2026). Five browser import tests passed, including the supplied drawing, repair notices after reopening and byte-identical source download. The focused Python suites passed 75 tests with three skips. Schema generation, translation parity, encoding, typecheck and build passed. Release `ac9c4cf49ba3` is built. The running workbench still serves `04117a74d7a6`.
+
+Start the new local build when the workbench can be restarted, then retry the original DWG to create a revision with both repairs. For additional repair cases, verify a known endpoint or retained native geometry before relaxing a rejection.
+
+## CAD crossing preview · 7 December 2026
+
+For new DWG and DXF imports rejected on a crossing or overlap, Import displays the decoded linework and highlights the two reported curves in red. Problem curves fits the pair and Whole drawing fits the complete decoded section. The failure artifact is separate from the saved geometry. Both guides describe the controls.
+
+The geometry and DWG suites passed 44 tests with 3 skips. Chromium headless shell passed the four import workflow cases using synthetic DXF and separately replayed the supplied R3 DWG in an isolated workbench. Both inputs rendered red highlights and kept the last successful drawing. Translation parity, encoding, typecheck and release build passed. Release `dafa7e79ff2c` is built. Port 8765 still serves `04117a74d7a6`. Activate the new build through the normal local launcher when the running workbench can be restarted, then retry a failed import to generate its preview.
+
+## R3 repaired section closing load · 7 December 2026
+
+The original R3 drawing failed import on crossing curves. A local DWG copy used repaired joins and the recorded arc `129` geometry to recover the outer contour and both cavities. The new run used E27H v1, the two R2 D1 panel strokes and 18 mapped fixed nodes. Licensed Abaqus/Standard and ODB extraction completed for run `2b4be3c5-c6c2-4b0e-8688-03a40a9fcbb8`. At the Closing endpoint, the published history and MCP agreed on 5.547804 N at 100 mm reporting width and 5.894542 N with 係数 1.0625. See the [validation record](docs/engineering-validation.md#r3-repaired-section-2d-compression--7-december-2026).
+
+For a repeat solve from production CAD, reconcile the repaired joins and arc placement against the intended R3 contour, then rerun with the same setup and compare the final closing load.
+
+
+## R2 single-section closing load · 7 December 2026
+
+Imported the supplied drawing and completed a fresh licensed Abaqus/Standard solve and ODB extraction through the Abaqus QOL MCP server. The new run reused E27H v1 and the two 10 mm panel strokes from the geometrically matching R2 D1 section. Its 18 fixed points were transferred to the new mesh. Run `a46f91cc-e1ef-47da-8821-0ca18c68311d` reached the final Closing frame at 2 s. The MCP final-load result matched the published history, giving 4.256291 N at 100 mm reporting width and 4.522310 N with 係数 1.0625. See the [validation record](docs/engineering-validation.md#r2-single-section-2d-compression--7-december-2026).
+
+For a repeatable sensitivity check, use the local saved R2 single-section model, keep the material, panel strokes and mounting footprint, and compare the final projected door load with a finer mesh. Physical correlation requires measured closing force for that section.
+
+
+## Single W/S MCP results · 7 December 2026
+
+The agent can pin a registered material by name, submit using one CPU by default or specify the count, open a run or portable result in the browser with a display multiplier, and read its archived and scaled final door load. The local synthetic licensed test and read-only portable replay are recorded in [engineering validation](docs/engineering-validation.md). Five MCP checks, nine Chromium result tests, frontend build/typecheck, translation parity and encoding passed. The default Edge test executable failed at launch on this workstation. Chromium exercised the browser flow.
+
+Next user-model check: supply the intended material interface, registered cards, fixture and panel motions for SingleWS, then run the documented workflow on that model.
+
+## Local MCP drawing setup · 7 December 2026
+
+The optional stdio server, installation instructions and tool workflow are in [integrations/mcp](integrations/mcp/README.md). Codex project discovery identified `abaqus_qol`. A real stdio client launched the configured command against an isolated API and worker, imported the local SingleWS reference, assigned the upper door, filled seal and lower body, previewed and committed an illustrative cut, pinned a test card, resolved mounting edges to mesh nodes, prepared a deck and saved a portable model. The reference has two cavities and no separate crossing LINE. Synthetic inventory tests cover opt-in detection and strict import. The DWG and partition suites passed 63 tests with 5 optional skips. Schema generation, frontend typecheck, translation parity, encoding and production build passed. No licensed solve or physical assessment was performed.
+
+Next MCP check: obtain a production-intent drawing with its crossing guide or the specified XY material interface and material/fixture specification. Repeat the setup and compare the child regions and assignments against the engineering reference.
+
+## 3D OTR drawing export · 7 December 2026
+
+Mesh exports the compatible undeformed weatherstrip surface as a 3D DXF. Results exports the displayed frame’s deformed 3D surface or section at global Z = 0 in millimetres at displacement scale 1. Both guides describe the controls. The isolated Chromium checks reopened a portable OTR model and result and exercised all three downloads. The focused export, OTR and Welt suites passed 32 tests. Schema generation, translation parity, encoding, typecheck and build passed. Release `04117a74d7a6` is active on port 8765.
+
+To repeat the browser checks, set `SEAL_OTR_EXPORT_MODEL` and `SEAL_OTR_EXPORT_RESULT` to the local portable fixtures and run `otr-dxf.spec.ts`. Final-frame measurements for the retained synthetic result are in the [validation record](docs/engineering-validation.md#otr-weatherstrip-dxf-export--7-december-2026). The next engineering task remains the OTR mesh-sensitivity comparison below.
+
+## Opt-in section boundary resampling · 7 December 2026
+
+Mesh now offers **Resample section boundaries** for compression, Welt and OTR. The option uses geometry-limited curve spacing and suppresses propagation of small boundary sizes into the section interior. Older models keep their prior sizing and mesh compatibility digest. Local edge sizing and the independent 0.02 mm contour acceptance limit still apply.
+
+At a 3 mm target, the saved OTR reference comparison reduced swept elements from 96,390 to 20,196. See the [mesh measurements](docs/engineering-validation.md#section-boundary-resampling--7-december-2026). The focused geometry, spline, Welt, OTR, simplification and fidelity suites passed 75 tests with two optional skips. Schema regeneration, typecheck, production build, translation parity, encoding and the OTR Chromium save/reload test passed. Release `75bb8b985527` is active on port 8765.
+
+Next engineering check: compare the peak height-change curve and contact response using identical loads and lengthwise stations on the two section meshes. No solver response was measured for this comparison.
+
+## OTR followability launch diagnosis · 7 December 2026
+
+The 11:23 JST submission of `R2_TSUIJUU.aqmodel` (job `ca97a12b-91d7-4cea-885e-66b04d5400a0`) requested 9 CPUs. The Abaqus launcher reported 8 available and stopped before solving. Checked the submitted OTR input heading, solver.log, analysis.msg, worker.log and job directory. No ODB or status file was produced. The next submission can use 8 or fewer solver CPUs. This was a read-only job inspection with no rerun.
+
+## Door-side surface pressure for multi-W/S runs · 2026-12-07
+
+Multi-W/S decks now request the profile output on the door node set and extraction publishes only door profiles. Results, arrow scaling, and pressure CSVs use the recorded door roles when opening older multi-panel generations. Body and door reference forces remain available. Both guides and the bilingual output control describe the door side.
+
+The multiple-component, door-pressure and two-step Python suites passed 59 tests. Three Chromium pressure tests passed, including reopening a real 24-door, 24-body result. The separate GENKOU fixture was skipped. TypeScript, build, translation parity and encoding passed. A new licensed two-door case completed both solve and extraction. Independent ODB readback matched all 18 final-frame door pressures, and batch exports of the new and older cases contained only door pressure CSVs. See the [validation record](docs/engineering-validation.md#multi-ws-door-side-pressure--7-december-2026). Release `cd89e4f36c32` is active on port 8765.
+
+To replay the older-result check, set `SEAL_MULTI_PRESSURE_REFERENCE` to the archived 24-set portable result and run the door-pressure Playwright spec against an isolated workbench.
+
+## Crossing by default and bulk material assignment · 2026-12-07
+
+Components and Materials open with component box selection and Crossing enabled. In Materials, Ctrl-click toggles individual picks and Ctrl-drag adds another box. Region mode can target individual regions of a split part. A multi-part selection carries over from Components using **Assign material to selected parts**. Choosing a library card updates the selected filled regions in one revision and preserves empty cavities.
+
+The focused Chromium suites passed 30 tests with two optional skips. They covered bulk assignment, library version, cavity and unselected-part preservation, mixed assignments, persistence after reload, region picking, partitioning, fixture selection, and the import-to-results DEMO workflow. TypeScript, production build, translation parity and encoding passed. Release `f4b63e092884` was published. The local workbench was still recovering saved Abaqus results at the final activation check. Once idle, activate the published release with the normal launcher and check its release ID at `/api/health`.
+
+## Crossing and enclosed component selection · 2026-12-07
+
+The component box tool offers Fully enclosed (default) and Crossing in either drag direction. Crossing tests the projected geometry, including filled faces and open profiles. Ctrl-click toggles individual components in the viewport or assembly tree. Ctrl-drag adds the box hits. The same modifiers work for fixed mesh nodes while preserving instance-qualified labels.
+
+All 12 component-selection and fixture Chromium tests passed. A final crossing test also verified Ctrl-click with the box tool off, retaining the selection when turning it on, and switching the mode in Japanese. TypeScript, production build, translation parity and encoding passed. Local release `b7acefc46ffd` is active on port 8765. To replay the selection checks, run the component-selection and fixture Playwright specs against an isolated workbench.
+
+## Automatic XY projection during CAD import · 2026-12-07
+
+DWG and DXF section imports project points with |Z| ≤ 0.01 mm to world XY after unit conversion. The check uses the source Z before coordinate rounding. The projected spline points, tangents, arc centers and endpoints feed section assembly. An out-of-range point retains the bilingual CAD diagnostic and the limit used by its job.
+
+Chromium imported the current Downloads copy of `NONAME_2.dwg` (SHA-256 prefix `c3995745347b`) through an isolated workspace. Four material regions and eight cavities were recovered. All 780 inspected vertex, center, spline-point and tangent entries had Z = 0. The native report also listed eight open chains and skipped BODY_PANEL elliptical arc `1E5`. To complete the body-panel profile, convert that arc to a supported planar spline in a CAD copy and compare the reimported boundary.
+
+Verification covered both signs at the 0.01 mm boundary, rejection beyond it, inch conversion and agreement with a flat DWG section. The seven focused Python suites passed 82 tests with 12 skips. All three Chromium import tests, translation parity, encoding, typecheck and the production build passed. Local workbench release `e9a11fe6a136` is active on port 8765.
+
+## Bilingual section-plane import errors · 2026-12-07
+
+The Import panel and job diagnostics now show the CAD layer, entity type, handle, signed Z coordinate and allowed deviation in mm for out-of-plane spline points and line endpoints. The CAD correction appears in the selected language and switches with the UI. Earlier import jobs with the original plane error show the correction without invented measurements.
+
+An isolated browser import of the supplied `NONAME_2.dwg` displayed `DOOR_PANEL`, `SPLINE 1F6`, Z = 0.000000048 mm and the 0.00000001 mm limit in Japanese and English. All three Chromium import workflow tests passed, including the new signed-Z and saved-job check. The focused Python suites passed 65 tests with seven skips, and the added inch-to-mm DWG regression passed separately. Translation parity, encoding, schema generation, TypeScript and the release build passed. The initial Edge run was interrupted after a launch failure. The idle local workbench on port 8765 was switched to release `d5a96bd62a0b`.
+
+For the production drawing, the remaining CAD work is to flatten the door curves on a copy, convert body-panel elliptical arc `1E5` to a supported planar spline, and compare the reimported body-panel profile with the source.
+
+## NONAME_2 drawing import diagnosis · 2026-12-07
+
+Replayed the supplied DWG with the native reader and section importer. The first rejection occurs on the DOOR_PANEL fit-point spline `1F6` at Z = +0.000000048 mm. Other door spline points and line endpoints also carry residual Z coordinates. Zeroing the door spline points alone exposed the line validation error. Zeroing both in memory imported four regions, eight cavities and eight open chains. The importer skipped BODY_PANEL elliptical arc `1E5`. An independent WS-only import recovered all four regions and eight cavities. These were drawing import checks only.
+
+For a complete panel import, flatten the door curves to world XY on a CAD copy, convert `1E5` to a supported planar spline, then reimport and verify the body-panel profile against the source.
+
+## OTR starting XY face and zero-referenced OTR/Welt heights · 2026-12-04
+
+Both OTR steps constrain U3 on every starting-section node. A previously prepared OTR deck requires preparation again before a new submission. Results and running previews show one peak-height-change curve for either formulation, referenced to each station’s undeformed section. OTR follows the moving floor frame and extends the tangent across the free overhang. The graph uses native unscaled nodal displacements, including when an older portable result is opened.
+
+The full Python suite passed 571 tests with 32 skips. All 19 targeted Python tests, the bilingual/encoding checks, frontend typecheck and build passed. The focused Playwright run passed six tests with two optional compression DWG cases skipped. Both height regressions also passed against the final build. Chromium checked 352 new OTR values, 418 previous Welt values and an earlier OTR archive. Native Abaqus Python verified end-face U3 and both formulations’ preview payloads. The supplied OTR DWG prepared a mesh and deck. See the [solver and extraction evidence](docs/engineering-validation.md#otr-xy-restraint-and-otrwelt-height-change--4-december-2026).
+
+Next engineering check: repeat the constrained synthetic OTR case with finer longitudinal and cross-section spacing, compare the station height changes and contact pressure, then compare to a measured installed section when one is available.
+
+## OTR live dimensions, camera and illustrated properties · 2026-12-04
+
+The Import and Mesh property controls update OTR geometry as the operator types. Enter or blur commits to the normal autosave. Escape restores the committed value. The camera is scoped to the drawing and view, and a stale solid mesh gives way to the CAD preview. Four illustrated guides cover the baseline, floor and wall, wall starting position and bonded edge. Both languages were inspected at the actual Properties width. New OTR models start with round values, while existing files retain their own settings.
+
+The full Python regression passed 571 tests with 32 skips. The bilingual dictionary and encoding checks, frontend typecheck/build, 14 OTR/Welt/autosave browser tests and a final focused OTR Chromium run passed. Chromium checked that the field stayed focused and the camera stayed in place during a live edit and its cancellation after orbit, pan and zoom. An older measured OTR file and a native portable result reopened. The supplied DWG also built a mesh and deck using the new round defaults. [Preparation evidence](docs/engineering-validation.md#otr-starter-geometry-and-live-editing--4-december-2026)
+
+The next engineering check remains mesh and increment sensitivity for the fixed-floor wall-only approach, followed by comparison with an installed section.
+
+## OTR fixed floor, wall seating and manual preview · 2026-12-04
+
+OTR now uses separate rigid floor and wall instances. The floor stays fixed while the wall returns from a signed angle and automatic or explicit starting distance. The straight bonded footprint is held during Seating and driven along the guide during Followability. An intersecting specified wall start or fixed floor blocks meshing. Existing OTR files receive the defaults on open. The submitted setups, native decks and results retain their original formulation. [Fixed-floor validation and job IDs](docs/engineering-validation.md#otr-wall-only-seating--4-december-2026)
+
+In the 3D Import and Mesh editors, OTR geometry edits autosave and redraw together on **Update preview**. Both wall poses can be inspected with the current camera. Chromium imported a section, orbited and zoomed, changed seven dimensions, observed zero display requests while editing, refreshed once and verified the camera stayed in place. It also checked explicit Fit, the initial wall view and reopening. Local checks covered OTR overlap rejection, the deck and extracted native floor, wall and bonded-node motions, the real drawing through deck preparation, the bilingual UI, build, and OTR/Welt/autosave browser coverage.
+
+The full Python run passed 571 tests with 32 skipped. All 14 focused browser tests passed, as did the final start-pose browser rerun, schema generation, typecheck/build, translation and encoding checks. The deployed preview was checked against the prescribed translation. A saved OTR model from the joined-channel release reopened with the new default angle and automatic distance.
+
+The next engineering check is mesh and increment sensitivity for a tight wall with this distinct wall-only approach, followed by comparison to an installed OTR section with measured compound data.
+
+## OTR W/S bonded followability delivered · 2026-12-04
+
+The live dashboard on port 8765 offers OTR as the third model type in English and Japanese. Import or Mesh opens the OTR panel and baseline editor. The five editable wall and baseline dimensions share the geometry used for meshing and for the two-step nonlinear deck. The original OTR reference file imported as one seal with two cavities after review of the dangling retrace, then produced a solid mesh and a prepared deck. The source was retained. [Engineering validation and run identifiers](docs/engineering-validation.md#otr-bonded-installation--4-december-2026)
+
+Licensed synthetic cases completed seating, installation, extraction and portable export with a clear curved guide, an interfering straight wall and an interfering wall on a curved guide. The next engineering slice is to quantify contact and free-tip sensitivity to mesh and increment refinement at tight wall settings, then compare the installed shape against a measured section with the actual compound and tape land. A production solve and physical correlation still need the production material and mounting assumptions.
+
+The full Python regression run passed 570 tests with 32 skipped. The regenerated schema, frontend typecheck and build, and Japanese/English dictionary and encoding checks passed. Nine focused OTR/Welt/results Chromium checks passed. A final OTR rerun confirmed all five edited wall and baseline dimensions after reloading. A live browser selected the OTR option in both languages and an isolated browser reopened a supplied model and a licensed synthetic portable result.
+
+## OTR reference files confirmed · 2026-12-04
+
+The [OTR CAD measurements](docs/engineering-validation.md#otr-ws-native-geometry-confirmation--4-december-2026) establish a +13.3925° stress-free roll, 1.4290 mm initial wall clearance after alignment and a 79.9913 mm guide for a 100 mm seal. NX verified the clearance against the complete straight seal and fixed swept wall. The native DWG import needs overlap review at lip entities `11D` and `11E`. Suppressing the shorter retraced line in memory recovered one region with both cavities. The local Abaqus solver was not run.
+
+First executable slice: use a synthetic retraced-line fixture to exercise import review, then preview this section with the measured floor/wall, distinct seal/guide lengths and selectable finite-width bond with stand-off. The tape footprint and any support beyond the supplied guide remain modeling decisions. The [design](docs/engineering.md#supplied-otr-reference) records the proposed free overhang.
+
+## OTR W/S followability design · 2026-12-04
+
+The real mounting uses discrete clips. The requested first model represents it as a continuous bonded footprint. The [engineering design](docs/engineering.md#3d-otr-ws-followability) defines the virtual drawing origin, selected mounting lands, transverse roll, YZ baseline, adjustable wall and two-step contact and laydown sequence. The first implementation slice is an OTR-only model type and a section/side preview backed by the same path and clearance geometry intended for the deck.
+
+Local design checks exercised three bend directions, three tilts, four positions of the advancing installation front, datum recovery from two separated lands, and neutral-line length. Chromium exercised the illustrative section controls, wall interference and clearance, and drawing bounds at 736 px and 320 px. The application and solver have not yet been extended for OTR followability. Licensed verification needs the synthetic two-step case. Production comparison needs the CAD section, mounting lands, physical panel dimensions, compound and installed measurements.
+
+## Readiness timing on the pressure-off model · 2026-12-04
+
+Matched the unchecked pressure output and component labels in the Results screenshot to the working model subsequently saved as `BASE.aqmodel`. A read-only Chromium check against the live workbench reached “Ready to prepare” with a ready deck in 9.26 s. The following 16 s of observation contained zero further readiness requests. An independent server timing spent 8.25 of 8.37 s on assembly geometry. The submitted analysis was running at the time of inspection. If readiness latency is optimized, benchmark the repeated assembly assessment separately from the changing fixture and deck states.
+
+## Geometry selection and current-model mesh status · 2026-12-04
+
+The viewport selects fully enclosed visible components for one engineering-role change. The Properties name field edits the same CAD component alias as the assembly tree. Editable workspaces use a stable model URL. Older workspace bookmarks resolve to the current setup, and submitted-run links retain their original inputs. The store still records immutable save snapshots internally.
+
+Mesh readiness now matches the current setup and compatible mesh job before the workspace displays its findings. A read-only check of the pictured `NONAME_5.dwg` setup found two successful meshes with matching inputs. Its Mesh stage was complete and the next action was to select fixed nodes in Mounting.
+
+Verification covered 29 Python tests and 76 distinct Chromium cases across the targeted suites, including reruns. One optional native drawing case skipped because `SEAL_NATIVE_DWG` was unset. Schema generation, TypeScript, production build, Japanese/English translation parity and encoding checks passed. The local workbench serves frontend release `cfc036561fad`. To continue the pictured setup, review and select its fixed nodes in Mounting.
+
+## Optional 2D pressure output and saved model names · 2026-12-04
+
+**Results → Include contact pressure in results** controls both the global contact stress request and the panel pressure profiles for the next prepared deck. The workspace uses the bound filename. Diagnostics and results use the filename captured for the run. Portable results carry the filename, and earlier packages can resolve it from their originating job in the local database.
+
+Two licensed Abaqus/Standard 2026 runs of the synthetic 20-strip assembly used the same mesh. The pressure-off run reduced local extraction and file saving from 19.79 s to 16.16 s and produced a byte-identical reaction history. Both yielded 42 frames. The next performance check, if a production estimate is needed, is to repeat the paired timing on a representative model at its usual save destination. [Job identifiers and measurements](docs/engineering-validation.md#optional-2d-contact-pressure-output--4-december-2026)
+
+37 targeted Python tests and 14 targeted Chromium tests passed. The five file workflow and submit browser cases also passed after adding name recovery for older local results. TypeScript, the production build, translation parity and encoding passed. An Edge run stalled at browser startup. The idle workbench was restarted with frontend release `417d0c16a0db`. The live diagnostics API returned the bound filename and 100% publication for the revision-25 run.
+
+## Welt peak Y along the seal · 2026-12-04
+
+The graph now measures the maximum global Y + U2 across every node of each original XY material section in the selected frame. Both the running preview and completed results use this definition. Newly extracted station CSVs retain the section span and add `peak_y_mm`. Retained results derive their peaks from stored displacements when opened or exported. Physical comparison can use `peak_y_mm` at matching developed-length stations when measurements are available.
+
+Checks passed for 567 Python tests (32 skipped), schema generation, both translation dictionaries, encoding, production build/typecheck, and eight targeted Chromium cases. A separate Chromium check verified every charted peak and both CSV downloads against an independent native ODB read for the original and newly extracted versions of the supplied result. The idle local workbench restarted on frontend release `26ecccad88a8`. [Engineering validation](docs/engineering-validation.md#welt-peak-y-over-the-full-xy-profile--4-december-2026)
+
 ## Welt XY section and von Mises results · 2026-12-04
 
 The result export now cuts the selected deformed frame on global XY at Z = 0 and retains profile cavities. Every freshly prepared Welt deck requests integration-point stress, including from older models. A displacement-only result can export its XY section immediately. To obtain a measured stress contour for that model, prepare a fresh deck and rerun it. The next engineering check is to compare local seal measurements against the solved profile when those measurements become available. [Licensed verification](docs/engineering-validation.md#deformed-xy-section-and-integration-point-stress--4-december-2026)

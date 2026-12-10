@@ -98,7 +98,7 @@ test('new models start empty and appear as an unsaved file document', async ({ p
   await page.getByTestId('file-new').click()
   // The created model opens at Import with no geometry.
   await expect(page.getByTestId('vtk-viewport')).toBeVisible()
-  await expect(page.locator('.crumb')).toContainText('Revision 01')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '1')
   await expect(page.getByLabel('Start from the public example section')).toHaveCount(0)
 
   await page.goto('/#dashboard')
@@ -167,7 +167,9 @@ test('the viewport exposes exactly three comfortably sized icon tools', async ({
 test('the top new-model action is operable by keyboard', async ({ page }) => {
   await page.goto('/#dashboard')
   const open = page.getByTestId('file-new')
+  await expect(open).toBeEnabled()
   await open.focus()
+  await expect(open).toBeFocused()
   await page.keyboard.press('Enter')
   // A new model opens its workspace directly; the unsaved draft is listed
   // under File documents when the engineer returns to the dashboard.

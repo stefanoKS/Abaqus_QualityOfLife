@@ -10,6 +10,7 @@ from shapely.geometry.polygon import orient
 from .model import Component, Edge, Face, Material, Project, Selection, Source, Vertex
 from .spline import endpoint_points as spline_endpoints
 from .spline import tessellate
+from .section_plane import TOLERANCE_MM
 
 
 class Builder:
@@ -28,7 +29,7 @@ class Builder:
 
     def vertex(self, xyz, tolerance=0.0):
         x, y, z = xyz
-        if not all(math.isfinite(n) for n in (x, y, z)) or abs(z) > 1e-8:
+        if not all(math.isfinite(n) for n in (x, y, z)) or abs(z) > TOLERANCE_MM:
             raise ValueError("Move all section entities to the XY plane at Z = 0.")
         xyz = (x, y, 0)
         key = tuple(round(float(k), 8) for k in xyz)
@@ -289,10 +290,11 @@ def face_polygon(face, curves):
     return orient(poly, sign=1)
 
 
-def display(project, *, section=False):
+def display(project, *, section=False, wall_start=False):
     samples = sample_edges(project)
     faces_by_edge = defaultdict(list)
     primitives = []
+    wall_start_distance = None
     role = {c.id: c.role for c in project.components}
     length = project.extrusion.length if project.dimension == "3D" and not section else 0
 
@@ -363,6 +365,32 @@ def display(project, *, section=False):
                 source=face.id if face else edge.id,
                 material=face.material if face else None,
             )
+    if project.is_otr and length and primitives:
+        from . import otr
+        spec = project.extrusion
+        chosen = otr.bond_edges(project, required=False)
+        angle = otr.rotation(project, chosen) if chosen else math.radians(spec.otr.base_tilt)
+        for primitive in primitives:
+            primitive["points"] = [(*otr.rotate(x, y, angle), z) for x, y, z in primitive["points"]]
+        try:
+            levels = otr.panel_stations(spec)
+        except ValueError:
+            levels = []
+        if levels:
+            cid = project.components[0].id
+            guide = [otr.position(spec, s) for s in levels]
+            add("otr-guide", cid, "edge", guide, [list(range(len(guide)))])
+            points, panels = otr.panel_mesh(spec)
+            add("otr-floor", cid, "face", *otr.panel_surface(points, panels[::2]))
+            offset = (0.0, 0.0)
+            if wall_start:
+                distance = spec.otr.wall_start_distance
+                # A manual preview shows exactly what the user entered, including
+                # an intersecting start. The mesh clearance check owns acceptance.
+                offset = (otr.wall_translation(spec.otr, distance) if distance is not None
+                          else otr.seating_offset(project, angle, points, panels))
+                wall_start_distance = math.hypot(*offset)
+            add("otr-wall", cid, "face", *otr.panel_surface(points, panels[1::2], offset))
     if project.is_welt and length and primitives:
         from .welt import position, stations
         try:
@@ -382,5 +410,6 @@ def display(project, *, section=False):
         else [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
     )
     return dict(
-        primitives=primitives, bounds=bounds, solids=[s.model_dump() for s in project.solids]
+        primitives=primitives, bounds=bounds, solids=[s.model_dump() for s in project.solids],
+        **({"wall_start_distance": wall_start_distance} if wall_start_distance is not None else {}),
     )

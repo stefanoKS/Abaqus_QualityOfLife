@@ -2,7 +2,7 @@
 
 ## Simulation dispatch
 
-New-model creation stores the selected formulation in each revision. Compression, legacy extrusion previews and Welt use the shared import, material, job and file lifecycle. The Welt mesh path in `packages/engineering/welt.py` defines material stations, guide nodes and the swept base. `integrations/abaqus/welt.py` builds the solid deck and its metadata. Abaqus Python combines that metadata with native displacements during extraction. The viewer draws exterior faces using the saved solid connectivity and plots native-frame section heights. [Engineering conventions](engineering.md#welt-guide-kinematics)
+New-model creation stores the selected formulation in each revision. Compression, legacy extrusion previews and Welt use the shared import, material, job and file lifecycle. The Welt mesh path in `packages/engineering/welt.py` defines material stations, guide nodes and the swept base. `integrations/abaqus/welt.py` builds the solid deck and its metadata. Abaqus Python combines that metadata with native displacements during extraction. The viewer draws exterior faces using the saved solid connectivity and plots the maximum deformed global Y over each material section. Older portable results derive the same peak from their stored reference node coordinates and nodal U. [Engineering conventions](engineering.md#welt-guide-kinematics)
 
 Welt component and material editing requests the original XY section with its CAD IDs. Mesh generation sweeps the partitioned section into conforming material volumes. A separate lengthwise spacing setting controls stations. The legacy interval-count setting remains available.
 

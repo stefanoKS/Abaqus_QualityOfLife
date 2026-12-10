@@ -1,5 +1,135 @@
 # Engineering validation
 
+## NONAME_47 automatic DWG repairs · 7 December 2026
+
+The supplied DWG (SHA-256 prefix `47ae434fa43a`) originally failed at handles `F9` and `FF`. Native import shortened line `F9` by 0.021249953 mm to meet the existing endpoint of arc `FF`. Arc `110` was isolated in its decoded placement. Its recorded OCS center and angles matched the two free endpoints of the same outline at lines `F9` and `10D`. The restored arc moved its endpoints by at most 1.702380944 mm without changing radius or sweep. Import with guide detection both off and on recovered 38 curves, one filled region, two cavities, zero open chains and 120.5361303 mm² of material. The source contains no rigid panel profiles.
+
+In an isolated workbench, Chromium imported the original file, showed both repairs in the workspace, reopened the saved revision and downloaded byte-identical DWG bytes. The synthetic checks also rejected a 0.06 mm overrun, competing arc placements and an interior crossing. This was import verification.
+
+## R3 repaired section 2D compression · 7 December 2026
+
+Native import `39feec41-211a-48fc-9d19-885b8fd2b56c` of `R3.dwg` (SHA-256 prefix `2ffc3c7cd2f3`) rejected the crossing at handles `112` and `118`. The local repaired drawing snaps the 0.02125 mm overrun on line `112` to the endpoint of arc `118`, drops the last overlapping fit point of spline `12A` and joins line `113` at the preceding fit point. Arc `129` was reconstructed from its recorded OCS center and angles. Those endpoints coincide with lines `112` and `126`. The DWG round trip retained two rigid profiles, one solid region and two cavities. The supplied DWG stayed intact. Repaired DWG import `16be14b3-69dc-4fae-b975-fdf2083a0132` used SHA-256 prefix `4531a194aebd`.
+
+Rigid profile vertices matched the archived R2 D1 setup after XY translation (+30.778502156, +15.676256771) mm. E27H v1 and the two 10 mm panel strokes carried over. The 0.5 mm target mesh `03317a41-83c6-4e84-b526-3b752539062b` contained 1,589 CPS4R and 211 R2D2 elements. Eighteen mounting points were mapped to unique nodes using the D1 footprint. Boundary points moved by at most 0.00791 mm and interior points by at most 0.20720 mm. The deck was `b6ba12ad-72fc-42d8-9a6c-6f5fd1388886`.
+
+Licensed Abaqus/Standard solve `2b4be3c5-c6c2-4b0e-8688-03a40a9fcbb8` and ODB extraction completed on one CPU. Generation 1 had 102 frames. The plane-stress simulation used N–mm–s–tonne, 1 mm solver thickness and 100 mm reporting width. The body seated in +Y over 1 s and the door closed in −Y over 1 s. At 2 s total, global RF2 was -0.055478040128946304 N at PANEL-1 reference node 291. The signed load along −Y was 5.54780401289463 N at the reporting width, or 5.894541763700545 N with display 係数 1.0625. The published history matched the MCP result. Mesh sensitivity and physical correlation were not assessed.
+
+
+## R2 single-section 2D compression · 7 December 2026
+
+The licensed Abaqus/Standard run `a46f91cc-e1ef-47da-8821-0ca18c68311d` completed on one CPU. ODB extraction published generation 1 with 102 frames and saved the local portable result. Import `c49650ec-ffad-4c5b-a613-e14a978c9728`, mesh `c2288835-370e-4afb-96a8-c8d9f20f02d4`, and deck `f57e44ea-ef7e-4385-9475-4415102edc21` completed through the Abaqus QOL MCP server.
+
+The door, body and seal vertices matched D1 of the archived R2 assembly after an XY translation of (+28.172467, +14.077526302) mm. The new run used the same E27H v1 material and panel motions. The 0.5 mm target mesh had 431 CPS3, 1,273 CPS4R and 211 R2D2 elements. The fixture used 18 unique nodes transferred from that D1 section. Seven boundary points matched to numerical precision, and the remaining points moved by at most 0.06921 mm onto interior mesh nodes.
+
+The 2D plane-stress model used N–mm–s–tonne, 1 mm solver thickness and 100 mm reporting width. The body seated 10 mm in +Y over 1 s, then the door closed 10 mm in −Y over 1 s. At the Closing endpoint (total time 2 s), reference node 340 in PANEL-1 gave -0.04256291314959526 N in global RF2. Projecting onto −Y and reporting at 100 mm width gave 4.256291314959526 N, or 4.522309522144496 N with display 係数 1.0625. The MCP result matched the published history. Mesh sensitivity and physical correlation were not assessed.
+
+
+## Single W/S MCP submission and final load · 7 December 2026
+
+A local stdio client selected a registered material by name, resolved the synthetic rectangle's bottom edge to fixed mesh nodes, prepared its deck, saved its model and submitted with the CPU argument omitted. The worker recorded one CPU. Abaqus/Standard and extraction succeeded for run `6e51b163-56b3-4e7e-8101-bf360f5c41d7` (generation 1). At total time 0.200000003 s, Closing travel was 0.800000 mm. The signed reaction of PANEL-1 reference node 30 projected onto (-0.5, -0.8660254) was 464.568629 N for 100 mm reporting width and 1 mm plane-stress thickness. The MCP returned 929.137257 N at display multiplier 2. The portable result reopened with the same load. The browser regression used a separate manufactured result to verify the multiplier link and reopening at ×1.
+
+An initial synthetic submission `4b195572-519c-40b4-9755-4b7edd7d7003` selected the model's first material card (hyperfoam) and returned 75.018858 N. Inspection of the decks identified the different assigned material. The repeat above selected the original region's linear-elastic card and reproduced the archived 1 W/S, 1 door reference value. These are solver, extraction and reporting checks for the synthetic section. Numerical sensitivity and physical correlation were outside this check.
+
+## OTR weatherstrip DXF export · 7 December 2026
+
+Chromium downloaded the undeformed surface from the saved synthetic OTR model and both deformed drawings from its reopened Abaqus/Standard 2026 result, run `05b52756-278a-489a-951a-8fd6f3d6e955`. At Followability frame index 21, a DXF readback found 476 surface triangles with 240 distinct vertices. Every vertex matched an original WS-1 assembly coordinate plus its archived nodal displacement. The closed XY outline on global Z = 0 enclosed 7.9414817172 mm², matching the sum of the displaced end-face element areas within 1e−8 mm². These checks reused the archived solve. Manufactured geometry independently exercised cavity walls, internal-face removal and missing displacement.
+
+## Section boundary resampling · 7 December 2026
+
+Generated two meshes from the local saved OTR reference section with 36 arcs and 13 lines. Both used a 3 mm profile target, the same lengthwise stations, quad recombination, and no local size overrides. Unique section edge lengths were calculated from the starting faces of the swept elements.
+
+| Measurement | Original sizing | Resampled boundaries |
+|---|---:|---:|
+| Swept solid elements | 96,390 | 20,196 |
+| Median section edge length, mm | 0.277 | 0.867 |
+| Section edges shorter than 0.15 mm | 238 of 1,890 | 0 of 477 |
+| Maximum measured contour deviation, mm | 0.015392 | 0.015667 |
+| Bonded nodes | 574 | 574 |
+
+Both meshes passed the section shape and contour checks. The local comparison used `.local/otr-supplied-a33d130/models/OTR-supplied.aqmodel` and exercised mesh generation only. Followability response sensitivity at these two discretizations remains unmeasured.
+
+## Multi-W/S door-side pressure · 7 December 2026
+
+The local Abaqus/Standard 2026 run `90f98f08-c7ec-46c4-b38e-7fb5c801219d` completed Body seating and Closing with two synthetic W/S, two doors and two bodies. Solver and extraction both succeeded. The result contained 42 frames. The model used N-mm-s-tonne and 1 mm plane-stress thickness. The 100 mm reporting width applies to total force. Contact pressure is nodal CPRESS in MPa, displayed in kPa.
+
+A separate read-only Abaqus Python check found only PANEL-1 and PANEL-2 in the submitted DOOR_PROFILE_NODES set. At the final Closing frame, all nine recorded pressures on each door agreed with the ODB at the same instance and node label after conversion to kPa. Peak pressures were 2236.717 kPa on PANEL-1 and 2257.093 kPa on PANEL-2. Each door had a nonzero normal contact-force vector. The all-component ZIP contained two door pressure CSVs. This check exercised panel attribution and extraction on one mesh. Mesh sensitivity and physical correlation were outside its scope.
+
+Chromium also reopened the older 24-W/S result `630f5f79-fbe9-4195-9b8e-f3ba8ac72b97`, which recorded pressure on 24 doors and 24 bodies. The selector offered the 24 doors, and selecting the last door displayed its measured pressure and arrows. Exporting all components from this generation produced 24 door pressure CSVs.
+
+## OTR XY restraint and OTR/Welt height change · 4 December 2026
+
+Licensed Abaqus/Standard 2026 completed the 14 mm synthetic lipped OTR case with 12 mm of supported length, R8 and a 60° final tangent. Mesh `b69a0f3c-722a-42a9-a05b-079b094f10d0`, deck `13702a82-ded9-4944-88f6-87bb933c2ffa`, run `05b52756-278a-489a-951a-8fd6f3d6e955`. Extraction published 22 frames across Seating and Followability. Native ODB inspection found exactly 22 seal nodes on the starting face. Their maximum |U3| across both steps was 5.52 × 10⁻³⁶ mm. Unbonded nodes on that face moved up to 0.1891 mm in plane. The free tip reached |U3| = 1.7361 mm. The largest final bonded-node target error was 5.76 × 10⁻⁷ mm.
+
+An independent ODB calculation recovered the moving floor normal and datum from separated bonded nodes at each supported station and extended the last measured tangent across the free tip. All 352 browser values matched these measurements within 1.71 × 10⁻⁶ mm. Final peak height changes ranged from −0.03091 to +0.01780 mm. For the retained licensed Welt result `dc88692d-6971-4e3c-93cc-d595d875b61f`, all 418 plotted values agreed with max(Y + U2) − max(Y) from the original coordinates and nodal displacements. An OTR result predating the constraint also reopened with the new graph.
+
+The supplied `WS_OTR.dwg` passed import, mesh and new deck preparation with 902 bonded nodes, mesh `e4910384-3165-4158-a10d-6d2dc761bd48`, deck `ba039369-dc52-47fb-8924-5399e8fd3a94`. The solver measurements above belong to the synthetic OTR case. Mesh/increment sensitivity and correlation against an installed production seal remain outstanding.
+
+## OTR starter geometry and live editing · 4 December 2026
+
+A new OTR model imported the supplied `WS_OTR.dwg` with the round starter settings. These were 100 mm of seal, 80 mm of supported guide, a 30 mm bend radius, a 40° final tangent, a 30 mm floor at 10° tilt, and a 20 mm wall at a +10 mm toe offset and 110° inside angle. Mesh `e2082eca-b0a7-49c6-90de-eaa7f565809b` included 902 bonded nodes. Deck `522164c0-643d-4c8e-ba8d-1c14ad6a6667` prepared with illustrative rubber. This check covered import, meshing and preparation. The licensed fixed-floor case below used the dimensions recorded for that case.
+
+## OTR wall-only seating · 4 December 2026
+
+Abaqus/Standard 2026 completed the two-step fixed-floor installation through the local API, worker and native extractor. The synthetic lipped section had initial wall interference, a 14 mm seal, a 12 mm supported guide, R8 and a 60° final tangent. The floor tilt was 13.3925°, the wall angle 109.3925° and the wall toe +2.15 mm. The specified 1.25 mm starting translation at +48° placed the rigid wall at (+0.928931, −0.836413, 0) mm relative to its seated position. Mesh `98d5945c-7f65-4682-83dd-f0bbc7810c85`, deck `a41a25cb-66b9-40be-8553-760122b5a566`, solve `bcfb0c0e-d706-4026-a65c-c921a89372c0`.
+
+An independent Abaqus Python read checked every retained frame of both steps. The maximum displacement of any floor node was 2.81e−45 mm. The 70 bonded nodes moved by at most 2.27e−38 mm during Seating. The wall's maximum deviation from its commanded translation was 3.51e−8 mm, and its maximum drift after Seating was 6.86e−35 mm. The final bond position error against the analytic guide was 5.76e−7 mm. Peak retained contact pressure at the end of Seating and Followability was 1.09532 and 1.01731 MPa, respectively. End-of-step ALLSD/ALLIE was 1.62e−5 and 5.69e−5. Extraction yielded 22 frames and 352 station rows. The portable result reopened with separate floor, wall and rubber instances.
+
+The supplied `WS_OTR.dwg` also prepared a new fixed-floor mesh `be20d1bd-479c-4860-9398-85505f614ff8` (902 bonded nodes) and deck `b86d7602-eeb6-49f6-a9aa-3e73865d9375` with illustrative material and automatic start distance. This is a preparation check. The licensed figures above are from the synthetic geometry. A mesh/increment refinement study and production comparison remain outstanding. The following December 4 checks record the earlier joined-channel implementation.
+
+## OTR bonded installation · 4 December 2026
+
+The supplied `WS_OTR.dwg` imported through the OTR workflow as one seal with both cavities. Mesh job `12579b35-c364-495e-a516-a0409cff1b67` produced 120,922 seal nodes, 89,964 C3D8RH bricks, 30,294 C3D6H wedges and 902 prescribed footprint nodes on the supported length. The selected central land retained its 0.6981 mm stand-off. The reference floor tilt aligned the section with no required tool retraction. Deck job `0e2fa5a1-565d-49b9-9fcd-47d46f078435` succeeded with an illustrative neo-Hookean material. The supplied section was verified through deck preparation only. The native CAD measurements below are independent of the mesh.
+
+Three locally licensed synthetic checks used the ordinary API, worker, Abaqus/Standard 2026 and ODB extractor. The synthetic section is a lipped solid with a flat mounting land. All three have a 14 mm seal, 12 mm supported length, 5 mm wall and 70 bonded nodes. The curved guides have R = 8 mm and a 60° final tangent from −Y toward +Z. The comparison independently calculated final targets from the input dimensions, checked all bonded-node displacements and verified that the overhang has no prescribed footprint. The station-zero section peak measured from native ODB coordinates matched the extracted CSV to within 0.000001 mm at the end of both steps.
+
+| Synthetic geometry | Mesh / deck / solve IDs | Maximum final bond position error, mm | Peak retained CPRESS at end of Seating / Followability, MPa | Extracted frames / station rows |
+|---|---|---:|---:|---:|
+| Curved, initially clear. Floor tilt 6°, wall 90°, toe +3.5 mm | `4ff953ac-4513-4a28-9801-bb57849a6ec6` / `a14c6302-3a45-4c13-a117-c8a066ca8070` / `2bdedb08-ceec-4270-944f-ff90f029c744` | 5.72e−7 | 0 / 0.04227 | 22 / 352 |
+| Straight, interfering lip. Floor tilt 6°, wall 90°, toe +2.3 mm | `59b348c6-3078-4994-9a75-3127ea2535a3` / `ca339e8f-3e7f-4374-b05f-17e28d37ca07` / `a4422f3a-385d-4acd-a8cb-6de227e254c2` | 1.96e−37 | 11.34095 / 11.38336 | 22 / 286 |
+| Curved, interfering lip. Floor tilt 13.3925°, wall 109.3925°, toe +2.15 mm | `d50adc07-7830-4593-934a-02e8c5b1fcc7` / `116d64d0-7133-405f-8821-604238aaf22c` / `48ce24b0-cb18-4e01-98ae-7ede2648bde5` | 5.75e−7 | 1.09699 / 1.01731 | 22 / 352 |
+
+CPRESS is the maximum available native contact-pressure sample in the end frame, including all retained contact output. For the straight and curved interfering cases the respective end-of-step ALLSD/ALLIE ratios were 5.35e−6 / 2.40e−5 and 4.22e−6 / 5.55e−5. The product export records the section peak along the local target-floor normal and the projected nominal wall gap in mm. A portable result reopened in the browser with a 3D viewport and the expected station CSV. Mesh and increment sensitivity and correlation against an installed production strip remain open. Discrete clip behavior is outside the continuous-bond approximation.
+
+An additional curved trial with a 90° wall and toe at +2.3 mm combined the tighter straight-case interference with the R8 bend. Earlier seating attempts exhausted solver cutbacks. Trial `8fefe903-8309-43ce-927b-6667d6f4c46e` used the single-sided tool and lateral approach. It was stopped during seating after the solution had remained near 92.8% of the step for more than 50 increments. This tighter curved configuration has no completed result. The measured-angle curved trial above achieved both steps and nonzero native contact pressure.
+
+## OTR W/S native geometry confirmation · 4 December 2026
+
+NX 2306 opened a local copy of `3D_Seal_Followability_OTR.prt` (SHA-256 `1c5fd94d44dd04d501b82c417c814addc382ebcce80dfa1ccecf8306df7c4e92`) with zero unloaded parts. The part contains a straight weatherstrip solid extruded from Z = 0 to +100 mm and a swept, two-face panel sheet. The application DWG reader decoded `WS_OTR.dwg` (SHA-256 `ae1c1e6dca2485312d710e06ec8922a5c717adf908c3e54ceca94ea08ea1a7b3`) in declared millimetres. Both source files retained their original checksums. The following measurements describe the reference geometry before loading.
+
+| Feature | Native reference measurement |
+|---|---|
+| Floor at Z = 0 | Passes through (0, 0). Transverse tilt +13.392498° from +X toward +Y. Full width 27.957394 mm. |
+| Floor/wall junction | (X, Y) = (10.500000, 2.500000) mm. Signed distance along the floor from the origin +10.793517 mm. |
+| Wall at Z = 0 | Length 22.500000 mm, inside angle 109.392498° from the floor ray pointing into the usable panel. Absolute direction 84° from +X. |
+| Baseline | Starts at (0, 0, 0) along +Z. YZ arc R = 30 mm turns 47.789895° toward −Y. Final tangent angle 42.210105° from −Y toward +Z. |
+| Developed guide length | 25.022731 mm arc + 54.968614 mm tangent = 79.991345 mm. The end is (0, −50.558952, 59.151315) mm. A root-aligned 100 mm seal has 20.008655 mm beyond the defined guide. |
+| Underside at the origin | Two rounded feet near X = −6.002 and +5.995 mm reach the floor. The central flat, DWG handle `126`, spans X = −4.040907 to +4.034810 mm at Y = +0.698076 mm. The tape footprint remains a setup assumption. |
+
+The end-section comparison evaluated the extrema of the DWG exterior lines and bounded circular arcs along each panel-face normal. Each closest-point projection fell inside its finite panel segment. In the as-drawn pose the largest overlaps at Z = 0 were 1.405015 mm into the floor and 0.954693 mm into the wall. Rotating the seal alone by +13.392498° about +Z through the datum left a floor overlap of 0.000033 mm and a wall clearance of 1.428993 mm.
+
+An independent NX minimum-distance check used detached copies of the native solid and both panel faces. The panel face bounds were identical before and after the rotation. The as-drawn solid intersected both faces. For the rotated 100 mm solid, NX returned zero minimum distance to the floor and 1.428993 mm to the complete wall, attained at Z = 0. The wall contact can start open. Later contact and the installed shape require a solve.
+
+The raw DWG importer retained the two inner contours as filled regions and reported the exterior as open. Line `11D` retraces part of `11E` on the underside of the lip. Removing `11D` from an in-memory inventory produced one material region with two cavities and no excluded exterior curves. The resulting analytic section area was 126.4181 mm². The independent NX solid volume divided by its length gave 126.4198 mm². No drawing was overwritten.
+
+This check covers geometry, import topology and initial placement. No Abaqus job was submitted. Reproduction journals, local geometry and the [section and guide comparison](../.local/otr-reference-check/otr-cad-confirmation.png) are on the verification workstation.
+
+## Optional 2D contact pressure output · 4 December 2026
+
+The synthetic 20-strip, 20-door and 20-body assembly ran twice on one CPU with Abaqus/Standard 2026 through the API, worker and ODB extractor. Both runs used mesh digest `b48604dc9e728ad59154bc768cfcef218520c9c1a7b22395e9be4f48cefec612`, the same reviewed fixture, contact laws and oblique Body seating and Closing steps. Each step lasted 0.2 s. The second deck omitted the global contact stress and panel contact force output requests.
+
+| Pressure output | Run ID | Solver stage | Extraction and local save | File packaging within that time | ODB bytes | .aqresult bytes |
+|---|---|---:|---:|---:|---:|---:|
+| On | `8b44ca82-bf55-4bb4-9ce6-a9990d636264` | 42.31 s | 19.79 s | 0.33 s | 15,129,976 | 1,760,155 |
+| Off | `8fac38f4-a296-464c-86f6-4910a3daf704` | 37.89 s | 16.16 s | 0.26 s | 11,311,484 | 1,304,231 |
+
+Both solves, extractions and file publications succeeded. The 42 frames in each run cover both steps. The final frame contained CPRESS and aligned panel pressure only in the enabled case. The full force–displacement history CSVs were byte-identical (SHA-256 `9c200fcd20f19808ab427f4b57ee54736b8ac8c175698e8f274dc780d12bc87b`). Each timing is one wall-clock observation including worker and launcher overhead on local storage. Production model timing, network save latency, mesh sensitivity and correlation with physical measurements were outside this comparison.
+
+## Welt peak Y over the full XY profile · 4 December 2026
+
+The existing Abaqus/Standard 2026 ODB for run `2ad04c90-11ac-4f7e-a68f-7cc15fc1dc63` was read again without resubmitting the solve. An independent Abaqus Python comparison grouped native WS-1 nodes by their original Z coordinate and computed the largest global Y + U2 in each group at each frame. All 418 values (38 stations × 11 frames) matched the new extraction, the plotted samples in Chromium and the downloaded CSV for both the original and newly extracted portable results. The native running-preview reader also matched the final 38 values.
+
+For this seal the vertical span and peak agreed at every sampled station and frame. The final station peaks ranged from 14.916162 to 15.913875 mm and the final peak at 100 mm developed length was 15.400184 mm. At each station the highest node at the final frame was also the highest at the initial frame. A separate synthetic regression exercised a switch of the highest node, a negative peak, a translating section and a missing displacement. Original result bytes were unchanged. Local verification files are in `.local/welt-peak-y-check`.
+
 ## Deformed XY section and integration-point stress · 4 December 2026
 
 The supplied two-material Welt profile ran through the normal mesh, deck, Abaqus/Standard 2026 solve, ODB extraction and portable result workflow. This case retained its saved 1.0 mm profile and 2.8 mm longitudinal mesh settings. Mesh `fc278341-faeb-4339-9f64-b8bb38880ebe`, deck `b6eafc83-ed75-4a31-a456-a56260280cc0`, run `2ad04c90-11ac-4f7e-a68f-7cc15fc1dc63`.

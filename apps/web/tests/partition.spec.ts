@@ -8,7 +8,7 @@ import { registerTestMaterials, pinTestFoam } from './libraryFixture'
  * and deck, and a sibling model is checked to be untouched.
  */
 import { expect, test, type Page } from './fixtures'
-import { saveRevision } from './save'
+import { currentSetupId, saveRevision } from './save'
 import { settleViewport } from './viewport-ready'
 import { meshAndDeck } from './pipeline'
 import type { Job, Revision } from '../src/api'
@@ -93,8 +93,8 @@ async function importedManufactured(page: Page, request: import('@playwright/tes
   await page.locator('input[type=file]').setInputFiles({
     name: `${kind}.dxf`, mimeType: 'application/dxf', buffer: manufacturedDxf(kind),
   })
-  await expect(page.locator('.crumb')).toContainText('Revision 02', { timeout: 60000 })
-  const imported: Revision = await (await request.get('/api/revisions/' + page.url().split('/').pop())).json()
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2', { timeout: 60000 })
+  const imported: Revision = await (await request.get('/api/revisions/' + (await currentSetupId(page)))).json()
   const target = imported.setup.faces.find((face) => !face.cavity)!
   for (const component of imported.setup.components)
     component.role = component.id === target.component ? 'seal' : 'moving_panel'
@@ -159,7 +159,7 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
   await drawGuide(page, [0, 0.5], [0, 2.5])
   await expect(page.getByTestId('partition-plan')).toContainText('Cut preview ready')
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
 
   // Two independent child regions, each with its own material card. The tool
   // stays in Components; assigning material is an explicit link.
@@ -171,7 +171,7 @@ test('draw arbitrary guides in Components, apply once, then assign two materials
   await page.getByTestId('assign-material').click()
   await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Dense EPDM' })
   await saveRevision(page)
-  const assignedHead = page.url().split('/').pop()!
+  const assignedHead = await currentSetupId(page)
 
   // A topology change invalidates the prepared deck and requires remeshing.
   const workflow = page.getByRole('navigation', { name: 'Workflow' })
@@ -305,10 +305,10 @@ test('a hollow seal keeps the draft after one radial cut and splits after the se
   await expect(page.getByTestId('partition-plan')).toHaveAttribute('data-status', 'valid')
   await expect(apply).toBeEnabled()
   await apply.click()
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
 
   const stored: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   const children = stored.setup.faces.filter((face) =>
     face.name.startsWith('Hollow bulb'),
@@ -332,7 +332,7 @@ test('manufactured fit-point lip survives viewport apply and reopen', async ({ p
   await drawGuide(page, [6, -5], [6, 0])
   await expect(page.getByTestId('partition-plan')).toHaveAttribute('data-status', 'valid')
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 04')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '4')
   await page.reload()
   await selectRegion(page, 'Region 1 A')
   await expect(page.getByTestId('partition-target')).toContainText('Region 1 A')
@@ -356,7 +356,7 @@ test('a centered through-guide crosses both walls including a straight spline', 
   expect(plan.areas[0]).toBeCloseTo(42, 0)
   expect(plan.areas[1]).toBeCloseTo(42, 0)
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 04')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '4')
 })
 
 test('mixed draft can remove or complete its unfinished wall guide', async ({ page, request }) => {
@@ -381,7 +381,7 @@ test('mixed draft can remove or complete its unfinished wall guide', async ({ pa
   await drawGuide(page, [6, 7], [9, 7])
   await expect(page.getByTestId('partition-plan')).toHaveAttribute('data-status', 'valid')
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
 })
 
 test('reviewed native lip is selectable after viewport partition and reopen', async ({
@@ -394,9 +394,9 @@ test('reviewed native lip is selectable after viewport partition and reopen', as
   ).json()
   await page.goto('/#workspace/' + empty.id)
   await page.locator('input[type=file]').setInputFiles(process.env.SEAL_NATIVE_DWG!)
-  await expect(page.locator('.crumb')).toContainText('Revision 02', { timeout: 60000 })
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2', { timeout: 60000 })
   const imported: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   const seal = imported.setup.faces.find((face) => !face.cavity)!
   const vertices = new Map(imported.setup.vertices.map((vertex) => [vertex.id, vertex.xyz]))
@@ -444,8 +444,8 @@ test('reviewed native lip is selectable after viewport partition and reopen', as
   if (process.env.SEAL_EVIDENCE_DIR)
     await page.screenshot({ path: process.env.SEAL_EVIDENCE_DIR + '\\native-lip-preview.png' })
   await page.getByRole('button', { name: 'Apply partition' }).click()
-  await expect(page.locator('.crumb')).toContainText('Revision 04')
-  const partitionedId = page.url().split('/').pop()
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '4')
+  const partitionedId = await currentSetupId(page)
   const partitioned: Revision = await (await request.get('/api/revisions/' + partitionedId)).json()
   expect(partitioned.setup.faces.filter((face) => face.name.startsWith('Region 1 ')).map((face) => face.id))
     .toEqual(plan.children.map((child: { id: string }) => child.id))
@@ -463,9 +463,9 @@ test('reviewed native lip is selectable after viewport partition and reopen', as
   await page.getByTestId('assign-material').click()
   await page.getByLabel('Assign from the material library').selectOption({ label: 'QA Dense EPDM' })
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 05')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '5')
   const finalRevision: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   expect(new Set(finalRevision.setup.faces.filter((face) => face.name.startsWith('Region 1 ')).map((face) => face.material)).size).toBe(2)
   if (process.env.SEAL_EVIDENCE_DIR)

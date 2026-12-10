@@ -95,7 +95,7 @@ def mesh_inputs(project: Project):
         # existed stays valid and historical meshes remain reusable.
         **(
             {"analysis_mode": project.analysis.mode}
-            if not project.is_welt and project.analysis.mode != "door_only"
+            if not project.is_followability and project.analysis.mode != "door_only"
             else {}
         ),
         # The effective mesh-only simplification policy. Omitted when the plan
@@ -107,9 +107,10 @@ def mesh_inputs(project: Project):
             "size": project.mesh.size,
             "local": dict(sorted(project.mesh.local.items())),
             "recombine": project.mesh.recombine,
+            **({"resample": True} if project.mesh.resample else {}),
         },
     }
-    if project.is_welt:
+    if project.is_followability:
         sweep = project.extrusion.model_dump(exclude_none=True)
         if project.extrusion.axial_size is not None:
             del sweep["subdivisions"]

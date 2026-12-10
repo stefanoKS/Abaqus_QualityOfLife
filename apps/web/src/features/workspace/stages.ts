@@ -47,9 +47,6 @@ export function decodeStage(value: string | null | undefined, fallback: StageId)
 
 /** The tool a stage expects, so entering it arms the matching picker. */
 export function stageMode(id: StageId): 'component' | 'face' | 'edge' | 'node' {
-  // Components owns region selection and the partition target, so a face pick
-  // is the useful default there; the assembly tree still selects components.
-  if (id === 'components' || id === 'materials') return 'face'
   if (id === 'mesh') return 'edge'
   if (id === 'mounting') return 'node'
   return 'component'

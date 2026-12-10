@@ -134,7 +134,7 @@ class Interpretation:
         yield self.basis
         yield self.note
 
-    def apply(self, value, label=""):
+    def millimetres(self, value, label=""):
         """Convert one drawing length to project millimetres with a range check."""
         try:
             converted = float(value) * self.factor
@@ -148,7 +148,10 @@ class Interpretation:
                 f"supported +/-{MAX_COORDINATE_MM:.0f} mm project range. Check the declared "
                 "drawing unit instead of rescaling silently."
             )
-        return round(converted, 9)
+        return converted
+
+    def apply(self, value, label=""):
+        return round(self.millimetres(value, label), 9)
 
     def point(self, value, label=""):
         return tuple(self.apply(component, label) for component in value)

@@ -142,6 +142,7 @@ def test_result_file_is_published_after_extraction_and_opens_read_only(
         # The server derives the sibling folder from the saved model file.
         submitted = api.get("/api/jobs/" + run["id"]).json()
         assert submitted["output_dir"] == str(output)
+        assert submitted["project_name"] == "Test-run.aqmodel"
         run_worker()
         run_worker()
         completed = store.job(run["id"])
@@ -153,6 +154,17 @@ def test_result_file_is_published_after_extraction_and_opens_read_only(
         index = json.loads((store.job_dir(run["id"]) / "results.json").read_text())
         frame_names = [frame["file"] for frame in index["frames"]]
 
+        # Previously exported results only captured the originating job ID.
+        package = portable.read_container(path, portable.RESULT_KIND)
+        members = package["members"]
+        provenance = json.loads(members["provenance.json"])
+        del provenance["job"]["model_filename"]
+        members["provenance.json"] = json.dumps(provenance).encode()
+        legacy = output / "renamed-legacy.aqresult"
+        portable.write_container(legacy, portable.RESULT_KIND, members, {})
+        local = api.post("/api/files/result/open", json={"path": str(legacy)}).raise_for_status()
+        assert local.json()["project_name"] == "Test-run.aqmodel"
+
     # A fresh installation opens only the result file and displays the evidence.
     with api_for(monkeypatch, tmp_path / "second", launch) as api:
         opened = api.post("/api/files/result/open", json={"path": str(path)})
@@ -161,6 +173,9 @@ def test_result_file_is_published_after_extraction_and_opens_read_only(
         assert job["status"] == "Completed"
         assert job["scenario"] == "imported"
         assert job["publication"] == "Imported"
+        assert job["project_name"] == "Test-run.aqmodel"
+        old = api.post("/api/files/result/open", json={"path": str(legacy)}).raise_for_status()
+        assert old.json()["project_name"] == "Portable result"
         stored = api.get("/api/jobs/" + job["id"] + "/artifacts/results.json")
         assert stored.is_success, stored.text
         restored = stored.json()

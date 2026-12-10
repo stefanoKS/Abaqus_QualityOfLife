@@ -10,6 +10,7 @@ import ezdxf
 from .geometry import Builder
 from .model import Project, Source, SplineData
 from .section import assemble
+from .section_plane import project_point
 from . import units as units_policy
 
 PANEL_LAYERS = {"PANEL", "MOVING_PANEL"}
@@ -48,7 +49,6 @@ def import_dxf(path: Path, name: str, units: str = "N-mm-s-tonne") -> Project:
         "DXF",
         measurement=doc.header.get("$MEASUREMENT", None),
     )
-    factor = unit.factor
     builder = Builder(prefix=digest[:10] + "_")
     seen_poly = set()
     unsupported = Counter()
@@ -65,13 +65,15 @@ def import_dxf(path: Path, name: str, units: str = "N-mm-s-tonne") -> Project:
             )
         component = "panel" if layer.upper() in PANEL_LAYERS else "section"
 
+        def point(value):
+            return project_point(value, unit, kind, handle, layer)
+
         def add(a, b, **kwargs):
-            label = f"{kind} {handle}"
             if kwargs.get("center") is not None:
-                kwargs["center"] = unit.point(kwargs["center"], label + " arc center")
+                kwargs["center"] = point(kwargs["center"])
             return builder.edge(
-                unit.point(a, label),
-                unit.point(b, label),
+                point(a),
+                point(b),
                 component,
                 handle=handle,
                 layer=layer,
@@ -106,11 +108,9 @@ def import_dxf(path: Path, name: str, units: str = "N-mm-s-tonne") -> Project:
         def read_spline(segment):
             # Control/fit points are dimensioned; knots, weights and tangents are
             # dimensionless. Scale the points once, never the parameterization.
-            control = [unit.point(tuple(p), f"SPLINE {handle} control point") for p in segment.control_points]
-            fits = [unit.point(tuple(p), f"SPLINE {handle} fit point") for p in segment.fit_points]
-            if control:
-                fits = []  # the control polygon is authoritative when both are stored
-            elif not fits:
+            control = [point(p) for p in segment.control_points]
+            fits = [] if control else [point(p) for p in segment.fit_points]
+            if not control and not fits:
                 raise ValueError(f"SPLINE {handle}: no control points or fit points.")
             if len(control) > 4096 or len(fits) > 4096:
                 raise ValueError(f"SPLINE {handle}: exceeds the 4096 point limit.")
@@ -143,8 +143,6 @@ def import_dxf(path: Path, name: str, units: str = "N-mm-s-tonne") -> Project:
                 raise ValueError(
                     f"LWPOLYLINE {handle} has width. Export its section boundary as zero-width curves."
                 )
-            if abs(ent.dxf.elevation) > 1e-8:
-                raise ValueError(f"LWPOLYLINE {handle} has elevation. Move it to Z = 0.")
             if len(ent) > 4096:
                 raise ValueError("Polyline exceeds the 4096-edge limit.")
             tokens = [

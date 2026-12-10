@@ -1,3 +1,4 @@
+import { currentSetupId } from './save'
 /**
  * Gate B: one action-specific readiness decision.
  *
@@ -67,7 +68,7 @@ test('a valid edit replaces the current head automatically and Prepare follows i
     timeout: 15000,
   })
   await openResults(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   await expect(prepare).toBeEnabled()
   await expect(page.getByTestId('prepare-reason')).toContainText('Ready to prepare')
 
@@ -83,10 +84,10 @@ test('a valid edit replaces the current head automatically and Prepare follows i
     timeout: 15000,
   })
   await openResults(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 03')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '3')
   await expect(prepare).toBeEnabled()
   const head: Revision = await (
-    await request.get('/api/revisions/' + page.url().split('/').pop())
+    await request.get('/api/revisions/' + (await currentSetupId(page)))
   ).json()
   expect(head.project).toBe(revision.project)
   expect(head.setup.analysis.reporting_width).toBe(100)
@@ -114,7 +115,7 @@ test('a valid edit replaces the current head automatically and Prepare follows i
     timeout: 15000,
   })
   await openResults(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 04')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '4')
   await expect(prepare).toBeEnabled()
   await expect(submit).toBeDisabled()
   await expect(page.getByTestId('submit-reason')).toContainText('No input deck')

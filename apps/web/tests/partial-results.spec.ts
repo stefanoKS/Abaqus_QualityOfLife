@@ -48,6 +48,15 @@ type Projection = {
   modelPerPixel: number
 }
 
+test('MCP results link opens the requested display multiplier for this view', async ({ page, request }) => {
+  const job = await openFixture(request, 'arrows')
+  await page.goto('/#results/' + job.id + '/2.5')
+  await expect(page.getByTestId('result-multiplier-input')).toHaveValue('2.5')
+  await expect(page.getByTestId('multiplier-active')).toContainText('2.5')
+  await page.goto('/#results/' + job.id)
+  await expect(page.getByTestId('result-multiplier-input')).toHaveValue('1')
+})
+
 async function projectionOf(page: Page): Promise<Projection> {
   const host = page.locator('.seal-vtk-host')
   await expect

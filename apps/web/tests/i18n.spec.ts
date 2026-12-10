@@ -128,7 +128,7 @@ test('engineer-entered values and the active step survive a language switch', as
   // There is no manual save step anywhere in the ordinary workspace.
   await expect(page.getByRole('button', { name: 'Save revision' })).toHaveCount(0)
   await saveRevision(page)
-  await expect(page.locator('.crumb')).toContainText('Revision 02')
+  await expect(page.locator('.workspace')).toHaveAttribute('data-save-number', '2')
   // The engineering value is stored once, untranslated, in the saved revision.
   const projects = (await (await request.get('/api/projects')).json()) as {
     id: string

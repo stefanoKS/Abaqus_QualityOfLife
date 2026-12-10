@@ -58,6 +58,33 @@ def test_conforming_occ_mesh_with_cavity_and_ordered_boundaries(factory):
     assert len(xyz) == len({n for e in mesh["elements"] for n in e["nodes"]})
 
 
+def test_resampling_a_small_bulb_at_a_coarse_target():
+    from packages.engineering.identity import mesh_inputs
+
+    p = synthetic()
+    for vertex in p.vertices:
+        vertex.xyz = tuple(0.1 * x for x in vertex.xyz)
+    for edge in p.edges:
+        if edge.center:
+            edge.center = tuple(0.1 * x for x in edge.center)
+    p.mesh.size = 3
+    original = mesh_compat(p)
+    assert "resample" not in mesh_inputs(p)["mesh"]
+    baseline = generate_mesh(p)
+    p.mesh.resample = True
+    mesh = generate_mesh(p)
+    assert mesh_compat(p) != original
+    assert mesh["meshing"]["resample"] and mesh["boundary"]["worst"] <= 0.02
+    assert len(mesh["elements"]) < len(baseline["elements"])
+    arc = next(edge for edge in p.edges if edge.kind == "arc")
+    assert len(mesh["edge_nodes"][arc.id]) < len(baseline["edge_nodes"][arc.id])
+    p.mesh.local[arc.id] = 0.05
+    mesh = generate_mesh(p)
+    xyz = {node["id"]: node["xyz"] for node in mesh["nodes"]}
+    chain = [xyz[n] for n in mesh["edge_nodes"][arc.id]]
+    assert max(math.dist(a, b) for a, b in zip(chain, chain[1:])) <= 0.050001
+
+
 def test_mesh_sizing_triangles_and_validation():
     p = synthetic()
     edge = p.selections[0].entities[0]

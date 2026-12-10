@@ -1,3 +1,29 @@
+## OTR starting face and followability height graphs · 4 December 2026
+
+Both OTR static steps constrain axial displacement on the entire starting XY face. New submissions check the prepared deck for this constraint. Both Welt and OTR show one graph of peak height change from each station's original section, including in a running ODB preview. Welt uses the global Y axis. OTR uses the local floor normal at the displayed installation stage and extends the tangent to measure the free overhang. Published results can display this graph directly from their original coordinates and displacements. The station CSV still provides the original absolute measurements.
+
+## 3D OTR W/S followability · 4 December 2026
+
+In Import and Mesh, valid OTR dimensions update the 3D geometry while the field is still focused. Orbit, pan and zoom carry through parameter edits and autosave. English and Japanese illustrated property guides explain the longitudinal baseline, transverse panel, wall travel and bonded mounting edge. New models use round starter dimensions, including a 10 mm wall offset, 20 mm wall length, 30 mm radius and 40° final tangent. Existing files reopen with their saved geometry.
+
+The seating formulation holds the floor fixed, gives the wall a separate reference point and accepts a signed starting angle and automatic or specified travel distance. Operators can preview the initial and seated wall positions. [Wall-only validation](engineering-validation.md#otr-wall-only-seating--4-december-2026)
+
+The dashboard creates OTR models in both languages. A drawing supplies the weatherstrip section. Operators can edit the baseline radius and tangent angle, wall angle, length and position, and panel tilt. The straight seal is aligned about its drawing origin. A finite-width continuous bond carries the supported part around the curved guide after initial seating. The free overhang and unbonded section can deform. Mesh, two-step deck, 3D results, station CSV and portable files are available through the usual workspace. The [engineering validation](engineering-validation.md#otr-bonded-installation--4-december-2026) records native solver checks and the extent of the supplied-drawing confirmation.
+
+## Geometry selection and mesh readiness · 4 December 2026
+
+The geometry viewport supports dragging a rectangle in either direction around visible components. Properties displays the selection count and applies the chosen engineering role in one autosave. A single component can be renamed directly in Properties while preserving its CAD identifier.
+
+Workspace links now identify the model across saves. Earlier workspace bookmarks open its current setup, and the results list includes runs from that model. Submitted-run links still resolve to their exact archived inputs. Before presenting a readiness finding, the workspace matches its setup and mesh identities against the active model. The reported drawing already had a completed compatible mesh and required fixed-node selection in Mounting.
+
+## 2D pressure output and saved model names · 4 December 2026
+
+Users can switch off global contact stress and panel pressure output before preparing a 2D deck in Results. The force–displacement history and compatible mesh remain available. Workspace headings follow the current model filename, while run diagnostics and portable results identify the file used for submission. A local comparison measured the effect on extraction and file size. [Engineering validation](engineering-validation.md#optional-2d-contact-pressure-output--4-december-2026)
+
+## Welt peak Y along the seal · 4 December 2026
+
+The completed result and running-preview graphs measure the highest global Y coordinate over each original XY material section. Station exports include the absolute peak and the vertical span. Previously saved results with nodal displacements recompute their peaks when opened. [Native and browser verification](engineering-validation.md#welt-peak-y-over-the-full-xy-profile--4-december-2026)
+
 ## Welt section export and stress contour · 4 December 2026
 
 The Welt results viewer exports the deformed seal profile on global XY at Z = 0. The STL export retains its full-solid and mirror options. Newly prepared Welt decks request integration-point stress, and the viewer displays the maximum measured von Mises value per element in MPa. Older displacement-only results remain readable and show how to obtain stress with a new solve. [Solver and DXF checks](engineering-validation.md#deformed-xy-section-and-integration-point-stress--4-december-2026)

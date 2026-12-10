@@ -10,7 +10,6 @@ import {
   request,
   type ActiveDocument,
   type Revision,
-  type RevisionSummary,
 } from '../../api'
 import { useI18n } from '../../i18n'
 import { useCompatibility } from '../../Compat'
@@ -57,9 +56,7 @@ export function FileBar({
   }, [])
 
   async function headRevision(project: string): Promise<Revision> {
-    const rows = await request<RevisionSummary[]>('/api/projects/' + project + '/revisions')
-    if (!rows.length) throw new Error(t('file.noRevision'))
-    return request<Revision>('/api/revisions/' + rows[0].id)
+    return request<Revision>('/api/workspace/' + project)
   }
 
   function finishClose(document: ActiveDocument) {
@@ -209,7 +206,7 @@ export function FileBar({
         } catch {
           // The pathname is still shown for this session.
         }
-        go('workspace/' + opened.revision.id)
+        go('workspace/' + opened.revision.project)
       } else {
         const job = await request<{ id: string }>('/api/files/result/open', 'POST', {
           path: path.trim(),
@@ -231,7 +228,7 @@ export function FileBar({
       const revision = await request<Revision>('/api/projects', 'POST', {
         name: t('file.untitled'), simulation,
       })
-      go('workspace/' + revision.id)
+      go('workspace/' + revision.project)
     } catch (error) {
       notify(err(error))
     } finally {
@@ -248,6 +245,7 @@ export function FileBar({
         <select aria-label={t('welt.simulation')} value={simulation} onChange={e => setSimulation(e.target.value)}>
           <option value="compression">{t('welt.compression')}</option>
           <option value="welt_followability">{t('welt.name')}</option>
+          <option value="otr_followability">{t('otr.name')}</option>
         </select>
         <button
           className="primary"

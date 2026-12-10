@@ -77,12 +77,17 @@ def test_tessellation_stays_within_declared_deviation():
     assert polyline[-1] == (10.0, 4.0, 0.0)
 
 
-def test_exact_mesh_follows_the_spline_not_a_chord():
+@pytest.mark.parametrize("resample", [False, True])
+def test_exact_mesh_follows_the_spline_not_a_chord(resample):
     project, top, data = wavy()
+    if resample:
+        project.mesh.resample = True
+        project.mesh.size = 3
     mesh = generate_mesh(project)
     assert mesh["counts"]["CPS4R"] > 0
     coords = {node["id"]: node["xyz"] for node in mesh["nodes"]}
     boundary = [coords[node] for node in mesh["edge_nodes"][top]]
+    assert deviation(data, boundary) <= 0.02
     assert len(boundary) >= 5
     assert distance_to_curve(data, boundary) <= data.tolerance
     # A straight chord between the end points would be 0.58 mm away from the curve.
@@ -92,7 +97,8 @@ def test_exact_mesh_follows_the_spline_not_a_chord():
     assert ordered == sorted(ordered)
 
 
-def test_closed_spline_region_meshes_through_its_approximation():
+@pytest.mark.parametrize("resample", [False, True])
+def test_closed_spline_region_meshes_through_its_approximation(resample):
     ring = [
         (5 + 5 * math.cos(math.tau * i / 8), 5 + 5 * math.sin(math.tau * i / 8), 0.0)
         for i in range(8)
@@ -114,6 +120,7 @@ def test_closed_spline_region_meshes_through_its_approximation():
         selections=[Selection(id="mount", name="Mount", entities=[token])],
         source=Source(kind="synthetic", filename="Closed spline"),
     )
+    project.mesh.resample = resample
     mesh = generate_mesh(project)
     assert mesh["counts"]["CPS4R"] > 100
     coords = {node["id"]: node["xyz"] for node in mesh["nodes"]}

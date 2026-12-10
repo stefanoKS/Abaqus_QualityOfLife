@@ -112,9 +112,10 @@ def force_files(archive, index, selected):
 
 def pressure_files(archive, index, frame, selected):
     data = (frame.get("door_pressure") or {}).get("profiles") or {}
+    selected_doors = {c["instance"] for c in index["components"] if c["role"] == "door"} & selected
     for n, profile in enumerate((index.get("door_pressure") or {}).get("profiles", []), 1):
         name = profile["instance"]
-        if name not in selected or not profile.get("supported"):
+        if name not in selected_doors or not profile.get("supported"):
             continue
         result = data.get(profile["id"], {})
         labels = result.get("labels") or []
@@ -309,7 +310,7 @@ def export(index, frame, selected, scale, provenance):
             deformation_scale=scale,
             components=[c for c in index["components"] if c["instance"] in selected],
             missing_deformation=missing,
-            pressure_location="rigid profile nodes",
+            pressure_location="door panel profile nodes",
             force_axis="signed reaction projected along prescribed step motion",
             deformation_csv="true XY, mm; SVG and DXF use deformation_scale",
         )

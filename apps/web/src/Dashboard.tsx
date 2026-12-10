@@ -437,7 +437,7 @@ export default function Dashboard({ notify }: { notify: (s: string) => void }) {
         go('results/' + job.id)
       } else if (!row.path) {
         if (!row.revision) throw new Error(t('dashboard.documentUnavailable'))
-        go('workspace/' + row.revision)
+        go('workspace/' + (row.project || row.revision))
       } else {
         const opened = await request<{
           revision: Revision
@@ -461,7 +461,7 @@ export default function Dashboard({ notify }: { notify: (s: string) => void }) {
         } catch {
           // The workspace still opens the revision.
         }
-        go('workspace/' + opened.revision.id)
+        go('workspace/' + opened.revision.project)
       }
     } catch (e) {
       notify(err(e))
@@ -639,7 +639,7 @@ export default function Dashboard({ notify }: { notify: (s: string) => void }) {
                           <button
                             type="button"
                             disabled={busy || row.archived || !row.revision}
-                            onClick={() => go('workspace/' + row.revision + '/save-as')}
+                            onClick={() => go('workspace/' + (row.project || row.revision) + '/save-as')}
                           >
                             {t('file.saveAs')}
                           </button>
@@ -758,8 +758,7 @@ export default function Dashboard({ notify }: { notify: (s: string) => void }) {
                       <td>
                         <strong title={r.name}>{r.name}</strong>
                         <small>
-                          {r.model_path ? filename(r.model_path) : r.project_name} · {r.dimension} · Rev{' '}
-                          {r.number}
+                          {r.model_path ? filename(r.model_path) : r.project_name} · {r.dimension}
                         </small>
                         <small className="run-identity">
                           {t('dashboard.runId')} {r.id.slice(0, 8)} · {formatDateTime(r.created)}
