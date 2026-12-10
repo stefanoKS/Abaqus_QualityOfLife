@@ -759,3 +759,15 @@ output for design decisions or material-model validation.
 Data is stored in `%LOCALAPPDATA%\SimplifyAbaqus`. The directory keeps its original name on purpose so
 existing projects stay visible. See [migration-and-recovery.md](migration-and-recovery.md) for backup
 and restore.
+
+## Holding force
+
+Create a **2D holding force** model and import the DWG/DXF section containing the weatherstrip and insertion panel. Keep the internal metal as a bonded material region of the weatherstrip; assign its own material with the existing partition/material tools. Assign the open rigid profile the **Insertion panel** role.
+
+In Components, choose **Draw two walls** and click the two endpoints of each retaining wall. Review or edit their XY coordinates, then choose **Apply retaining walls**. Walls must leave the panel opening clear and must not cross each other or the weatherstrip material. Applying a wall edit creates a revision and invalidates the mesh.
+
+Generate the mesh, then select the **Insertion-only restraint** nodes in Mounting. Those weatherstrip nodes are held during Insertion and released during Withdrawal; both rigid walls stay fixed. Contact uses separate panel–weatherstrip, wall–weatherstrip and self-contact coefficients (initially 0.7).
+
+Motion sets the insertion direction, insertion stroke/time, withdrawal stroke/time and transverse motion. **Free** matches the supplied reference: panel rotation is held, but movement perpendicular to the insertion axis is free. **Guided** constrains that perpendicular motion. Withdrawal runs in the opposite direction from the inserted state; its target is insertion stroke minus withdrawal stroke. New models start with 12 mm in each direction and 1 s per step; review these for the actual drawing.
+
+Save the model and submit through Results. The result opens on Withdrawal; select either step to inspect its force–displacement curve. **Peak measured holding force** is the maximum signed withdrawal reaction among recorded samples, with its withdrawal displacement. The fully withdrawn endpoint is not the holding force. The force basis is explicit: N–mm–s–tonne, 1 mm solver thickness by default, and either the selected reporting width (initially 100 mm) or N/mm. The display multiplier scales the readout; axis inversion does not change the peak. Partial and missing evidence remain identified.

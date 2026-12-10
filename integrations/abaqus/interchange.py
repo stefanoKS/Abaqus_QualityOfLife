@@ -366,6 +366,7 @@ def result_header(metadata, mode, instances):
         "force_normalization": metadata["force_normalization"],
         "force_unit": "N/mm" if per_length else "N",
         "schema_version": metadata.get("schema_version", 3),
+        "analysis_mode": metadata.get("analysis_mode"),
         "closing": metadata.get("closing"),
         "steps": metadata.get("steps"),
         "body": metadata.get("body"),

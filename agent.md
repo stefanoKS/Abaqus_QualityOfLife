@@ -1,5 +1,18 @@
 # Abaqus QOL release status
 
+## Holding force and OTR GitHub delivery · 10 December 2026
+
+Implemented 2D holding force with DWG/DXF import, existing bonded rubber/metal material regions, two drawable/editable fixed retaining walls, insertion-only mesh-node restraint, continuous Insertion/Withdrawal steps, arbitrary in-plane insertion direction and free/guided transverse motion. Results open on Withdrawal and show the maximum recorded signed withdrawal reaction and its displacement, with unchanged raw components and explicit force normalization. Both language guides were updated. Wall changes create revisions and invalidate meshes; submitted evidence stays immutable.
+
+Preserved the previously uncommitted OTR followability, CAD-import, result, and MCP delivery in separate commit 5c1ba06. Holding-force work is the following commit on codex/holding-force-workflow. The workstation-specific .codex configuration stays untracked; proprietary drawings, the supplied INP, local databases and native solver artifacts stay out of Git.
+
+Verification: final full Python suite **601 passed, 32 skipped**; ten focused holding tests include bonded metal interface, fixture release, force scaling, wall validation, revision ownership and stale-base rejection. Schema regeneration, frontend typecheck, translation parity (1,336 keys), encoding and production build passed. The Chromium OTR/fixture/autosave/holding selection passed 24 tests with four optional local-fixture tests skipped. The final build passed both holding browser checks, including native result reopen, initial Withdrawal selection, peak preservation on step change and Japanese labels. Release faedfe17e588 is built; this delivery did not restart the production workbench.
+
+Two local Abaqus/Standard 2026 synthetic runs (one CPU) completed solver and extraction at 2 s with 102 frames each. Independent ODB readback matched every published RP history component exactly and confirmed fixed walls plus withdrawal fixture release. See [licensed evidence](docs/engineering-validation.md#holding-force-workflow--10-december-2026). These do not validate the supplied production section; mesh/rate/sampling sensitivity and physical correlation remain outstanding.
+
+Next executable slice: import the user's holding-force DWG, assign the intended rubber and metal cards and bonded regions, draw the two walls at their measured locations, select the insertion-only restraint and review both strokes and panel transverse freedom. Then compare a licensed production-intent run against the reference setup and measured retention force; keep those source/native files local.
+
+
 ## Holding-force reference analysis · 10 December 2026
 
 Read-only analysis of the local supplied METAL_34_04_030_07.inp and user sketch. No application implementation or solver execution in this pass. The existing working tree contains extensive uncommitted changes, including OTR, DWG and MCP work; retain those changes.

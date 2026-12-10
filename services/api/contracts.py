@@ -20,7 +20,7 @@ Name = Annotated[str, Field(min_length=1, max_length=100)]
 
 
 class NewProject(Contract):
-    simulation: Literal["compression", "welt_followability", "otr_followability"] = "compression"
+    simulation: Literal["compression", "holding_force", "welt_followability", "otr_followability"] = "compression"
     name: Name
     dimension: Literal["2D", "3D"] = "2D"
     # Models live in a project group. Omitted (legacy clients) lands in the
@@ -225,6 +225,11 @@ class PartitionPreview(Contract):
     face: str | None = Field(default=None, max_length=80)
     strokes: list[Stroke] = Field(default_factory=list, max_length=32)
     base: UUID | None = None
+
+
+class HoldingWalls(Contract):
+    base: UUID
+    strokes: list[Stroke] = Field(min_length=2, max_length=2)
 
 
 class PartitionApply(Contract):

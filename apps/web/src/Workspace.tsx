@@ -1,3 +1,4 @@
+import { HoldingWalls, type WallStroke } from './features/workspace/HoldingWalls'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Activity,
@@ -265,6 +266,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
       ? { kind: 'component', id: p.components[0].id, component: p.components[0].id }
       : null
   })
+  const holding = p.analysis.mode === 'holding_force'
   const otr = p.formulation === 'otr_followability'
   const followability = otr || p.formulation === 'welt_followability'
   const [profileMeshView, setProfileMeshView] = useState(false)
@@ -340,6 +342,31 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   // strokes on the white viewport while staying in Components; the XY fields
   // are an optional accessible precision alternative. Pending guides remain a
   // draft until Apply commits one revision.
+  const [wallActive, setWallActive] = useState(false)
+  const [wallEditing, setWallEditing] = useState(false)
+  const [wallStart, setWallStart] = useState<[number, number] | null>(null)
+  const [wallHover, setWallHover] = useState<[number, number] | null>(null)
+  const [wallStrokes, setWallStrokes] = useState<WallStroke[]>(() => {
+    const vertices = new Map(p.vertices.map(v => [v.id, v.xyz]))
+    return p.edges.filter(e => ['holding-wall-1', 'holding-wall-2'].includes(e.component)).map(e => ({
+      a: vertices.get(e.start)!.slice(0, 2) as [number, number], b: vertices.get(e.end)!.slice(0, 2) as [number, number],
+    }))
+  })
+  function placeWall(point: [number, number]) {
+    if (!wallStart) { setWallStart(point); return }
+    if (Math.hypot(point[0] - wallStart[0], point[1] - wallStart[1]) < 1e-6) return
+    const next = [...wallStrokes, { a: wallStart, b: point }]
+    setWallStrokes(next); setWallStart(null)
+    if (next.length === 2) setWallActive(false)
+  }
+  async function applyWalls() {
+    const base = await save()
+    const saved = await request<Revision>('/api/projects/' + base.project + '/holding-walls', 'POST', {
+      base: base.id, strokes: wallStrokes.map(s => [s.a, s.b]),
+    })
+    setWallActive(false); setWallEditing(false); setWallStart(null)
+    replaceRoute('workspace/' + saved.id); setRev(saved); setP(saved.setup)
+  }
   const [cutTarget, setCutTarget] = useState<string | null>(null)
   const [cutArmed, setCutArmed] = useState(false)
   const [cutDraft, setCutDraft] = useState<{
@@ -921,7 +948,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   const bulk = selectedParts.length > 1
   const commonRole = selectedParts.every((item) => item.role === component?.role) ? component?.role : ''
   const materialPicking = stage === 'materials' && (mode === 'component' || mode === 'face')
-  const geometryBoxActive = boxComponents && (materialPicking || (stage === 'components' && mode === 'component'))
+  const geometryBoxActive = !wallActive && boxComponents && (materialPicking || (stage === 'components' && mode === 'component'))
     && p.components.length > 0 && !cutArmed && !locked && !archivedModel
   function selectComponents(ids: string[], operation: 'replace' | 'toggle' | 'add') {
     setCutTarget(null)
@@ -1023,7 +1050,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
           (c) =>
             c.role === 'seal' ||
             c.role === 'moving_panel' ||
-            (p.analysis.mode === 'body_then_door' && c.role === 'vehicle_body'),
+            ((p.analysis.mode === 'body_then_door' || holding) && c.role === 'vehicle_body'),
         )
         .map(componentLabel),
     [p.components, p.analysis.mode],
@@ -1044,7 +1071,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
         .filter(
           (c) =>
             c.role === 'moving_panel' ||
-            (p.analysis.mode === 'body_then_door' && c.role === 'vehicle_body'),
+            ((p.analysis.mode === 'body_then_door' || holding) && c.role === 'vehicle_body'),
         )
         .map((c) =>
           c.role === 'moving_panel'
@@ -1313,6 +1340,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
     if (b) setCutEnd({ x: Number(b[0].toFixed(6)), y: Number(b[1].toFixed(6)) })
   }
   function startCut() {
+    setWallActive(false); setWallEditing(false); setWallStart(null)
     if (!activeCutFace) {
       notify(t('partition.chooseTarget'))
       return
@@ -2271,7 +2299,10 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               } : undefined}
               previewTranslation={previewTranslation}
               cut={
-                stage === 'components' && cutArmed
+                stage === 'components' && wallEditing
+                  ? { active: wallActive, boundary: [], start: wallStart, end: null, phase: wallStart ? 'end' : 'start', invalid: false,
+                      hover: wallHover, strokes: wallStrokes, segments: [], status: null }
+                  : stage === 'components' && cutArmed
                   ? {
                       active: true,
                       boundary: [],
@@ -2291,9 +2322,9 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     }
                   : null
               }
-              onCutPoint={placeCutPoint}
-              onCutHover={setCutHover}
-              onCutCancel={resetCut}
+              onCutPoint={wallActive ? placeWall : placeCutPoint}
+              onCutHover={wallActive ? setWallHover : setCutHover}
+              onCutCancel={wallActive ? () => { setWallActive(false); setWallStart(null) } : resetCut}
               guide={null}
               diagnostics={assemblyDiagnostics}
             />}
@@ -2423,6 +2454,9 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               )}
               {stage === 'components' && (
                 <>
+                  {holding && <HoldingWalls strokes={wallStrokes} setStrokes={s => { setWallStrokes(s); setWallEditing(true) }} active={wallActive}
+                    disabled={!!locked || busy || cutBusy} start={() => { resetCut(); setWallStrokes([]); setWallStart(null); setWallEditing(true); setWallActive(true) }}
+                    cancel={() => { setWallActive(false); setWallEditing(false); setWallStart(null) }} apply={() => execute(applyWalls)} />}
                   <h2>
                     {bulk ? t('components.selectedCount', { count: selectedParts.length }) : face
                       ? face.name
@@ -2432,7 +2466,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   </h2>
                   {component && !bulk && (
                     <span className="role-tag" data-testid="component-role">
-                      {t(('role.' + component.role) as TranslationKey)}
+                      {t(holding && component.role === 'moving_panel' ? 'holding.panel' : holding && component.role === 'vehicle_body' ? 'holding.wall' : ('role.' + component.role) as TranslationKey)}
                     </span>
                   )}
                   {component && (
@@ -2479,7 +2513,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                             followability ? ['seal', 'unassigned'] as const : ['seal', 'moving_panel', 'vehicle_body', 'unassigned'] as const
                           ).map((role) => (
                             <option key={role} value={role}>
-                              {t(('role.' + role) as TranslationKey)}
+                              {t(holding && role === 'moving_panel' ? 'holding.panel' : holding && role === 'vehicle_body' ? 'holding.wall' : ('role.' + role) as TranslationKey)}
                             </option>
                           ))}
                         </select>
@@ -2891,7 +2925,8 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               )}
               {stage === 'mounting' && !dimension && (
                 <>
-                  <h2>{compatibleMesh ? t('mesh.fixedNodes') : t('mounting.title')}</h2>
+                  <h2>{holding ? t('holding.fixture') : compatibleMesh ? t('mesh.fixedNodes') : t('mounting.title')}</h2>
+                  {holding && <p>{t('holding.fixtureHelp')}</p>}
                   {!compatibleMesh && !locked && (
                     <button className="primary wide" onClick={() => changeStage('mesh')}>
                       <Grid2X2 />{t('mounting.generateFirst')}
@@ -2981,9 +3016,9 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                           })
                         }
                       />
-                      {twoStep && (
+                      {(twoStep || holding) && (
                         <NumberInput
-                          label={t('contact.bodySeal')}
+                          label={t(holding ? 'holding.wallFriction' : 'contact.bodySeal')}
                           value={p.contact.body_seal}
                           min={0}
                           max={5}
@@ -3010,7 +3045,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       <small>{t(multiComponent ? 'contact.multiPairs' : 'contact.pairHelp')}</small>
                     </>
                   )}
-                  {!twoStep && bodyNames.length > 0 && (
+                  {!twoStep && !holding && bodyNames.length > 0 && (
                     <p className="notice" data-testid="body-excluded">
                       {t('body.excluded')}
                     </p>
@@ -3023,7 +3058,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       [t('contact.normal'), t('contact.hard')],
                       [t('contact.domain'), t('contact.pairsDomain')],
                       [t('contact.participants'), participantNames.join(', ') || t('contact.none')],
-                      [t('contact.excluded'), (!twoStep && bodyNames.join(', ')) || t('contact.none')],
+                      [t('contact.excluded'), (!twoStep && !holding && bodyNames.join(', ')) || t('contact.none')],
                     ]}
                   />
                   <small>{t('contact.autoSaved')}</small>
@@ -3091,7 +3126,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     </>
                   )}
                   <NumberInput
-                    label={t('motion.doorStroke')}
+                    label={t(holding ? 'holding.insertionStroke' : 'motion.doorStroke')}
                     unit="mm"
                     min={0}
                     max={10000}
@@ -3104,7 +3139,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     }
                   />
                   <NumberInput
-                    label={t('motion.doorAngle')}
+                    label={t(holding ? 'holding.angle' : 'motion.doorAngle')}
                     unit="°"
                     min={-360}
                     max={360}
@@ -3127,6 +3162,16 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                       })
                     }
                   />
+                  {holding && <>
+                    <NumberInput label={t('holding.withdrawalStroke')} unit="mm" min={1e-6} max={10000}
+                      value={p.analysis.holding.withdrawal_stroke} onChange={v => edit(n => { n.analysis.holding.withdrawal_stroke = v })} />
+                    <NumberInput label={t('holding.withdrawalDuration')} unit="s" min={1e-9}
+                      value={p.analysis.holding.withdrawal_duration} onChange={v => edit(n => { n.analysis.holding.withdrawal_duration = v })} />
+                    <label>{t('holding.transverse')}<select value={p.analysis.holding.transverse}
+                      onChange={e => edit(n => { n.analysis.holding.transverse = e.target.value as 'free' | 'guided' })}>
+                      <option value="free">{t('holding.free')}</option><option value="guided">{t('holding.guided')}</option>
+                    </select></label><p>{t('holding.sequence')}</p>
+                  </>}
                   {/* Analysis settings live with Motion; the viewport is not
                       touched. Solver thickness stays read-only so a navigation
                       change can never rewrite a revision's physical meaning. */}
@@ -3226,12 +3271,12 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   )}
                   <div className="step-plan" data-testid="step-plan">
                     <strong>
-                      {twoStep ? t('motion.planTwoStep') : t('motion.planOneStep')}
+                      {holding ? t('holding.name') : twoStep ? t('motion.planTwoStep') : t('motion.planOneStep')}
                     </strong>
                     <ol>
                       {plan.steps.map((step) => (
                         <li key={step.id}>
-                          {step.role === 'body'
+                          {holding ? t(step.id === 'insertion' ? 'holding.insertion' : 'holding.withdrawal') : step.role === 'body'
                             ? t('motion.step1Body')
                             : twoStep
                               ? t('motion.step2Door')
@@ -3253,7 +3298,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                     rows={[
                       [
                         t('review.stepSequence'),
-                        plan.mode === 'door_only'
+                        holding ? t('holding.sequence') : plan.mode === 'door_only'
                           ? p.motion.stroke === 0
                             ? t('review.stepDoorHold')
                             : t('review.stepDoorOnly')
@@ -3507,7 +3552,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
                   ) : (
                     <small>{t('mesh.panelSizeMissing')}</small>
                   ))}
-                  {!twoStep && bodyNames.length > 0 && (
+                  {!twoStep && !holding && bodyNames.length > 0 && (
               <small>{t('mesh.bodyPreviewOnly')}</small>
             )}
                   {edge && (

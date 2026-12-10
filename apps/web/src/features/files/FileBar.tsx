@@ -245,6 +245,7 @@ export function FileBar({
         <select aria-label={t('welt.simulation')} value={simulation} onChange={e => setSimulation(e.target.value)}>
           <option value="compression">{t('welt.compression')}</option>
           <option value="welt_followability">{t('welt.name')}</option>
+          <option value="holding_force">{t('holding.name')}</option>
           <option value="otr_followability">{t('otr.name')}</option>
         </select>
         <button

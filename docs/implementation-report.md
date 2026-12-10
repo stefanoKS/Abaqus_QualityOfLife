@@ -1,3 +1,11 @@
+## Holding-force workflow · 10 December 2026
+
+The new 2D holding-force model imports the weatherstrip and insertion panel, reuses bonded material partitions, and lets the operator draw and edit two retaining walls. Mesh-node selection supplies an insertion-only restraint; Withdrawal releases it while keeping both walls fixed. The panel can move freely transverse to its insertion axis or follow a guide. Results open on Withdrawal and report the maximum sampled signed withdrawal resistance and its travel, with archived raw components and explicit reporting-width scaling. Both language guides describe the workflow.
+
+The uncommitted OTR, CAD-import, result and MCP work was preserved separately in commit 5c1ba06 before the holding-force implementation. The new solver evidence is recorded in [engineering validation](engineering-validation.md#holding-force-workflow--10-december-2026). The supplied INP and all native artifacts remain local.
+
+Final checks: 601 Python tests passed (32 skipped); schema generation, TypeScript, translation parity, encoding and production build passed. The selected OTR/fixture/autosave/holding browser suites passed 24 tests (four optional local-fixture skips); both holding checks passed again on the final build, including reopening a licensed native result. Release faedfe17e588 is built.
+
 ## OTR starting face and followability height graphs · 4 December 2026
 
 Both OTR static steps constrain axial displacement on the entire starting XY face. New submissions check the prepared deck for this constraint. Both Welt and OTR show one graph of peak height change from each station's original section, including in a running ODB preview. Welt uses the global Y axis. OTR uses the local floor normal at the displayed installation stage and extends the tangent to measure the free overhang. Published results can display this graph directly from their original coordinates and displacements. The station CSV still provides the original absolute measurements.

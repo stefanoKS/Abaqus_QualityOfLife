@@ -8,7 +8,7 @@
  */
 import type { Project } from '../../api'
 
-export type StepMode = 'door_only' | 'body_then_door' | 'welt_followability' | 'otr_followability'
+export type StepMode = 'holding_force' | 'door_only' | 'body_then_door' | 'welt_followability' | 'otr_followability'
 
 export type StepPlan = {
   mode: StepMode
@@ -40,6 +40,10 @@ export function stepPlan(project: Project): StepPlan {
   if (counts.unassigned) findings.push({ code: 'components.unassigned', count: counts.unassigned })
   if (!counts.seal) findings.push({ code: 'components.no_seal', count: 0 })
   if (!counts.moving_panel) findings.push({ code: 'components.no_moving_panel', count: 0 })
+  if (project.analysis.mode === 'holding_force') {
+    if (counts.seal !== 1 || counts.moving_panel !== 1 || counts.vehicle_body !== 2) findings.push({ code: 'holding.invalid', count: 0 })
+    return { mode: 'holding_force', counts, findings, steps: ['Insertion', 'Withdrawal'].map(name => ({ id: name.toLowerCase(), name, role: 'door' })) }
+  }
   const mode: StepMode =
     counts.seal >= 1 &&
     counts.moving_panel >= 1 &&

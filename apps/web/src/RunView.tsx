@@ -129,6 +129,7 @@ interface Index {
   force_basis?: string
   averaging?: string
   force_normalization?: 'total' | 'per_mm'
+  analysis_mode?: string | null
   closing?: Closing | null
   body?: Closing | null
   door_pressure?: DoorPressureIndex | null
@@ -702,7 +703,9 @@ export function RunView({
     }
   }, [resultView, id, hasLog, logFile, notify])
   // Two-step runs open on the door-closing step, not the body-seating step.
+  const holding = index?.analysis_mode === 'holding_force'
   const closingStepEntry =
+    (holding ? index?.steps?.find(step => step.id === 'withdrawal') : null) ??
     index?.steps?.find((step) => step.role === 'door') ??
     index?.closing?.steps?.find((step) => step.role === 'door') ??
     index?.steps?.[0] ??
@@ -833,7 +836,8 @@ export function RunView({
         return
       }
     }
-    const preferred = stepOptions.find((step) => step.role === 'door') ?? stepOptions[stepOptions.length - 1]
+    const preferred = (holding ? stepOptions.find(step => step.id === 'withdrawal') : null) ??
+      stepOptions.find((step) => step.role === 'door') ?? stepOptions[stepOptions.length - 1]
     setCurveStep(preferred ? (preferred.id ?? preferred.name) : null)
   }, [index, id, stepOptions, indexGeneration, resultGeneration])
   useEffect(() => {
@@ -890,14 +894,14 @@ export function RunView({
    */
   const forceUnit = index?.force_unit ?? 'N'
   const factorTag = multiplier === 1 ? '' : ' ×' + formatNumber(multiplier)
-  const travelAxisLabel =
+  const travelAxisLabel = holding ? t('holding.travel') :
     stepRole === 'body'
       ? t('run.bodyTravel')
       : index?.closing
         ? t('run.doorTravel')
         : t('run.panelU2')
   const forceAxisLabel =
-    (stepRole === 'body'
+    (holding ? t('holding.force', { unit: forceUnit }) : stepRole === 'body'
       ? t('run.bodyReaction', { unit: forceUnit })
       : index?.closing && stepProvenance !== 'unknown'
         ? t('run.doorReaction', { unit: forceUnit })
@@ -907,6 +911,9 @@ export function RunView({
   const shortTravelAxis = t('run.displacementAxis')
   const shortForceAxis = t('run.forceAxis', { unit: forceUnit }) + factorTag
   const plotDescription = `${travelAxisLabel} · ${forceAxisLabel}`
+  const holdingPeak = useMemo(() => (index?.history ?? []).filter(row =>
+    (row.step_id === 'withdrawal' || row.step === 'Withdrawal') && row.force != null && Number.isFinite(row.force)
+  ).reduce<HistoryRow | null>((peak, row) => !peak || row.force! > peak.force! ? row : peak, null), [index])
   const sourceHistory = chosenPanel ? index?.panel_history?.[chosenPanel.instance] : index?.history
   const historyRows = useMemo(
     () =>
@@ -2367,7 +2374,10 @@ export function RunView({
                 )}
               </div>
               <h2>{t('run.forceDisplacement')}</h2>
-              <p>{index.closing ? t('run.plotHelp') : t('run.plotHelpLegacy')}</p>
+              {holding && <div data-testid="holding-peak"><strong>{holdingPeak ? t('holding.peak', {
+                force: formatNumber(holdingPeak.force! * multiplier), unit: forceUnit, travel: formatNumber(holdingPeak.displacement),
+              }) : t('holding.noPeak')}</strong><p>{t('holding.peakHelp')}</p></div>}
+              <p>{holding ? t('holding.sequence') : index.closing ? t('run.plotHelp') : t('run.plotHelpLegacy')}</p>
               {stepOptions.length > 1 && (
                 <label>
                   {t('run.curveStep')}
@@ -2379,7 +2389,7 @@ export function RunView({
                   >
                     {stepOptions.map((step) => (
                       <option key={step.id ?? step.name} value={step.id ?? step.name}>
-                        {step.name} · {t(step.role === 'body' ? 'run.roleBody' : 'run.roleDoor')}
+                        {holding ? t(step.id === 'insertion' ? 'holding.insertion' : 'holding.withdrawal') : step.name} · {t(holding ? 'holding.panel' : step.role === 'body' ? 'run.roleBody' : 'run.roleDoor')}
                       </option>
                     ))}
                   </select>

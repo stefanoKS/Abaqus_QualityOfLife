@@ -58,6 +58,7 @@ from .contracts import (
     NewProjectGroup,
     OpenFileRequest,
     PackageResultRequest,
+    HoldingWalls,
     PartitionApply,
     PartitionPreview,
     PickedPath,
@@ -984,6 +985,11 @@ def create(body: NewProject):
             )
             setup.extrusion.radius = 30
             setup.extrusion.subdivisions = 20
+    elif body.simulation == "holding_force":
+        setup.analysis.mode = "holding_force"
+        setup.motion.angle = 0
+        setup.motion.stroke = 12
+        setup.motion.duration = 1
     elif body.dimension == "3D":
         setup.dimension, setup.formulation = "3D", "extrusion_preview"
     return revision_payload(
@@ -1056,6 +1062,17 @@ def partition_preview(body: PartitionPreview):
         "setup": candidate.model_dump(mode="json"),
         "display": engineering.display(candidate, section=candidate.is_followability),
     }
+
+
+@app.post("/api/projects/{pid}/holding-walls", response_model=Revision)
+def holding_walls(pid: UUID, body: HoldingWalls):
+    assert_editable(pid)
+    previous = store.revision(body.base)
+    if previous["project"] != str(pid):
+        raise store.Conflict("The base revision belongs to another model.")
+    from packages.engineering.holding import with_walls
+    candidate = with_walls(Project.model_validate(previous["setup"]), body.strokes)
+    return revision_payload(store.save(candidate.model_dump(mode="json"), str(pid), str(body.base), previous["source_id"]))
 
 
 @app.post("/api/projects/{pid}/partition", response_model=Revision)

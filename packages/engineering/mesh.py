@@ -74,6 +74,9 @@ def generate_mesh(project):
         raise ValueError(
             "3D extrusion supports inspection only. Return to the 2D section to mesh and solve."
         )
+    if project.is_holding:
+        from .holding import validate_setup
+        validate_setup(project)
     roles = {c.id: c.role for c in project.components}
     if not project.material_regions or any(
         roles[f.component] != "seal" or not f.material for f in project.material_regions
@@ -91,7 +94,7 @@ def generate_mesh(project):
         raise ValueError("Assign an open rigid profile to each participating door panel.")
     mode = project.analysis.mode
     body = [c.id for c in project.components if c.role == "vehicle_body"]
-    if mode == "body_then_door":
+    if mode in ("body_then_door", "holding_force"):
         if not body or (project.schema_version < 4 and len(body) != 1):
             raise ValueError("Body seating requires a participating body panel profile.")
         if not any(edge.component in body for edge in project.edges):
@@ -392,7 +395,7 @@ def _build(p, faces_at_edge, excluded=()):
         for edge in p.edges:
             if edge.id in plan.edge_span:
                 continue
-            if roles[edge.component] == "vehicle_body" and mode != "body_then_door":
+            if roles[edge.component] == "vehicle_body" and mode not in ("body_then_door", "holding_force"):
                 continue  # reviewed but not part of the analysed door-only model
             tags = curves[edge.id]
             collected = set()

@@ -365,7 +365,7 @@ def _validated_elements(project, mesh):
             role = roles.get(e["component"])
             if role == "moving_panel":
                 panel.append(e)
-            elif role == "vehicle_body" and project.analysis.mode == "body_then_door":
+            elif role == "vehicle_body" and project.analysis.mode in ("body_then_door", "holding_force"):
                 body.append(e)
             else:
                 raise PreparationError(
@@ -1584,6 +1584,9 @@ def assembly_assessment(project, mesh):
     written. Raises :class:`ClearanceError` for a real geometric rejection so
     the caller can report the same condition the deck writer enforces.
     """
+    if project.is_holding:
+        from .holding import assess
+        return assess(project, mesh)
     if mesh.get("component_instances"):
         from .multiple import assess
         return assess(project, mesh)
@@ -2395,6 +2398,9 @@ def solid_sections(project, nodes, ws, seal_nodes):
 
 
 def write_inp(project, mesh, fixture=None):
+    if project.is_holding:
+        from .holding import write_inp as write_holding
+        return write_holding(project, mesh, fixture)
     if project.is_otr:
         from .otr import write_inp as write_otr
         return write_otr(project, mesh, fixture)

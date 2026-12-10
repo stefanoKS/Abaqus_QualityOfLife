@@ -725,6 +725,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects/{pid}/holding-walls": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Holding Walls */
+        post: operations["holding_walls_api_projects__pid__holding_walls_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects/{pid}/partition": {
         parameters: {
             query?: never;
@@ -1379,13 +1396,14 @@ export interface components {
              * @default door_only
              * @enum {string}
              */
-            mode: "door_only" | "body_then_door" | "welt_followability" | "otr_followability";
+            mode: "door_only" | "body_then_door" | "holding_force" | "welt_followability" | "otr_followability";
             /**
              * Template
              * @default implicit_dynamic_closing
              * @enum {string}
              */
             template: "implicit_dynamic_closing" | "static_welt_followability" | "static_otr_followability";
+            holding?: components["schemas"]["HoldingForce-Input"];
             /**
              * Thickness
              * @default 1
@@ -1423,13 +1441,14 @@ export interface components {
              * @default door_only
              * @enum {string}
              */
-            mode: "door_only" | "body_then_door" | "welt_followability" | "otr_followability";
+            mode: "door_only" | "body_then_door" | "holding_force" | "welt_followability" | "otr_followability";
             /**
              * Template
              * @default implicit_dynamic_closing
              * @enum {string}
              */
             template: "implicit_dynamic_closing" | "static_welt_followability" | "static_otr_followability";
+            holding: components["schemas"]["HoldingForce-Output"];
             /**
              * Thickness
              * @default 1
@@ -2143,6 +2162,63 @@ export interface components {
         HTTPValidationError: {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
+        };
+        /** HoldingForce */
+        "HoldingForce-Input": {
+            /**
+             * Withdrawal Stroke
+             * @default 12
+             */
+            withdrawal_stroke: number;
+            /**
+             * Withdrawal Duration
+             * @default 1
+             */
+            withdrawal_duration: number;
+            /**
+             * Transverse
+             * @default free
+             * @enum {string}
+             */
+            transverse: "free" | "guided";
+        };
+        /** HoldingForce */
+        "HoldingForce-Output": {
+            /**
+             * Withdrawal Stroke
+             * @default 12
+             */
+            withdrawal_stroke: number;
+            /**
+             * Withdrawal Duration
+             * @default 1
+             */
+            withdrawal_duration: number;
+            /**
+             * Transverse
+             * @default free
+             * @enum {string}
+             */
+            transverse: "free" | "guided";
+        };
+        /** HoldingWalls */
+        HoldingWalls: {
+            /**
+             * Base
+             * Format: uuid
+             */
+            base: string;
+            /** Strokes */
+            strokes: [
+                [
+                    number,
+                    number
+                ],
+                [
+                    number,
+                    number
+                ]
+            ][];
         };
         /**
          * HyperelasticLaw
@@ -2911,7 +2987,7 @@ export interface components {
              * @default compression
              * @enum {string}
              */
-            simulation: "compression" | "welt_followability" | "otr_followability";
+            simulation: "compression" | "holding_force" | "welt_followability" | "otr_followability";
             /** Name */
             name: string;
             /**
@@ -5112,6 +5188,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    holding_walls_api_projects__pid__holding_walls_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pid: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["HoldingWalls"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Revision"];
                 };
             };
             /** @description Validation Error */

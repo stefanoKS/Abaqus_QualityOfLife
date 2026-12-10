@@ -322,6 +322,10 @@ def _metadata(project, nodes, ws, panel, fixture=None, body=None, assessments=No
 
 
 def write_metadata(project, mesh, job_dir, fixture=None):
+    if project.is_holding:
+        from .holding import metadata
+        write_json(Path(job_dir) / "result-metadata.json", metadata(project, mesh, fixture))
+        return
     if project.is_followability:
         if project.is_otr:
             from .otr import metadata

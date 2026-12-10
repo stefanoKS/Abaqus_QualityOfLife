@@ -502,6 +502,12 @@ def evaluate(rid):
                 welt.base_edges(setup)
         except ValueError as exc:
             findings.append(finding("otr.path_invalid" if setup.is_otr else "welt.path_invalid", "mesh", BLOCKER, {"detail": str(exc)}))
+    if setup.is_holding:
+        from packages.engineering.holding import validate_setup
+        try:
+            validate_setup(setup)
+        except ValueError as exc:
+            findings.append(finding("holding.invalid", "components", BLOCKER, {"detail": str(exc)}))
     for entry in role_issues:
         code = entry["code"]
         severity = BLOCKER
@@ -956,6 +962,8 @@ def _document(revision, setup, findings, counts, latest_run, head_id, assembly=N
                  "steps": [{"id": name.lower(), "name": name, "role": "seal"} for name in names]}
     else:
         steps = step_plan(setup.components, setup.edges, setup.faces)
+        if setup.is_holding:
+            steps.update(mode="holding_force", steps=[{"id": n.lower(), "name": n, "role": "door"} for n in ("Insertion", "Withdrawal")])
     geometry_ready = (
         bool(setup.faces)
         and bool(roles)

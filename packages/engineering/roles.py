@@ -31,7 +31,7 @@ def component_instances(project):
     curves = {edge.component for edge in project.edges}
     mapping = {}
     for role, prefix in ((SEAL, "WS"), (DOOR, "PANEL"), (BODY, "BODY")):
-        if role == BODY and project.analysis.mode != BODY_THEN_DOOR:
+        if role == BODY and project.analysis.mode not in (BODY_THEN_DOOR, "holding_force"):
             continue
         ids = solids if role == SEAL else curves
         participants = [c for c in project.components if c.role == role and c.id in ids]
@@ -44,7 +44,7 @@ def multi_instances(project):
     if project.schema_version < 4:
         return {}
     instances = component_instances(project)
-    return instances if any(name.endswith("-2") for name in instances.values()) else {}
+    return instances if project.is_holding or any(name.endswith("-2") for name in instances.values()) else {}
 
 
 def counts(components: Iterable, edges: Iterable, faces: Iterable) -> dict[str, int]:

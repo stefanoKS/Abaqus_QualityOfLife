@@ -58,6 +58,10 @@ function setupSteps(setup: Revision['setup'] | null): StepPlan[] {
   if (!setup) return []
   if (setup.formulation === 'otr_followability') return ['Seating', 'Followability'].map(name => ({ name, role: null, duration: 1 }))
   if (setup.formulation === 'welt_followability') return [{ name: 'Followability', role: null, duration: 1 }]
+  if (setup.analysis?.mode === 'holding_force') return [
+    { name: 'Insertion', role: 'door', duration: setup.motion.duration },
+    { name: 'Withdrawal', role: 'door', duration: setup.analysis.holding.withdrawal_duration },
+  ]
   if (setup.analysis?.mode === 'body_then_door') {
     return [
       { name: 'Body seating', role: 'body', duration: setup.motion.body.duration },

@@ -421,11 +421,18 @@ class MeshSpec(Model):
     resample: bool = False
 
 
+class HoldingForce(Model):
+    withdrawal_stroke: Annotated[float, Field(gt=0, le=10000)] = 12
+    withdrawal_duration: Positive = 1.0
+    transverse: Literal["free", "guided"] = "free"
+
+
 class Analysis(Model):
     # Legacy door-only is the default so every historical revision keeps its
     # exact meaning. Version-4 setups derive this from the assigned roles.
-    mode: Literal["door_only", "body_then_door", "welt_followability", "otr_followability"] = "door_only"
+    mode: Literal["door_only", "body_then_door", "holding_force", "welt_followability", "otr_followability"] = "door_only"
     template: Literal["implicit_dynamic_closing", "static_welt_followability", "static_otr_followability"] = "implicit_dynamic_closing"
+    holding: HoldingForce = Field(default_factory=HoldingForce)
     # Solver plane-stress thickness. It is fed to *Solid Section and the surface
     # interaction data and is never the reporting width.
     thickness: Positive = 1
@@ -526,6 +533,10 @@ class Project(Model):
     extrusion: Extrusion = Field(default_factory=Extrusion)
     analysis: Analysis = Field(default_factory=Analysis)
     source: Source
+
+    @property
+    def is_holding(self):
+        return self.analysis.mode == "holding_force"
 
     @property
     def is_welt(self):
@@ -704,7 +715,8 @@ class Project(Model):
             # The step sequence is derived from the assigned roles. An
             # incomplete or duplicated assignment stays door-only and becomes a
             # readiness finding instead of a partially built analysis.
-            self.analysis.mode = derive_mode(self.components, self.edges, self.faces)
+            if not self.is_holding:
+                self.analysis.mode = derive_mode(self.components, self.edges, self.faces)
             # Keep the legacy Y component readable for older consumers while the
             # prescribed motion itself resolves from angle/stroke.
             door = motion_policy.resolve(self.motion, self.schema_version)

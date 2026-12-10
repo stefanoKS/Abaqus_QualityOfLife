@@ -63,6 +63,9 @@ export function AssemblyTree({
         const edges = project.edges.filter((e) => e.component === component.id)
         const open = expanded.includes(component.id)
         const label = componentLabel(component)
+        const roleKey = project.analysis.mode === 'holding_force' && component.role === 'moving_panel'
+          ? 'holding.panel' : project.analysis.mode === 'holding_force' && component.role === 'vehicle_body'
+            ? 'holding.wall' : ROLE_KEYS[component.role] ?? 'role.unassigned'
         return (
           <div key={component.id}>
             <div className={'tree-row ' + (currentComponent === component.id || selectedComponents?.includes(component.id) ? 'current' : '')}>
@@ -115,13 +118,13 @@ export function AssemblyTree({
                   <button
                     type="button"
                     className="tree-item"
-                    aria-label={label + ' · ' + t(ROLE_KEYS[component.role] ?? 'role.unassigned')}
+                    aria-label={label + ' · ' + t(roleKey)}
                     onClick={(event) => onPick('component', component.id, component.id, event.ctrlKey || event.metaKey)}
                   >
                     <Box />
                     <span className="tree-label">{label}</span>
                     <span className="tree-role">
-                      {t(ROLE_KEYS[component.role] ?? 'role.unassigned')}
+                      {t(roleKey)}
                     </span>
                   </button>
                   <button

@@ -1,5 +1,23 @@
 # Engineering validation
 
+## Holding-force workflow · 10 December 2026
+
+The supplied METAL_34_04_030_07.inp was inspected locally, not solved or uploaded. New holding models use 2D plane stress, a bonded internal metal material region when supplied, a moving rigid insertion panel and two fixed straight retaining walls. They preserve the deformed state from Insertion into Withdrawal and release only the insertion-only weatherstrip fixture. Free transverse panel motion matches the reference; guided motion is an explicit alternative. Global RP history components are requested explicitly even for an oblique insertion axis ([Abaqus NODE OUTPUT](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEKEYRefMap/simakey-r-nodeoutput.htm)). Named panel/seal, wall/seal and self-contact pairs use independently editable coefficients; all default to 0.7.
+
+Two licensed **synthetic** channel runs used the normal API → worker → Abaqus/Standard 2026 → extractor path, one CPU, N–mm–s–tonne, 1 mm plane-stress thickness, 100 mm reporting width, elastic synthetic rubber (E=5 MPa, nu=0.45, density=1e-9 tonne/mm³), 0.5 mm target mesh and 4 mm insertion/withdrawal over 1 s each. These synthetic cases did not contain the supplied metal section.
+
+| Case | Run | Mesh | Deck | Maximum recorded withdrawal reaction |
+|---|---|---|---|---|
+| Global +X insertion, transverse free | e52d5ce4-370b-4a2d-bda5-231e65c028f4 | 2557349d-bb6b-46a6-a8dd-619abd057da9 | fade413a-276f-4f36-8654-c02608add7dd | 1.367728785 N at 0.160000086 mm withdrawal |
+| 30° insertion, transverse free, separately remeshed | 3a278913-f2c1-418d-973e-d12ef8454dac | 0486e418-891a-47cf-9f5b-61123541a463 | b53a112b-9392-4311-80e2-5c4e36fee338 | 1.327431687 N at 0.159999954 mm withdrawal |
+
+Both solves and extractions succeeded, each publishing 102 frames and 102 history rows (51 per step), ending at 2 s. Independent read-only ODB inspection matched all published U1/U2/RF1/RF2 history samples exactly (maximum difference 0). Wall displacement stayed below 1e-12 mm. The temporary fixture remained fixed in Insertion, then moved up to 0.209168449 mm / 0.212601262 mm in Withdrawal, confirming release. At the +X peak, PANEL-1 RP RF1 was -0.01367728785 N, projected along -X and multiplied by 100/1; final withdrawn force was zero. At 30°, peak global RP reactions were RF1=-0.01149589568 N and RF2=-0.006637158338 N, projected along (-cos30°, -sin30°). Native energy histories are requested in the ODB. Artifacts remain under local ignored holding-native directories; none are committed.
+
+The final Chromium build reopened the native +X result, selected Withdrawal initially and displayed the measured peak and displacement. Switching curves preserved that withdrawal peak, and Japanese labels rendered correctly.
+
+These are solver execution and extraction checks. The separately remeshed rotated case differs in peak by about 2.95%; it is not a mesh-invariance or numerical-convergence claim. Mesh/rate/output-sampling sensitivity and physical correlation remain unassessed. The license-free bonded-region regression checks shared rubber/metal interface nodes and distinct solid sections.
+
+
 ## NONAME_47 automatic DWG repairs · 7 December 2026
 
 The supplied DWG (SHA-256 prefix `47ae434fa43a`) originally failed at handles `F9` and `FF`. Native import shortened line `F9` by 0.021249953 mm to meet the existing endpoint of arc `FF`. Arc `110` was isolated in its decoded placement. Its recorded OCS center and angles matched the two free endpoints of the same outline at lines `F9` and `10D`. The restored arc moved its endpoints by at most 1.702380944 mm without changing radius or sweep. Import with guide detection both off and on recovered 38 curves, one filled region, two cavities, zero open chains and 120.5361303 mm² of material. The source contains no rigid panel profiles.
