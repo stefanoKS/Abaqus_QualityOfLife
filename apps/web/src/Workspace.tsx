@@ -346,12 +346,23 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
   const [wallEditing, setWallEditing] = useState(false)
   const [wallStart, setWallStart] = useState<[number, number] | null>(null)
   const [wallHover, setWallHover] = useState<[number, number] | null>(null)
-  const [wallStrokes, setWallStrokes] = useState<WallStroke[]>(() => {
+  function savedWalls(): WallStroke[] {
     const vertices = new Map(p.vertices.map(v => [v.id, v.xyz]))
     return p.edges.filter(e => ['holding-wall-1', 'holding-wall-2'].includes(e.component)).map(e => ({
       a: vertices.get(e.start)!.slice(0, 2) as [number, number], b: vertices.get(e.end)!.slice(0, 2) as [number, number],
     }))
-  })
+  }
+  const [wallStrokes, setWallStrokes] = useState<WallStroke[]>(savedWalls)
+  function cancelWalls() {
+    setWallStrokes(savedWalls()); setWallStart(null); setWallHover(null)
+    setWallActive(false); setWallEditing(false)
+  }
+  function undoWallPoint() {
+    setWallActive(true); setWallHover(null)
+    if (wallStart) { setWallStart(null); return }
+    const previous = wallStrokes[wallStrokes.length - 1]
+    if (previous) { setWallStrokes(wallStrokes.slice(0, -1)); setWallStart(previous.a) }
+  }
   function placeWall(point: [number, number]) {
     if (!wallStart) { setWallStart(point); return }
     if (Math.hypot(point[0] - wallStart[0], point[1] - wallStart[1]) < 1e-6) return
@@ -2324,7 +2335,7 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               }
               onCutPoint={wallActive ? placeWall : placeCutPoint}
               onCutHover={wallActive ? setWallHover : setCutHover}
-              onCutCancel={wallActive ? () => { setWallActive(false); setWallStart(null) } : resetCut}
+              onCutCancel={wallEditing ? cancelWalls : resetCut}
               guide={null}
               diagnostics={assemblyDiagnostics}
             />}
@@ -2454,9 +2465,9 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               )}
               {stage === 'components' && (
                 <>
-                  {holding && <HoldingWalls strokes={wallStrokes} setStrokes={s => { setWallStrokes(s); setWallEditing(true) }} active={wallActive}
-                    disabled={!!locked || busy || cutBusy} start={() => { resetCut(); setWallStrokes([]); setWallStart(null); setWallEditing(true); setWallActive(true) }}
-                    cancel={() => { setWallActive(false); setWallEditing(false); setWallStart(null) }} apply={() => execute(applyWalls)} />}
+                  {holding && <HoldingWalls strokes={wallStrokes} setStrokes={s => { setWallStrokes(s); setWallEditing(true) }} active={wallActive} editing={wallEditing} hasStart={!!wallStart} undo={undoWallPoint}
+                    disabled={!!locked || busy || cutBusy} start={() => { resetCut(); setWallStrokes([]); setWallStart(null); setWallHover(null); setWallEditing(true); setWallActive(true) }}
+                    cancel={cancelWalls} apply={() => execute(applyWalls)} />}
                   <h2>
                     {bulk ? t('components.selectedCount', { count: selectedParts.length }) : face
                       ? face.name

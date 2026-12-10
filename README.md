@@ -28,6 +28,8 @@ If the update changes Python requirements or the npm lockfile, refresh the affec
 
 Double-click `create-abaqus-lite-shortcut.cmd` once to build `Abaqus-Lite.exe` and add **Abaqus-Lite** to your Windows desktop. The shortcut starts the workbench and checks the current branch’s configured GitHub upstream. It applies fast-forward updates, preserves local edits, and uses the local checkout when offline. If an analysis is active, the launcher keeps that session open. Open the shortcut again after the analysis finishes to apply the update. `Abaqus-Lite.exe --no-update` starts directly from disk.
 
+The shortcut follows the configured upstream; it does not switch branches or repositories. A client tracking `origin/main` only receives commits published to that repository’s `main`. A shortcut to the batch file needs `--update`, and a browser bookmark never updates the checkout. If the EXE still opens an older version, let jobs finish and inspect the launcher console for a deferred update or fetch/merge error. In the client checkout, `git branch -vv` shows the tracked branch and `git remote -v` shows the repository. Missing Git, offline/authentication failures, conflicting local edits, or a diverged branch leave the local version in place; the updater never force-resets client changes. Recreate an old shortcut with `create-abaqus-lite-shortcut.cmd` after updating the checkout.
+
 You can also double-click **`start-abaqus-qol.cmd`**. With Python 3.11+ and Node.js
 installed, the first launch creates the repository environment, installs the pinned dependencies,
 builds the browser bundle, starts the workbench and its worker, waits until `/api/health` reports

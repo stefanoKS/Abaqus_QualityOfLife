@@ -775,7 +775,16 @@ and restore.
 
 Create a **2D holding force** model and import the DWG/DXF section containing the weatherstrip and insertion panel. Keep the internal metal as a bonded material region of the weatherstrip; assign its own material with the existing partition/material tools. Assign the open rigid profile the **Insertion panel** role.
 
-In Components, choose **Draw two walls** and click the two endpoints of each retaining wall. Review or edit their XY coordinates, then choose **Apply retaining walls**. Walls must leave the panel opening clear and must not cross each other or the weatherstrip material. Applying a wall edit creates a revision and invalidates the mesh.
+In **Components → Retaining walls**, use **four clicks, then Apply**:
+
+1. Choose **Draw two walls**. Click on the drawing; do not drag.
+2. Click the start and end of wall 1 (clicks 1 and 2).
+3. Click the start and end of wall 2 (clicks 3 and 4). The prompt tells you which point comes next.
+4. Review both lines and choose **Apply retaining walls**. Until you apply, they are only a preview.
+
+The small diagram shows two separate walls with an opening between them for the insertion panel. Use the actual drawing dimensions; do not cross the rubber, the panel or the other wall. **Undo last point** removes one click. **Cancel changes** restores the saved walls. **Redraw both walls** starts a replacement preview.
+
+For precision, expand **Adjust exact coordinates (optional)**. A vertical wall has equal Start X and End X; a horizontal wall has equal Start Y and End Y. Coordinates are in mm. Apply after editing. Walls stay fixed in both simulation steps. Applying a wall edit creates a revision and requires a new mesh.
 
 Generate the mesh, then select the **Insertion-only restraint** nodes in Mounting. Those weatherstrip nodes are held during Insertion and released during Withdrawal; both rigid walls stay fixed. Contact uses separate panel–weatherstrip, wall–weatherstrip and self-contact coefficients (initially 0.7).
 

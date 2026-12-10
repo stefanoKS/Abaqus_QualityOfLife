@@ -1,3 +1,11 @@
+## Retaining-wall drawing guide and main delivery · 10 December 2026
+
+Components now explains retaining walls as four endpoint clicks followed by Apply, with a schematic matching the insertion-gap layout, live click-number/start-end prompts, Undo last point, and optional exact XY coordinates. The illustrated help collapses when drawing starts so the prompt remains near the actions. Cancel restores saved walls, including after starting a replacement; edits remain previews until Apply. Both languages and user guides explain vertical/horizontal coordinate alignment and fixed-wall behavior.
+
+Verified 66 targeted Python tests (startup/updater, holding geometry and submission preflight), both holding browser acceptance cases, TypeScript, production build, translation parity (1,364 keys), encoding and diff checks. Browser coverage includes all four prompts, undo during and after drawing, cancel without creating a revision, saved state, Japanese guidance and native-result reopen. Release a09317aa6f48 is built; production was not restarted. No new solver run or engineering formulation change. The preceding full Python suite remains the 617-pass preflight baseline.
+
+Client update review: Abaqus-Lite.exe passes --update and follows the checkout's configured upstream. The updater code already present on origin/main matches the current implementation. Main had remained at f3e2ef1 while the workflow commits were on codex/holding-force-workflow; clients tracking main could not receive those commits. The user explicitly requested publishing to main. README now explains upstream checks and offline/authentication/local-conflict/busy-session deferral. The remote client was not accessed; if it remains old after main publication, inspect its launcher console, git branch -vv and git remote -v.
+
 ## Simulation preflight and failure diagnosis · 10 December 2026
 
 Holding readiness and deck preparation now share initial rigid-wall intersection checks, including reopened models. The sampled rigid panel profile is swept continuously over the full insertion/withdrawal displacement range. Guided contact with a retaining wall is a blocker; the same nominal path with free transverse motion is a conditional warning, not a prediction of its contact-driven trajectory.
