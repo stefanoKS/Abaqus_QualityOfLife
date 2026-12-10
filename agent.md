@@ -1,3 +1,13 @@
+## Multipartition holding material selection · 11 December 2026
+
+The supplied NONAME_3 section imports as one seal with two adjacent rubber regions and one enclosed outline, plus a separate open insertion panel (3 faces, 84 edges). Existing nesting detection conservatively marks the insert as an unfilled cavity; existing material assignment already fills it and produces conforming interfaces. Added a visible Materials → Material region selector listing every seal face, including unfilled enclosed faces, assigned card names and assignment status. Choosing a row switches to individual face selection and turns off box selection. Bilingual guidance explains sponge/solid-rubber/metal assignment and cavity-versus-insert behavior. No automatic material-grade inference, topology rewrite or solver change.
+
+Verification: 60 Python tests passed, 3 skipped (holding, geometry and DWG suites). All 3 holding browser tests passed, including separate three-card assignment, shared interface nodes, three deck sections, saved-state reopening and Japanese help. Typecheck, translation parity (1,370 keys), encoding and production compilation passed; release publication initially encountered a transient Windows rename error and succeeded on retry (f008de1a6634). Full regression suite not rerun.
+
+The actual Downloads DWG was independently decoded and meshed locally at 0.5 mm with clearly synthetic verification cards and provisional walls/fixture: 1,393 nodes, 1,378 elements, 14 shared sponge/rubber interface nodes and 148 shared rubber/metal interface nodes. All nodes on every shared CAD edge belong to both adjacent regions. A holding deck contains three solid sections without tie constraints. These artifacts stay local. No new licensed solve or force-accuracy claim; the user’s actual sponge/solid grades and final walls/fixture remain to be specified. The existing saved model and submitted evidence were not changed. Production was not restarted.
+
+Next executable slice: obtain the user’s sponge and solid-rubber library grades, apply the three materials to NONAME_3, confirm physical retaining walls and temporary fixture, then run licensed holding verification and force/energy sensitivity.
+
 # Abaqus QOL release status
 
 ## Holding failure correction and mesh strategy · 10 December 2026

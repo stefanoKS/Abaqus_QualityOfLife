@@ -775,6 +775,10 @@ and restore.
 
 ## Holding force
 
+For a multipartition seal, open **Materials → Material region**. Every detected seal region is listed, including enclosed outlines. Select the top-left region and its sponge card, the remaining rubber region and its solid-rubber card, then the enclosed insert and its metal card. Selecting a region switches to individual-region picking and highlights its boundary. An enclosed region starts unfilled because an outline alone cannot distinguish an insert from a void; assigning a material fills it. Filled neighboring regions share mesh nodes and remain one bonded weatherstrip. Use the assigned material names in the region list to review every region before meshing. This also works on an already imported model; reimport is unnecessary.
+
+
+
 Create a **2D holding force** model and import the DWG/DXF section containing the weatherstrip and insertion panel. Keep the internal metal as a bonded material region of the weatherstrip; assign its own material with the existing partition/material tools. Assign the open rigid profile the **Insertion panel** role.
 
 In **Components → Retaining walls**, use **four clicks, then Apply**:

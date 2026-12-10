@@ -543,6 +543,11 @@ export const en: Dictionary = {
   'partition.error.invalid_result': 'The cut produces an invalid region contour.',
   'partition.error.unsupported_curve':
     'This boundary curve cannot be split safely. Periodic or unclamped splines are not supported.',
+  'materials.regionPicker': 'Material region',
+  'materials.enclosedUnfilled': 'Enclosed region (unfilled)',
+  'materials.unassignedRegion': 'Material not assigned',
+  'materials.partitionHelp': 'Select each region and assign its material. Partitions within one weatherstrip can use different sponge, solid rubber and metal cards.',
+  'materials.enclosedHelp': 'An enclosed outline may be a void or an insert. Assign a material to fill it (for example, metal); leave it unassigned for a cavity. Filled regions share bonded mesh nodes with the surrounding material.',
   'materials.cavity': 'Cavity (unfilled)',
   'materials.unassigned': 'Unassigned',
   'materials.cardVersion': 'Card version',

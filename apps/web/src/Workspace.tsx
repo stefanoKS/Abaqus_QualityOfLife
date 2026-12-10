@@ -2790,6 +2790,31 @@ export default function Workspace({ initial, locked, startSaveAs, notify }: Prop
               )}
               {stage === 'materials' && (
                 <>
+                  <label>
+                    {t('materials.regionPicker')}
+                    <select
+                      data-testid="material-region-picker"
+                      value={materialFaces.length === 1 ? firstMaterialFace.id : ''}
+                      onChange={(event) => {
+                        setMode('face')
+                        setBoxComponents(false)
+                        selectMaterialRegions('face', [event.target.value], 'replace')
+                      }}
+                    >
+                      <option value="">{t('materials.select')}</option>
+                      {p.faces.filter(f => p.components.some(c => c.id === f.component && c.role === 'seal')).map(f => (
+                        <option key={f.id} value={f.id}>
+                          {p.components.find(c => c.id === f.component)?.alias || p.components.find(c => c.id === f.component)?.name}
+                          {' · '}{f.name}{' · '}
+                          {p.materials.find(m => m.id === f.material)?.name ?? t(f.cavity ? 'materials.enclosedUnfilled' : 'materials.unassignedRegion')}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <p className="hint">{t('materials.partitionHelp')}</p>
+                  {materialFaces.some(f => f.cavity) && (
+                    <p className="hint" data-testid="material-enclosed-help">{t('materials.enclosedHelp')}</p>
+                  )}
                   <h2>{materialFaces.length > 1 ? t('materials.regionCount', { count: materialFaces.length })
                     : firstMaterialFace?.name ?? t('materials.select')}</h2>
                   {firstMaterialFace && (

@@ -1,5 +1,15 @@
 # Engineering validation
 
+## Multipartition supplied section preparation · 11 December 2026
+
+Read-only inspection of saved revision a8c66c6d-c0da-4df8-9cc0-859016e97a5a found two material regions and one unfilled enclosed face in one seal, plus one insertion panel, with no material cards or retaining walls yet and no submitted run for this revision. The current Downloads NONAME_3.dwg has a different file digest from that saved import; fresh decoding independently found the same region/edge counts and three-region layout. No historical artifact was overwritten.
+
+Local fresh-DWG topology verification used synthetic sponge, solid-rubber and elastic-metal cards, 0.5 mm target mesh, provisional vertical walls at x=-13 mm (y=2.7..6 and -8..0.8 mm) and a provisional edge-derived fixture. It generated 1,393 nodes / 1,378 elements; all shared-edge nodes were present in both neighboring material regions: 14 at sponge/rubber and 148 at rubber/metal. The holding deck emitted three solid sections within one seal part and no tie constraints. Local evidence is under .local/noname3-verification (check.py, mesh.json, verification-setup.json, summary.json, analysis.inp). No solver execution or extraction was performed. Provisional inputs must not be represented as the user's final physical setup; actual rubber grades, walls and fixture remain outstanding.
+
+The synthetic browser regression imports adjacent partitions plus an enclosed insert, assigns three independent library cards through the region selector, prepares a mesh and holding deck through the normal API/worker, checks shared nodes and all three solid sections, then reopens the saved assignments. All three holding browser cases passed; 60 targeted Python tests passed with 3 skips. These establish workflow/topology behavior, not numerical sensitivity or physical correlation.
+
+
+
 ## Holding contact failure and recovery · 10 December 2026
 
 Latest supplied-model run 12fb06da-0320-47de-a518-449a3160dd53 failed at Withdrawal local 0.4 s, total 1.4 s. The terminal error was the increment-attempt limit; earlier trials showed excessive distortion. The final iterations oscillated contact near WS-1:199–200 at the rubber lip/rigid corner. Five elements were initially flagged distorted by Abaqus. The new initial-angle heuristic flags 22 elements, including those five; it is not an Abaqus CHECK replacement or a proven causal diagnosis.
