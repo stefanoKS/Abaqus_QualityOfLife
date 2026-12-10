@@ -63,6 +63,7 @@ def test_step_restraint_release_and_reference_history(tmp_path):
     assert "PANEL_1_RP, 1, 1, 0.5" in insertion
     assert "PANEL_1_RP, 1, 1, 0" in withdrawal
     for phase in (insertion, withdrawal):
+        assert "0.0001, 1, 1e-13, 0.001" in phase
         assert "*Boundary, op=NEW" in phase
         assert "PANEL_1_RP, 2, 2" not in phase
         assert "PANEL_1_RP, 6, 6" in phase

@@ -562,6 +562,8 @@ def _build(p, faces_at_edge, excluded=()):
         if measured["worst"] <= BOUNDARY_TOLERANCE:
             record["outcome"] = "accepted"
             produced["boundary"] = measured
+            from .mesh_quality import audit
+            produced["meshing"]["quality"] = audit(produced)
             if attempt_number > 1:
                 attempts.append(record)
                 produced["meshing"]["attempts"] = attempts

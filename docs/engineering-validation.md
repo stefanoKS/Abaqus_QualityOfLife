@@ -1,5 +1,16 @@
 # Engineering validation
 
+## Holding contact failure and recovery · 10 December 2026
+
+Latest supplied-model run 12fb06da-0320-47de-a518-449a3160dd53 failed at Withdrawal local 0.4 s, total 1.4 s. The terminal error was the increment-attempt limit; earlier trials showed excessive distortion. The final iterations oscillated contact near WS-1:199–200 at the rubber lip/rigid corner. Five elements were initially flagged distorted by Abaqus. The new initial-angle heuristic flags 22 elements, including those five; it is not an Abaqus CHECK replacement or a proven causal diagnosis.
+
+A normal isolated API → worker → Abaqus/Standard 2026 → extractor comparison at 0.25 mm (mesh 13071663-23ec-4f26-888a-c373713c7d4e, deck 3289da46-0212-4738-8b55-970290a065bd, run b279e570-ccc6-4e32-81b2-9b967055ccc1) failed earlier, at Insertion 0.8 s. Its nine fixture nodes were mapped to distinct nodes, max displacement 0.048347 mm, so this was not perfectly isolated from fixture discretization.
+
+The unchanged 0.5 mm mesh with maximum increment 0.001 s completed both one-second steps (mesh 4ec95ea1-cbd6-4d17-8be8-4e967246425f, deck e34aac39-1187-40d8-934f-3780fc72e769, run f429676e-e123-4ce0-ab43-eae297e3f5db). Native status reports success; extraction succeeded with 102 frames ending at Withdrawal local 1 s / total 2 s. Nodes and element connectivity match the original exactly, and fixture mapping displacement is zero for all nine points. Materials, friction, 12 mm strokes, durations, free transverse motion and wall geometry are unchanged. The current writer reproduces the successful archived deck text exactly. It now caps new holding steps at duration/1000 (initial increment no larger than that), retaining automatic cutbacks and the original minimum increment.
+
+These runs used the user's supplied setup, not a manufactured geometry; the local harness retained its older synthetic filename/job-name prefix. The recovered portable file is saved locally as Holding-force-recovered-f429676e.aqresult. All source/native evidence remains local, with the original failed run intact. This establishes execution/extraction success for this case, not force convergence, quasi-static adequacy, energy balance, physical correlation or an almost-always success rate.
+
+
 ## Preflight and archived failure replay · 10 December 2026
 
 Read-only inspection found terminal increment-convergence errors in archived synthetic OTR jobs fbd8a4c8-bcdc-4230-bc5a-eefbacf4903a, d1341611-0fb4-4aef-a569-bdc4d2451fbe, b91d5c1e-1ddf-4b6c-8841-b46c9e55ba06 and 987d8478-eb72-40a3-8c88-870062d72f9d. The new failure classifier identifies all four as convergence failures even with a nonzero launcher exit. The tails show repeated cutbacks and displacement-correction/convergence failures; they do not uniquely determine the physical cause. The older Welt e97c65f8-18ca-48d0-a0f5-5f15c3e4c8e6 data file reported contact outside model data; current writers already place it in model data.

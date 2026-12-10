@@ -1,3 +1,11 @@
+## Holding failure correction and mesh strategy · 10 December 2026
+
+Diagnosed the latest supplied holding run: terminal contact convergence failure after earlier distortion warnings. Global 0.25 mm refinement failed earlier; original 0.5 mm topology with maximum increment 0.001 s completed both steps and extracted 102 frames at 2 s. New holding decks cap the maximum increment at duration/1000; original submitted decks stay immutable. The writer reproduces the successful experiment exactly.
+
+Added per-element initial-angle audit metadata and bilingual pre-run review warnings, and corrected terminal error precedence. The [mesh robustness design](holding-mesh-strategy.md) specifies feature sizing, contact refinement, quality gates and bounded sensitivity trials; adaptive remeshing/datacheck orchestration remain proposed, not implemented. No universal success or force-accuracy claim.
+
+Verification: targeted Python suites passed 69 tests, 35 tests (one skip), and 39 tests respectively; these selections overlap. Both holding browser checks passed. Typecheck/build, translation parity (1,365 keys), encoding and diff checks passed. Frontend release dcab2ce798ef is built. The full suite was not rerun in this slice. Production was not restarted.
+
 ## Retaining-wall drawing guide and main delivery · 10 December 2026
 
 Components now explains retaining walls as four endpoint clicks followed by Apply, with a schematic matching the insertion-gap layout, live click-number/start-end prompts, Undo last point, and optional exact XY coordinates. The illustrated help collapses when drawing starts so the prompt remains near the actions. Cancel restores saved walls, including after starting a replacement; edits remain previews until Apply. Both languages and user guides explain vertical/horizontal coordinate alignment and fixed-wall behavior.

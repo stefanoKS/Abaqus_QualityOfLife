@@ -19,6 +19,12 @@ RULES = (
 
 
 def failure_message(text, exit_code):
+    # A warning during a rejected trial is not the terminal cause. Report an
+    # explicit cutback-limit error first, retaining distortion as contributing evidence.
+    if re.search(r"\*{3}\s*ERROR:\s*(?:TOO MANY ATTEMPTS|TIME INCREMENT REQUIRED IS LESS|TOO MANY INCREMENTS)", text, re.I):
+        advice = next(advice for code, _, advice in RULES if code == "convergence")
+        extra = " Earlier iterations also reported element distortion." if re.search(r"excessive(?:ly)? distort", text, re.I) else ""
+        return "[solver.convergence] " + advice + extra + " Evidence: increment convergence limit reached."
     for code, pattern, advice in RULES:
         match = re.search(pattern, text, re.I)
         if match:

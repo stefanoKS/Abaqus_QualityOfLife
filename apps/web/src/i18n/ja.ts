@@ -1538,6 +1538,7 @@ export const ja = {
   'holding.exactCoordinates': "座標を正確に調整（任意）",
   'holding.coordinateHelp': "垂直な壁は始点Xと終点Xを同じ値にします。水平な壁は始点Yと終点Yを同じ値にします。単位はmmです。変更後は再度適用してください。",
   'holding.howToDraw': "描き方：4回クリックして適用",
+  'readiness.mesh.shape_review': "{count}個の要素の角度がメッシュ確認範囲外です。解析前に薄肉部と接触部を確認してください。細分化だけでは収束を保証できません。",
 } as const
 
 export type TranslationKey = keyof typeof ja

@@ -98,13 +98,16 @@ def write_inp(project, mesh, fixture=None):
     lines += ["*Boundary", "WSFIX, 1, 2"]
     for p in rigid:
         lines += [f"{p.rp_set}, 1, 2", f"{p.rp_set}, 6, 6"]
+    # Resolve sharp-corner sliding with at least 1000 increments per step.
+    # The former unbounded growth failed the measured holding case; keep
+    # automatic cutbacks and the submitted physical durations unchanged.
     holding = project.analysis.holding
     for name, duration, target in (
         ("Insertion", project.motion.duration, project.motion.stroke),
         ("Withdrawal", holding.withdrawal_duration, project.motion.stroke - holding.withdrawal_stroke),
     ):
         lines += [f"*Step, name={name}, nlgeom=YES, amplitude=RAMP, inc=100000, unsymm=YES",
-                  "*Dynamic", f"{deck.scalar(min(0.0001, duration / 100))}, {deck.scalar(duration)}, 1e-13",
+                  "*Dynamic", f"{deck.scalar(min(0.0001, duration / 1000))}, {deck.scalar(duration)}, 1e-13, {deck.scalar(duration / 1000)}",
                   "*Boundary, op=NEW"]
         if name == "Insertion":
             lines += ["WSFIX, 1, 2"]

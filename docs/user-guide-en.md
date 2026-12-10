@@ -1,5 +1,7 @@
 # Abaqus QOL user guide
 
+New planar meshes record an initial element-angle audit. A Mesh warning identifies how many elements need shape review before solving; it does not prove that these elements caused a failure. Inspect thin regions and contact patches. Global refinement can worsen nonlinear convergence. See the [holding mesh strategy](holding-mesh-strategy.md) for the proposed bounded comparison procedure.
+
 ## Checks before a simulation
 
 Prepare and Submit use the same saved-revision checks. Submission rechecks the reviewed deck, mesh and extraction metadata; if a file is missing or changed, prepare a new deck. Repeating an already accepted submission keeps its original job.

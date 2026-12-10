@@ -168,6 +168,11 @@ def _assembly(active, setup, findings):
         mesh = json.loads(
             (store.job_dir(active["id"]) / "mesh.json").read_text(encoding="utf-8")
         )
+        from packages.engineering.mesh_quality import audit
+        quality = (mesh.get("meshing") or {}).get("quality") or audit(mesh)
+        if quality["flagged_count"]:
+            findings.append(finding("mesh.shape_review", "mesh", WARNING,
+                                    {"count": quality["flagged_count"]}, artifact=artifact))
         result = assembly_assessment(setup, mesh)
         for issue in result.get("issues", []):
             code = CLEARANCE_FINDINGS.get(issue["code"], issue["code"])

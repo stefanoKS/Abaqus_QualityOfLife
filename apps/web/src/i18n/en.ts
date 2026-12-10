@@ -1554,4 +1554,5 @@ export const en: Dictionary = {
   'holding.exactCoordinates': "Adjust exact coordinates (optional)",
   'holding.coordinateHelp': "For a vertical wall, use the same Start X and End X. For a horizontal wall, use the same Start Y and End Y. Values are in mm; Apply again after editing.",
   'holding.howToDraw': "How to draw: four clicks, then Apply",
+  'readiness.mesh.shape_review': "{count} elements have corner angles outside the mesh review range. Inspect narrow regions and contact patches before solving. Refinement alone does not guarantee convergence.",
 }
