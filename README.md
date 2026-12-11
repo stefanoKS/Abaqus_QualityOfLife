@@ -1,5 +1,20 @@
 # Abaqus QOL
 
+[Documentation index](docs/README.md) · [Current agent handoff](agent.md)
+
+## Available simulation workflows
+
+| Model | Setup and result |
+|---|---|
+| 2D compression | Single or multiple W/S, shared panel motions, signed closing load and optional door pressure |
+| 2D holding force | Insertion and Withdrawal between two fixed retaining walls; maximum recorded signed withdrawal reaction |
+| 3D Welt W/S followability | Swept partitioned section on a prescribed base guide; deformation and change in peak section height |
+| 3D OTR W/S followability | Bonded footprint, fixed floor and moving seating wall; installed shape and change in peak height |
+
+All four reuse the material-region selector. Assign sponge, solid rubber and metal independently; leave genuine cavities unassigned. A filled enclosed insert shares interface nodes with its neighbors. Review actual grades and physical constraints before running. [English workflows](docs/user-guide-en.md) · [日本語の操作手順](docs/user-guide-ja.md)
+
+The illustrated OTR drawing example is 2D compression; it is distinct from 3D OTR followability. Historical extrusion previews remain preview-only. See the dated validation record for the cases actually exercised with Abaqus/Standard 2024 and 2026.
+
 A local engineering workbench for automotive weatherstrip sections. Open a section, select CAD
 regions and boundaries, assign materials and mounting, generate a conforming mesh and Abaqus input,
 then inspect a run's saved setup, diagnostics and frame-by-frame results.

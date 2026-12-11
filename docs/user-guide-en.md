@@ -1,5 +1,15 @@
 # Abaqus QOL user guide
 
+## Choosing a workflow
+
+Updated 11 December 2026. [Documentation index](README.md) · [日本語](user-guide-ja.md)
+
+Choose the model type before importing: **2D compression** for closing load, **2D holding force** for insertion/withdrawal resistance, **3D Welt W/S followability** for a prescribed base guide, or **3D OTR W/S followability** for a bonded footprint with floor/wall contact. The illustrated manual's OTR.dwg example is a 2D compression case, not the 3D OTR model.
+
+All four use **Materials → Material region**. Select each sponge, solid-rubber or metal region and assign its actual library card. Enclosed outlines may initially appear as unfilled cavities: assign a card only when the outline represents an insert. Leave real cavities empty. After changing filled regions, regenerate the mesh and review the fixture; do not reuse node labels from the previous mesh.
+
+The latest holding convergence correction caps new step increments; it does not guarantee a successful or accurate force prediction. Mesh-quality warnings need review. Keep solver completion, extraction success and engineering sensitivity/correlation separate. Historical sample grades, wall coordinates and force values are specific to their examples.
+
 New planar meshes record an initial element-angle audit. A Mesh warning identifies how many elements need shape review before solving; it does not prove that these elements caused a failure. Inspect thin regions and contact patches. Global refinement can worsen nonlinear convergence. See the [holding mesh strategy](holding-mesh-strategy.md) for the proposed bounded comparison procedure.
 
 ## Checks before a simulation

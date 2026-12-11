@@ -1,5 +1,13 @@
 # Migration, backup, recovery and rollback
 
+## Holding and OTR compatibility
+
+Holding is stored as plane-stress geometry with analysis mode holding_force; OTR uses otr_followability. Preserve those identities, retaining-wall geometry, material versions, fixture metadata and step names when reopening portable files. Do not reinterpret the historical 2D OTR drawing example as a 3D OTR model.
+
+New holding decks use the duration/1000 maximum-increment cap. Reopening a historical run must retain its original deck and step controls. A new experiment needs an editable revision and newly prepared deck; never rewrite archived evidence to match current defaults. Material insert/cavity changes can invalidate mesh compatibility, and reviewed FE labels must not transfer to a different mesh digest.
+
+A build identifier in a handoff does not identify the live server. Inspect /api/health and the owning data directory before maintenance; allow active jobs to finish. Keep recovery, re-extraction and portable-file publication distinct. The documentation refresh itself performs no migration or production restart.
+
 ## Welt model and result compatibility
 
 A new model defaults to 2D compression. Selecting 3D Welt at creation saves the dedicated formulation and path parameters. Old plane-stress and extrusion-preview files reopen in their saved formulations. Changing Welt path or mesh inputs requires a new swept mesh and regenerates its base constraint. Earlier Welt revisions without `extrusion.axial_size` keep their subdivision count and mesh identity. New Welt models start with 4 mm maximum longitudinal spacing. Users may switch back to subdivision count. Opening a run starts in manual refresh mode. Reading an in-progress frame creates a temporary reader workspace and does not change recovery or retry state. A submitted run retains its original mesh, guide, deck, ODB and extracted measurements. Solve recovery, extraction retry and portable result publication use the same job states as compression.

@@ -1,5 +1,9 @@
 # Holding-force mesh robustness design
 
+Reviewed 11 December 2026. [Current handoff](../agent.md) · [Engineering evidence](engineering-validation.md) · [Documentation index](README.md)
+
+Before comparing candidates on the multipartition supplied section, confirm actual material grades, retaining walls and the temporary fixture. The later NONAME_3 mesh/deck check used provisional inputs and did not solve. Shared sponge/rubber/metal interfaces are already supported across all workflows; the outstanding work here concerns feature/contact sizing and engineering sensitivity, not adding basic material partitions.
+
 Status: initial quality evidence is implemented; adaptive candidate generation and automatic solver retries are not enabled. This design separates mesh validity, solver completion, numerical sensitivity and physical correlation. No near-100% success rate has been established.
 
 ## Observed failure

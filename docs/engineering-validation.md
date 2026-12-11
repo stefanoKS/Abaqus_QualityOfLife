@@ -1,10 +1,16 @@
 # Engineering validation
 
+## Reading this record after the documentation refresh
+
+Documentation review: 11 December 2026, source baseline 193b653. This refresh adds no solver runs, extraction measurements, numerical sensitivity or physical correlation evidence. Dated cases below retain their original scope and artifact identities. Historical .local evidence paths are workstation-local locators, not repository downloads; some are unavailable in this checkout.
+
+The latest multipartition entries establish workflow/mesh/deck preparation, including shared nodes; they do not establish a solved three-material NONAME_3 model. The supplied holding recovery establishes completion and extraction for one unchanged-mesh time-resolution correction. Earlier 2024 and later 2026 cases are separate installed-runtime evidence, not a blanket certification of every solver version or formulation. Consult the [current handoff](../agent.md) for outstanding work and the [documentation index](README.md) for operating guides.
+
 ## Multipartition preparation in compression and followability · 11 December 2026
 
 Three synthetic browser cases exercise the shared Materials region selector in compression, Welt followability and OTR followability. The imported profile has adjacent sponge/rubber regions, an enclosed metal insert and a distinct empty cavity. Each case verifies the exact material assignments, a successful API/worker mesh and deck, three material sections, shared interface nodes and persisted assignments after reload. Both swept cases verify shared nodes at every longitudinal station and C3D elements. Clearing the metal assignment changes mesh identity; regeneration excludes both the cleared insert and the original cavity. No production geometry or original simulation artifact is changed.
 
-All 3 browser cases and 54 Python tests (geometry, Welt, OTR followability, multiple components) passed. This is license-free workflow, mesh and deck evidence. No new solver/extraction run, force/energy sensitivity study or physical correlation was performed. The supplied NONAME_3 verification above remains limited to holding preparation with provisional inputs; it was not repurposed as a physical followability model.
+All 3 browser cases and 54 Python tests (geometry, Welt, OTR followability, multiple components) passed. This is license-free workflow, mesh and deck evidence. No new solver/extraction run, force/energy sensitivity study or physical correlation was performed. The supplied NONAME_3 verification in the following entry remains limited to holding preparation with provisional inputs; it was not repurposed as a physical followability model.
 
 
 
@@ -167,7 +173,7 @@ An independent NX minimum-distance check used detached copies of the native soli
 
 The raw DWG importer retained the two inner contours as filled regions and reported the exterior as open. Line `11D` retraces part of `11E` on the underside of the lip. Removing `11D` from an in-memory inventory produced one material region with two cavities and no excluded exterior curves. The resulting analytic section area was 126.4181 mm². The independent NX solid volume divided by its length gave 126.4198 mm². No drawing was overwritten.
 
-This check covers geometry, import topology and initial placement. No Abaqus job was submitted. Reproduction journals, local geometry and the [section and guide comparison](../.local/otr-reference-check/otr-cad-confirmation.png) are on the verification workstation.
+This check covers geometry, import topology and initial placement. No Abaqus job was submitted. Reproduction journals, local geometry and the section and guide comparison (local evidence: ../.local/otr-reference-check/otr-cad-confirmation.png) are on the verification workstation.
 
 ## Optional 2D contact pressure output · 4 December 2026
 
@@ -441,7 +447,7 @@ ordinates at 0 and 4 mm. The drawing header reported AC1027 and millimetres.
 The retained `9efc065a` portable result reopened at 100%. Its original extraction
 snapshot recorded Running. The validated package contains complete measurements.
 Exporting frame 25 of 26 (Closing, 0.500 s, deformation scale 1) and reopening
-the [native DWG](../.local/evidence/a22-results/Closing-9efc065a-frame25-x1.dwg)
+the native DWG (local evidence: ../.local/evidence/a22-results/Closing-9efc065a-frame25-x1.dwg)
 found one 49-vertex door polyline and two closed seal polylines of 112 and 48
 vertices. These are software geometry measurements. This delivery used no new
 licensed solve.
@@ -1064,9 +1070,9 @@ playback cadence, `motion-preview` body/door, `offset-picking`, centred `partiti
 combined isolation rerun gave 8 passed, 1 skipped and `offset-picking`, and `offset-picking` passed
 alone in 16.1 s. None is an OTR-deck or export regression.
 
-Local detail: [deck summary](../.local/evidence/otr-deck-exports/deck-summary.json),
-[Gate A OTR proof](../.local/evidence/otr-deck-exports/gate-a-otr.json),
-[acceptance log](../.local/evidence/otr-deck-exports/acceptance.log), representative downloaded CSVs
+Local detail: deck summary (local evidence: ../.local/evidence/otr-deck-exports/deck-summary.json),
+Gate A OTR proof (local evidence: ../.local/evidence/otr-deck-exports/gate-a-otr.json),
+acceptance log (local evidence: ../.local/evidence/otr-deck-exports/acceptance.log), representative downloaded CSVs
 under `.local/evidence/otr-deck-exports/`, and `browser-full.log`.
 
 
@@ -1095,7 +1101,7 @@ original SHA-256.
 | one-step hollow | 49 | 1 | `c2c54ab272f5…` | `66796f0b7034…`, no door set | byte-identical to original |
 | body-then-door | 49 | 2 | `d9842ffd2cae…` | `bbbb65d2757f…`, no door set | byte-identical to original |
 
-Local detail: [gate-a-deck.json](../.local/evidence/door-panel-pressure/gate-a-deck.json).
+Local detail: gate-a-deck.json (local evidence: ../.local/evidence/door-panel-pressure/gate-a-deck.json).
 
 ### Gate B · Numerical reference — PASS (exact)
 
@@ -1118,7 +1124,7 @@ and times were retained.
 The production frame `door_pressure` arrays retain the native `pressure_mpa` and the display
 `pressure_kpa`, `CNORMF` components, per-node ambiguity entries, per-profile orientation/stations and
 the two MPa→kPa units. Local detail:
-[gate-b-comparison.json](../.local/evidence/door-panel-pressure/gate-b-comparison.json).
+gate-b-comparison.json (local evidence: ../.local/evidence/door-panel-pressure/gate-b-comparison.json).
 
 ### Gate C · Licensed current workflow — PASS (small synthetic case)
 
@@ -1147,8 +1153,8 @@ is not acceptance evidence.
 The same nonzero node was read directly from the ODB (`scripts/read_app_odb_node.py`, Abaqus Python
 2024), from the live Results artifacts and from the reopened `.aqresult`: pressure, native MPa and
 both force components were bit-identical (differences 0.0). Local detail:
-[gate-c-evidence.json](../.local/gate-c/evidence/gate-c-evidence.json) and
-[gate-c-odb-node.json](../.local/gate-c/evidence/gate-c-odb-node.json).
+gate-c-evidence.json (local evidence: ../.local/gate-c/evidence/gate-c-evidence.json) and
+gate-c-odb-node.json (local evidence: ../.local/gate-c/evidence/gate-c-odb-node.json).
 
 The required **body-plus-door** case was also executed through the same API → worker →
 Abaqus/Standard → extractor path in a second isolated root: run
@@ -1161,7 +1167,7 @@ Closing had 9 positive stations. The final closing peak was node 250 at station 
 `24f990cdf3698f28342c64d6c1686d98ad2d8173dc5d1aabd89b573619c35acc`; ODB
 `9194b691d804bb1da315828dec5ab0364b5b930a123739bd6bbcc49162eea33b`; index
 `46467c0f23fbc566d4ceeefd2dfdc8bb58d30febfffe2b9ff756fa3bf4720859`. Local detail:
-[gate-c-twostep.json](../.local/gate-c/gate-c-twostep.json).
+gate-c-twostep.json (local evidence: ../.local/gate-c/gate-c-twostep.json).
 
 ### Gate D · Arrow and graph behavior — PASS (browser)
 
@@ -1175,14 +1181,14 @@ world force above 0.999. The glyph anchor matched the independently re-projected
 within the 2 CSS px requirement. A measured-zero frame (array index 50) showed a zero line and zero
 arrows; step transition, a delayed frame fetch, profile changes and playback kept the arrows, graph,
 frame label and camera together. At 1280 × 720 both axis titles remained inside the viewport. Local
-screenshots: [EN](../.local/evidence/door-panel-pressure/gate-d-genkou-en.png) and
-[JA](../.local/evidence/door-panel-pressure/gate-d-genkou-ja.png).
+screenshots: EN (local evidence: ../.local/evidence/door-panel-pressure/gate-d-genkou-en.png) and
+JA (local evidence: ../.local/evidence/door-panel-pressure/gate-d-genkou-ja.png).
 
 Playback timing on the licensed run, same build and data, measured through the frame-count mutation
 stream: arrows on median **280.8 ms**, p95 296.3 ms, one camera signature; arrows off median
 **266.3 ms**, p95 280.8 ms, one camera signature. The difference is 14.5 ms in the median; no camera
 jump or stale frame was observed. Local detail:
-[gate-f-timing.json](../.local/gate-c/evidence/gate-f-timing.json).
+gate-f-timing.json (local evidence: ../.local/gate-c/evidence/gate-f-timing.json).
 
 ### Gate E · Portability and history — PASS
 
@@ -1193,9 +1199,9 @@ and after and were unchanged. A retained pre-pressure vertical result was also p
 it has no `door_pressure` metadata, but all 26 frames and history stayed identical, so older results
 remain readable. A DEMO result opened with **Door-panel contact pressure is unavailable for this
 result**, while its force–displacement plot, export, history CSV, units and `Synthetic data (DEMO)`
-provenance stayed available. Local detail: [gate-e-reopen.json](../.local/gate-c/evidence/gate-e-reopen.json),
-[gate-e-legacy.json](../.local/gate-e/gate-e-legacy.json) and
-[Gate E DEMO](../.local/evidence/door-panel-pressure/gate-e-demo.png).
+provenance stayed available. Local detail: gate-e-reopen.json (local evidence: ../.local/gate-c/evidence/gate-e-reopen.json),
+gate-e-legacy.json (local evidence: ../.local/gate-e/gate-e-legacy.json) and
+Gate E DEMO (local evidence: ../.local/evidence/door-panel-pressure/gate-e-demo.png).
 
 ### Gate F · Regression and reporting — PASS (with known suite-load exceptions)
 
@@ -1215,7 +1221,7 @@ provenance stayed available. Local detail: [gate-e-reopen.json](../.local/gate-c
   feature. The in-suite `gate-f` playback cadence passed. The door-pressure on/off measurement above
   used the same licensed data and build.
 - DEMO browser check: pressure unavailable, one force chart, export and history CSV available,
-  provenance still `Synthetic data (DEMO)`. [Screenshot](../.local/evidence/door-panel-pressure/gate-e-demo.png).
+  provenance still `Synthetic data (DEMO)`. Screenshot (local evidence: ../.local/evidence/door-panel-pressure/gate-e-demo.png).
 
 ### Separate status
 
@@ -1246,7 +1252,7 @@ Three new, sequential, synthetic Abaqus/Standard 2024 jobs completed, each on on
 | `pressureproof` | `3806c4d89ea3` / `62d48e204712` | Global CSTRESS plus door NSET CFORCE **and** CSTRESS. At the final frame the same ODB field had **98 CPRESS records for 49 nodes**, with two identical scalars per node, alongside 49 CNORMF records. |
 | `pressuretwostep` | `622afb3699a6` / `d15bf36971cc` | Door NSET CFORCE and CSTRESS only in both steps. 17 pressure/force samples on each final door frame. `Bodyseating` had zero positive samples. Closing had six; node 103 at 6.0 mm had **70.216551 kPa**, CNORMF (−0.0003574215, +0.10495484) N. |
 
-The 2024 solver reported DAT/MSG warnings in all three runs, including negative-eigenvalue warnings. These jobs establish output availability, units and duplicate behavior. They do not establish numerical sensitivity, production seal performance or physical correlation. The existing `test_abaqus.py`, `test_two_step.py` and `test_results_fields.py` modules returned **51 passed, 1 skipped**. The operator service was outside the test path. [Local source hashes and profile measurements](../.local/evidence/door-panel-pressure/reference-summary.json) · [Local reference plot](../.local/evidence/door-panel-pressure/GENKOU-door-pressure.png)
+The 2024 solver reported DAT/MSG warnings in all three runs, including negative-eigenvalue warnings. These jobs establish output availability, units and duplicate behavior. They do not establish numerical sensitivity, production seal performance or physical correlation. The existing `test_abaqus.py`, `test_two_step.py` and `test_results_fields.py` modules returned **51 passed, 1 skipped**. The operator service was outside the test path. Local source hashes and profile measurements (local evidence: ../.local/evidence/door-panel-pressure/reference-summary.json) · Local reference plot (local evidence: ../.local/evidence/door-panel-pressure/GENKOU-door-pressure.png)
 
 ## CAE 2024 material-reference check · 2026-11-25 (CAE license used, no solver)
 

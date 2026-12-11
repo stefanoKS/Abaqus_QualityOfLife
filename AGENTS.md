@@ -14,7 +14,7 @@ This file applies throughout the repository. Read the [current handoff](agent.md
 
 ## Engineering and operating constraints
 
-- Compression targets 2D plane stress and Abaqus/Standard implicit dynamics. The separate 3D Welt followability formulation uses a geometrically nonlinear static step, a swept solid mesh and a prescribed base guide. Historical extrusion-preview models stay preview-only. Consult the validation record for solver releases exercised.
+- Compression and holding force target 2D plane stress and Abaqus/Standard implicit dynamics. Holding uses Insertion then Withdrawal, fixed retaining walls and an insertion-only fixture. The separate 3D Welt and OTR followability formulations use geometrically nonlinear static steps and swept solid meshes; Welt uses a prescribed base guide, while OTR uses a bonded footprint with wall seating and followability. Historical extrusion-preview models stay preview-only. Consult the validation record for solver releases exercised.
 - Keep exact submitted setups, decks, meshes and original result artifacts immutable. Preserve separate solver and extraction states. A lost heartbeat requires process reconciliation; never blindly relaunch a potentially active analysis. See [migration and recovery](docs/migration-and-recovery.md).
 - Keep the default local SQLite location and existing environment-variable precedence. Use an isolated local data directory for development runs. Keep vendor tools, proprietary fixtures, logs, databases and ODBs out of Git and external uploads.
 - Keep DEMO visibly labeled. The user authorized local licensed synthetic verification and the supplied Welt test section. Keep supplied drawings and native solver artifacts local. CI stays license-free. Report solver execution, extraction, numerical sensitivity and physical correlation separately.
@@ -36,3 +36,7 @@ npm --prefix apps/web run test:browser
 For schema changes, run `.\.venv\Scripts\python.exe scripts\schema.py` after installing frontend dependencies, inspect the generated diff, then typecheck. The opt-in `SIMPLIFY_ABAQUS_TEST_LAUNCHER` test exercises a manufactured ODB with Abaqus Python. A licensed solve is a separate normal API → worker → solver → extractor run. [CI workflow](.github/workflows/ci.yml) · [Release checklist](docs/release-checklist.md)
 
 When handing over work, update [agent.md](agent.md) with the next executable slice, the tests actually run and outstanding dependencies. Record licensed measurements and artifact identifiers in the validation record. Update both language guides when the user workflow changes.
+
+## Documentation handover
+
+Use the [documentation index](docs/README.md). Keep [agent.md](agent.md) concise and current; [agent-history.md](agent-history.md) preserves older handoffs. Dated implementation and validation entries are historical evidence, not instructions to repeat completed work. Distinguish implemented behavior from design proposals, a built release from a running release, and targeted tests from a full-suite run. Update the internal Word/PDF pair together when its operating instructions change, and inspect the rendered pages. Preserve historical case measurements and label their scope.

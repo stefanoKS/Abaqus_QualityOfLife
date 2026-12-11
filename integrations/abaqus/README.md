@@ -1,4 +1,12 @@
-# Abaqus 2024 integration
+# Abaqus integration
+
+## Current adapter scope
+
+The current adapter supports 2D compression and holding force, plus dedicated 3D Welt and OTR followability. The historical 2024 command examples below remain configuration examples; recorded holding and followability cases used Abaqus/Standard 2026. Select the installed launcher appropriate to the native artifacts and consult the [validation record](../../docs/engineering-validation.md) for case-specific evidence.
+
+[deck.py](deck.py) dispatches holding, Welt and OTR to their dedicated writers. Holding uses Insertion then Withdrawal with fixed walls, an insertion-only fixture and a maximum increment of duration/1000. Welt and OTR use nonlinear static solid models. All share versioned materials, immutable submitted artifacts and separate solve/extraction states. The host environment writes decks; the extractor must remain compatible with Abaqus Python and its bundled libraries.
+
+A manufactured ODB extractor test requires the installed runtime but does not launch a licensed solve. A licensed verification must separately record solver status, extraction status, units, force/height basis, artifact identities and sensitivity limitations.
 
 The host Python process writes an input deck and launches a configured local installation. Extraction runs under Abaqus Python and imports only its bundled libraries. Configure the running API and worker with the same launcher path.
 
@@ -24,7 +32,7 @@ Results keep topology, instance-qualified labels, field location, per-step refer
 - An explicit launcher override takes precedence. In its absence the adapter searches supported local launchers. Windows batch paths containing shell expansion characters are rejected. The adapter also supports executable launchers.
 - Queue and license messages are read from `solver.log`, `analysis.log` and the Abaqus/Standard status file. An Abaqus launcher can exit with code zero following a child Python exception. Inspect `extract.log` when the results index is missing. Solving requires an explicit successful status record, a nonempty ODB, an acceptable exit code and no recognized fatal diagnostic.
 - Keep the ODB and original run artifacts after a failed extraction. Open run Diagnostics and retry extraction once the ODB version, disk space or launcher configuration is corrected.
-- The app expects a time-domain ODB produced for its submitted setup. Arbitrary ODB upload, model remapping, viewer-equivalent stress contours and 3D analysis are outside this adapter.
+- The app expects a time-domain ODB produced for its submitted setup. Arbitrary ODB upload, model remapping and viewer-equivalent stress contours are outside this adapter. Dedicated Welt and OTR solid analyses are supported; this is not a general-purpose 3D CAD/FE importer.
 
 ## License-free verification
 

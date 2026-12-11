@@ -1,5 +1,15 @@
 # Engineering and operations
 
+## Holding force and shared material regions
+
+Holding uses 2D plane stress and Abaqus/Standard implicit dynamics with nonlinear geometry. Two fixed retaining walls surround the insertion panel and seal. Insertion applies the reviewed temporary seal fixture; Withdrawal releases that fixture while retaining the deformed state and fixed walls. Panel motion follows the specified in-plane axis, with transverse motion explicitly free or guided. [Geometry and preflight](../packages/engineering/holding.py) · [Deck and metadata](../integrations/abaqus/holding.py)
+
+New holding steps cap their maximum increment at step duration/1000; the initial increment is min(0.0001 s, duration/1000). This reproduced one supplied-case recovery, not a force-accuracy or universal convergence result. The reported holding value is the maximum recorded signed reaction projected along withdrawal, with submitted thickness/reporting-width normalization. It depends on the available history samples; it is not an interpolated continuous peak. Preserve raw reaction components and distinguish display scaling from archived force basis.
+
+Across compression, holding, Welt and OTR, sponge, solid rubber and metal use independently assigned material regions with conforming shared nodes. An enclosed unassigned face remains a cavity; assigning a material fills it. Neither drawing nesting nor the selector infers physical grades. Review every region before mesh generation. Shared-node bonding does not model interface slip or debonding.
+
+The initial corner-angle report identifies elements for review; it is not Abaqus CHECK. Existing bounded geometric recovery is implemented. Proposed thin-feature sizing, contact patches, datacheck orchestration and solver-candidate comparisons remain in the [holding mesh design](holding-mesh-strategy.md). [Measured evidence and limits](engineering-validation.md)
+
 ## 3D OTR W/S followability
 
 The workbench implements a straight exterior CAD land as the continuous tape surrogate. The default selection is the nearest horizontal exterior edge spanning X = 0. The section rotates about its virtual origin to align that land with the floor. Its original normal distance to the floor is preserved. The import and mesh stages expose the floor tilt and width, signed wall toe offset, inside wall angle, wall length, supported guide length, baseline bend radius and final tangent angle.
@@ -12,7 +22,9 @@ The whole material section at Z = 0 receives ZSYMM in both steps. For these soli
 
 The single graph is the change in peak height per original material station, in mm. Project the measured positions onto the current floor normal through the current mounting datum, take the maximum over the section, then subtract the original section maximum along the initial floor normal. During Seating the reference is the straight, rolled seal. During Followability use the station origins and orientations interpolated from the same 40 amplitude intervals as the deck, normalizing the interpolated direction before projection. Beyond the supported length the tangent extends only the measurement datum. A station missing required nodal displacement data plots as a gap. The raw CSV uses the fixed, final panel datum for its supported peak and wall-gap columns.
 
-### Original design
+### Original design (historical rationale)
+
+The design discussion through the original implementation plan below is retained as historical rationale. The current fixed-floor, wall-only seating behavior described above supersedes the earlier joined-panel proposal; the old implementation plan is not an outstanding task list.
 
 The installation uses a straight, stress-free extrusion of the imported XY weatherstrip section, a rigid base panel with a side wall, and a curved installation baseline. The real mounting has clips at discrete stations. The requested first formulation approximates them with a continuous, perfectly bonded footprint. Its engineering outputs are the installed bulb and lip shape, wall contact and lift of the unbonded rubber. Clip forces and lift between clips require a discrete mounting model.
 

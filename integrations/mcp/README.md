@@ -11,7 +11,7 @@ From the repository root, install the optional SDK in its own environment.
 .\.local\mcp-venv\Scripts\python.exe -m pip install -r integrations\mcp\requirements.txt
 ```
 
-The project configuration in `.codex/config.toml` starts `abaqus_qol` from the repository root. For another stdio MCP client, configure the absolute path to `.local\mcp-venv\Scripts\python.exe` as the command and the absolute path to `integrations\mcp\server.py` as its sole argument.
+A workstation-local `.codex/config.toml` may register `abaqus_qol` from the repository root; that configuration is not a tracked installation prerequisite. For another stdio MCP client, configure the absolute path to `.local\mcp-venv\Scripts\python.exe` as the command and the absolute path to `integrations\mcp\server.py` as its sole argument.
 
 ## Single weatherstrip workflow
 
@@ -37,3 +37,9 @@ Use names from your material library and identify the matching seal regions. `as
 `open_results` takes a run ID or local `.aqresult` path. Each call opens a results view at the requested display multiplier, initially 1. Use the returned run ID and the same multiplier with `final_closing_load`. This reads the signed reference reaction along the closing direction at the end of Closing. It reports both values, N or N/mm, time, reference node, direction, solver thickness and reporting width. Partial or missing endpoint measurements return a diagnostic.
 
 To revisit a result, say “Open this .aqresult with 係数 0.5 and read the final load.” To repeat the optional MCP checks, run `.\.local\mcp-venv\Scripts\python.exe integrations\mcp\check_compression_tools.py` in the repository root.
+
+## Scope and evidence
+
+The tools currently expose the single-W/S compression setup and result workflow described here. The browser also supports holding force, Welt and OTR; do not assume compression-only configuration or final_closing_load applies to those analyses. Preserve the latest returned revision and fixture hash through edits. Drawing guides and automatic role suggestions do not specify physical materials, mounting or loads.
+
+The local MCP configuration and private drawing paths remain workstation-specific. Keep them out of shared configuration and commits. A successful mesh/deck request is preparation evidence; report solver and extraction states separately. See the [current agent handoff](../../agent.md) and [validation record](../../docs/engineering-validation.md).

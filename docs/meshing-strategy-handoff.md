@@ -1,5 +1,11 @@
 # Meshing handoff · 30 November 2026
 
+## Status as of 11 December 2026
+
+This is the **historical assessment of baseline 4f054cf**, not the current implementation backlog. The boundary-distance correction, corresponding simplification fix and bounded geometric recovery were delivered after this assessment. Current code lives in [fidelity.py](../packages/engineering/fidelity.py), [simplify.py](../packages/engineering/simplify.py) and [mesh.py](../packages/engineering/mesh.py). The existing recovery allows up to six attempts and an algorithm-5 retry after an algorithm-6 shape failure.
+
+The measurements and proposed order below describe the original investigation. Preserve them as evidence, but do not apply its opening instruction again without reproducing a current defect. For outstanding holding/contact mesh work use the [holding mesh design](holding-mesh-strategy.md), [current handoff](../agent.md) and newer [validation entries](engineering-validation.md).
+
 **Fix the boundary-distance check first.** On `meshingTest.aqmodel`, the existing mesher produces an acceptable first mesh at the saved 0.5 mm global size with quad recombination enabled. The false rejection comes from the reverse distance check on Cavity 2. A separate, reproducible element inversion justifies a bounded alternative meshing strategy for cases that actually need one.
 
 ## Reproduction and location

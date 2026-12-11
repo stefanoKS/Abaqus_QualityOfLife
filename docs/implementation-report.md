@@ -1,3 +1,15 @@
+# Implementation report
+
+## Repository documentation refresh · 11 December 2026
+
+Reviewed tracked documentation against source baseline 193b653 and the working tree. At entry only the workstation-local .codex/ directory was untracked; it was left untouched. No application, schema, solver or test code was changed.
+
+Added a documentation index and replaced the accumulated agent handoff with a current workflow/evidence/next-step summary. The original handoff is retained in agent-history.md with historical scope clearly marked. Updated all Markdown guides, both operator languages, adapter scope, recovery guidance and release checks. Corrected the obsolete 3D exclusion in the Abaqus README, clarified local MCP configuration, and marked the November meshing assessment and original OTR design as historical. Preserved dated test counts and native measurements rather than presenting them as fresh verification. Corrected moved manual links and rendered historical .local evidence paths as local locators instead of broken repository download links.
+
+The internal Japanese Word/PDF manual is updated together with a dated current-workflow supplement and corrected Welt height interpretation. Existing illustrated OTR/APLR cases remain case-specific historical evidence.
+
+Verification for this documentation delivery: 234 local Markdown links/anchors resolved; all 18 Markdown documents decoded as strict UTF-8. Translation parity passed (1,370 keys), the source encoding check passed (58 source files), and git diff --check passed. The Japanese Word master was exported through installed Microsoft Word to a 16-page PDF; all 16 rendered pages were visually inspected. All 43 original embedded media parts remain byte-identical and all 20 drawing placements remain present. No full Python/browser suite, new licensed solve or production restart was requested or performed.
+
 ## Multipartition coverage across workflows · 11 December 2026
 
 Confirmed the Materials region selector is shared by compression, holding force, Welt followability and OTR followability. The existing common material-region model, conforming planar mesher and 3D sweep/deck paths already preserve independently assigned sponge, solid rubber and enclosed metal. No further production-code or solver change was needed.
@@ -330,7 +342,7 @@ labels span x = 22.821–30.461 mm and y = 31.890–32.926 mm (lowest seal CAD v
 and their set equals INP WSFIX exactly; the corrected guide uses those verified landmarks and asks
 the reader to re-drag to 261 rather than trusting the count alone.
 Every page was rendered and inspected at normal size. The public
-[guide](manual/simulation-guide-ja.docx) remains the license-free onboarding edition.
+[guide](manual/internal/simulation-guide-ja.docx) remains the license-free onboarding edition.
 
 ### Tests and checks
 
@@ -460,7 +472,7 @@ The execution handoff contains the three outstanding file-identity/retry defects
 | Dashboard wheel before / after | At 1440 and 900 px, a +160 px wheel over either table moved the page 0 px on `3ef2bda76852`, then 160 px on `bf16f55b37f3`. The 390 px layout moved 160 px on both releases. |
 | Selected run during live updates | Previously a poll restored position 1336 px after a user scrolled to 796 px. With one-time row reveal, the next poll kept 796 px. |
 | Result multiplier | Default height fell from 174 to 49.25 CSS px in Japanese and English at 1440, 1280 and 390 px. The field, unit and reset fit together. Error text and the active multiplier can take extra space when needed. |
-| Japanese procedure | [Five-page PDF](manual/simulation-guide-ja.pdf) and [editable Word original](manual/simulation-guide-ja.docx). LibreOffice exported the master; all five A4 pages were rendered and visually inspected. The PDF contains searchable Japanese text, a WSFIX check and the force-normalization example. |
+| Japanese procedure | [Five-page PDF](manual/internal/simulation-guide-ja.pdf) and [editable Word original](manual/internal/simulation-guide-ja.docx). LibreOffice exported the master; all five A4 pages were rendered and visually inspected. The PDF contains searchable Japanese text, a WSFIX check and the force-normalization example. |
 
 ### Documentation reviewed
 
@@ -511,8 +523,8 @@ two failures. The rapid-edit test needed a controlled input interval to test
 stale filter after a delayed write. A regression now holds the archive response
 until the new filter has loaded and verifies the subsequent list request.
 The final package `3ef2bda76852` passed all 13 targeted Edge tests including
-both prior failures and the four requested workflows. The [focused run](../.local/evidence/a22-results/shipping-edge.log)
-and [preceding full run](../.local/evidence/a22-results/last-browser.log) record their scopes.
+both prior failures and the four requested workflows. The focused run (local evidence: ../.local/evidence/a22-results/shipping-edge.log)
+and preceding full run (local evidence: ../.local/evidence/a22-results/last-browser.log) record their scopes.
 See the [engineering validation record](engineering-validation.md) for the
 APLR mesh, status-file replay, retained DWG and playback measurements.
 
@@ -530,7 +542,7 @@ release **`68a17ea7f1cf`** (entry `index-CvAyCvnW.js`, CSS `index-D8hZsgfP.css`,
 
 | Gate | Result | Measured evidence |
 |---|---|---|
-| A — actual APLR mesh quality | **PASS (target ≤~700 reported below)** | Exact edited fixture: `h<0.10 mm` **2 059 → 828 (−59.8 %)**, neighbour ratio p95 **1.902 → 1.288**, max jump **67.15 → 1.98**, worst triangle **0.0187 → 0.4687**, worst quad **0.0166 → 0.4588**, 0 elements below 0.2 quality, positive Jacobian, area +0.0167 % vs source, 3.83 s worker mesh. The 41-node reviewed WSFIX, 58/122 rigid SPOS, signed two-step deck and both cavities are preserved by a bounded 0.064 mm mounting-band re-mesh. The ≤~700 soft target is **not met** (828) because the physical 41-node fixture forces ~400 sub-0.1 mm cells in the 0.5 mm foot; the hard gate ≤1 029 passes. See [the mesh report](../.local/evidence/mesh-quality-2026-11-27/REPORT.md). |
+| A — actual APLR mesh quality | **PASS (target ≤~700 reported below)** | Exact edited fixture: `h<0.10 mm` **2 059 → 828 (−59.8 %)**, neighbour ratio p95 **1.902 → 1.288**, max jump **67.15 → 1.98**, worst triangle **0.0187 → 0.4687**, worst quad **0.0166 → 0.4588**, 0 elements below 0.2 quality, positive Jacobian, area +0.0167 % vs source, 3.83 s worker mesh. The 41-node reviewed WSFIX, 58/122 rigid SPOS, signed two-step deck and both cavities are preserved by a bounded 0.064 mm mounting-band re-mesh. The ≤~700 soft target is **not met** (828) because the physical 41-node fixture forces ~400 sub-0.1 mm cells in the 0.5 mm foot; the hard gate ≤1 029 passes. See the mesh report (local evidence: ../.local/evidence/mesh-quality-2026-11-27/REPORT.md). |
 | A — protected engineering outcome | **PASS** | Edited 10 mm deck `7f06d80d…`, 41 WSFIX, closest gap 0.007868807 mm (source reference 0.007620322; Δ0.25 µm inside the 0.005 mm budget), SPOS body dot +1.000000. 10.1 mm deck `38d5ec33…`, first contact 10.008852 mm (source reference 10.008575). Archived/OTR/OTR_single meshes and decks are byte-identical to A20 (`7a54f86e…`, `8ce21edd…`, `91e1f973…`). All five `acceptance_dwg.py` runs exit 0. |
 | B — accepted-STA progress | **PASS** | One server summary from the immutable submitted `result-metadata.json` plan plus the last accepted status row. Retained sample step 2 / inc 26 / total 0.760 / step 0.260 in two 0.5 s steps displays **75%**; a 2 s body + 8 s door plan at local 3 s displays **49%**. Queued 0%, license wait and stale worker keep their last trustworthy measurement, extraction/publication ceiling 99%, partial results stay below 100%, failure/cancellation stop at the last measured percentage, and 100% requires the validated published file. Replayed through parser → store → API → built Edge browser (including reload). |
 | C — paged file documents and runs | **PASS** | Visible Projects card, project creation and project filter removed; Dashboard first. **File documents** and **Simulation runs** paginate independently at 10 rows: 25 seeded entries give 10/10/5 on three pages for each list, with type/state filters applied before pagination, exact totals, stable page-2 anchors, a page-independent active-run count and EN/JA labels at 1440/1280/720/390 px. Historical models remain reachable as **Unsaved** or **Historical model** entries with Save As; archived entries appear under **Show archived**. |
@@ -1011,11 +1023,11 @@ updated `curve`/`gate-d`/`force-axis` tests all passed in the suite.
 
 ### Evidence
 
-Local (ignored): [acceptance log](../.local/evidence/otr-deck-exports/acceptance.log),
-[Gate A OTR proof](../.local/evidence/otr-deck-exports/gate-a-otr.json),
-[deck summary](../.local/evidence/otr-deck-exports/deck-summary.json),
-[OTR INP](../.local/evidence/otr-deck-exports/OTR-analysis.inp),
-[OTR_single INP](../.local/evidence/otr-deck-exports/OTR_single-analysis.inp),
+Local (ignored): acceptance log (local evidence: ../.local/evidence/otr-deck-exports/acceptance.log),
+Gate A OTR proof (local evidence: ../.local/evidence/otr-deck-exports/gate-a-otr.json),
+deck summary (local evidence: ../.local/evidence/otr-deck-exports/deck-summary.json),
+OTR INP (local evidence: ../.local/evidence/otr-deck-exports/OTR-analysis.inp),
+OTR_single INP (local evidence: ../.local/evidence/otr-deck-exports/OTR_single-analysis.inp),
 representative CSVs under `.local/evidence/otr-deck-exports/`, and the full browser log
 `browser-full.log`.
 
@@ -1074,15 +1086,15 @@ mesh → fixture → motion → Prepare → Submit.
 
 ### Evidence
 
-Local (ignored) evidence: [Gate A deck](../.local/evidence/door-panel-pressure/gate-a-deck.json),
-[Gate B comparison](../.local/evidence/door-panel-pressure/gate-b-comparison.json),
-[GENKOU EN](../.local/evidence/door-panel-pressure/gate-d-genkou-en.png),
-[GENKOU JA](../.local/evidence/door-panel-pressure/gate-d-genkou-ja.png),
-[licensed triple-source match](../.local/gate-c/evidence/gate-c-evidence.json),
-[reopen comparison](../.local/gate-c/evidence/gate-e-reopen.json),
-[licensed EN](../.local/gate-c/evidence/gate-c-app-en.png),
-[licensed JA](../.local/gate-c/evidence/gate-c-app-ja.png) and
-[arrows on/off timing](../.local/gate-c/evidence/gate-f-timing.json).
+Local (ignored) evidence: Gate A deck (local evidence: ../.local/evidence/door-panel-pressure/gate-a-deck.json),
+Gate B comparison (local evidence: ../.local/evidence/door-panel-pressure/gate-b-comparison.json),
+GENKOU EN (local evidence: ../.local/evidence/door-panel-pressure/gate-d-genkou-en.png),
+GENKOU JA (local evidence: ../.local/evidence/door-panel-pressure/gate-d-genkou-ja.png),
+licensed triple-source match (local evidence: ../.local/gate-c/evidence/gate-c-evidence.json),
+reopen comparison (local evidence: ../.local/gate-c/evidence/gate-e-reopen.json),
+licensed EN (local evidence: ../.local/gate-c/evidence/gate-c-app-en.png),
+licensed JA (local evidence: ../.local/gate-c/evidence/gate-c-app-ja.png) and
+arrows on/off timing (local evidence: ../.local/gate-c/evidence/gate-f-timing.json).
 
 ### Limits
 

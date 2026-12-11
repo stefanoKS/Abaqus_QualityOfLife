@@ -1,8 +1,16 @@
 # Architecture
 
+## Current workflow dispatch
+
+The shared lifecycle includes 2D compression, 2D holding force, 3D Welt and 3D OTR followability. Holding is analysis mode holding_force with plane_stress formulation; Welt and OTR have dedicated followability formulations and static templates in [model.py](../packages/engineering/model.py). [deck.py](../integrations/abaqus/deck.py) dispatches to [holding.py](../integrations/abaqus/holding.py), [welt.py](../integrations/abaqus/welt.py) and [otr.py](../integrations/abaqus/otr.py). Their engineering counterparts own geometry and setup validation. Legacy extrusion previews retain their stored behavior.
+
+Materials share CAD face assignments across workflows. The material-region selector includes unfilled enclosed faces; assigning a card turns an enclosed face into an insert. The planar mesh preserves shared interfaces and the solid sweep preserves them at every station. Clearing an insert changes the mesh input identity and requires regeneration and fixture review.
+
+Holding preflight checks initial wall intersections and the rigid panel's swept path. Guided crossings block preparation; free-transverse nominal crossings warn because contact determines the actual lateral path. Submission also rechecks saved-revision readiness and prepared mesh/deck integrity. Failure explanations preserve raw diagnostics; no automatic solver relaunch is introduced. See [engineering conventions](engineering.md) and [recovery](migration-and-recovery.md).
+
 ## Simulation dispatch
 
-New-model creation stores the selected formulation in each revision. Compression, legacy extrusion previews and Welt use the shared import, material, job and file lifecycle. The Welt mesh path in `packages/engineering/welt.py` defines material stations, guide nodes and the swept base. `integrations/abaqus/welt.py` builds the solid deck and its metadata. Abaqus Python combines that metadata with native displacements during extraction. The viewer draws exterior faces using the saved solid connectivity and plots the maximum deformed global Y over each material section. Older portable results derive the same peak from their stored reference node coordinates and nodal U. [Engineering conventions](engineering.md#welt-guide-kinematics)
+New-model creation stores the selected formulation in each revision. Compression, holding, legacy extrusion previews, Welt and OTR use the shared import, material, job and file lifecycle. The Welt mesh path in `packages/engineering/welt.py` defines material stations, guide nodes and the swept base. `integrations/abaqus/welt.py` builds the solid deck and its metadata. Abaqus Python combines that metadata with native displacements during extraction. The viewer draws exterior faces using the saved solid connectivity. The Welt graph plots each material section's maximum deformed global Y minus its original maximum Y, so the initial value is zero. Older portable results derive the same change from their stored reference node coordinates and nodal U. OTR uses its current floor-normal datum for the corresponding zero-referenced change. [Engineering conventions](engineering.md#welt-guide-kinematics)
 
 Welt component and material editing requests the original XY section with its CAD IDs. Mesh generation sweeps the partitioned section into conforming material volumes. A separate lengthwise spacing setting controls stations. The legacy interval-count setting remains available.
 

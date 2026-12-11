@@ -1,5 +1,13 @@
 # Release checklist
 
+## Current workflow coverage
+
+For changes affecting shared materials or meshing, include the holding and multipartition browser cases, plus geometry, Welt, OTR and multiple-component Python coverage. The selector must expose sponge/rubber/metal assignments and unfilled cavities, preserve shared interface nodes, and persist after reopen. Clearing an insert must remove its elements on regeneration while leaving other cavities empty.
+
+For holding changes, check four-click wall drawing, undo/cancel/Apply, initial intersections, guided versus free-transverse path findings, insertion-only fixture release, both step names, the duration/1000 cap, Withdrawal as the initial results step and signed peak/travel reporting. For OTR, check the fixed floor, wall-only Seating, bonded footprint, starting-face U3 constraint and zero-referenced height change.
+
+Use [AGENTS.md](../AGENTS.md) for standard commands and [the current handoff](../agent.md) for the last recorded checks. Historical counts do not satisfy a new release gate. Update both language guides, the Word/PDF pair when affected, and the documentation index. Separate build publication from live-server and client-update verification. Do not restart an active production session for a documentation-only update.
+
 ## Welt followability verification
 
 Run the license-free station/mesh/deck tests and the browser simulation-selector case. For a licensed check, import the section, partition the XY section and assign a material to each filled region. Record L, R, tangent angle, section size, lengthwise maximum spacing or interval count, and solver release. Compare the measured station spacings with the requested limit. Exercise manual refresh and a user-selected interval, then compare the displayed displacements and station heights with the corresponding completed native frame. Check the native U2 on the base and compare the guide XYZ and section heights against the exported CSV. Reopen the portable model and result. Record mesh sensitivity and physical comparison separately in the [engineering validation record](engineering-validation.md).
@@ -44,7 +52,8 @@ with `SEAL_TEST_PYTHON` and `SEAL_TEST_PORT`.
 | Component | Version |
 |---|---|
 | Windows application Python | 3.11 |
-| Abaqus 2024 bundled Python | 3.10.5 (extractor only) |
+| Abaqus 2024 bundled Python | 3.10.5; manufactured extractor tests and separately recorded 2024 solves |
+| Abaqus/Standard 2026 | Recorded 3D followability and holding solver/extractor cases; see engineering validation |
 | Node.js | 24.x |
 | npm | 11.x |
 
